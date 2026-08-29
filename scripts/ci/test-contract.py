@@ -61,7 +61,8 @@ assert dockerignore.splitlines()[0].strip() == "*", "Docker context must deny by
 assert "previous-work" not in dockerignore, "Archived content must remain denied by the default rule"
 assert "!scripts/ci/**" in dockerignore
 assert "!.github/workflows/ci-fleet-experimental.yml" in dockerignore
-assert "!FEATURES.md" in dockerignore
+# FEATURES.md is copied by Dockerfile.ci line 13; it must be included in the build context
+assert "!FEATURES.md" in dockerignore, "FEATURES.md must be included in Docker build context"
 
 readme = (ROOT / "README.md").read_text()
 assert "git revert <merge-commit-for-this-pr>" in readme
