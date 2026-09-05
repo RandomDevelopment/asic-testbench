@@ -12,6 +12,7 @@ import stat
 import subprocess
 import tempfile
 import sys
+import unittest
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qsl, urlsplit
@@ -72,6 +73,7 @@ DOCUMENTATION_IPV4 = tuple(
     ipaddress.ip_network(value)
     for value in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
+CGNAT_IPV4 = ipaddress.ip_network("100.64.0.0/10")
 
 
 def has_private_ipv4(text: str) -> bool:
@@ -83,7 +85,11 @@ def has_private_ipv4(text: str) -> bool:
         if (
             isinstance(address, ipaddress.IPv4Address)
             and not any(address in network for network in DOCUMENTATION_IPV4)
-            and (address.is_private or address.is_link_local)
+            and (
+                address.is_private
+                or address.is_link_local
+                or address in CGNAT_IPV4
+            )
         ):
             return True
     return False
@@ -120,14 +126,21 @@ ACCOUNT_RE = re.compile(
     r"(?![A-Za-z0-9])"
 )
 SECRET_ASSIGNMENT_RE = re.compile(
-    r'''(?imx)^\s*(?:export\s+)?
-    (?P<name>\$?[A-Z_][A-Z0-9_.-]*)\s*=\s*
+    r'''(?imx)^\s*(?:\{\s*)?(?:export\s+)?
+    (?P<name>['"]?\$?[A-Z_][A-Z0-9_.-]*['"]?)\s*(?P<delimiter>=|:)\s*
     (?:(?P<quote>['"])(?P<quoted>[^'"\r\n]+)(?P=quote)|
     (?P<unquoted>[^\s#;\r\n]+))
     '''
 )
 SENSITIVE_SECRET_NAME_RE = re.compile(
     r"(?i)(?:password|passwd|secret|token|api[_-]?key)"
+)
+CLI_SECRET_RE = re.compile(
+    r'''(?ix)(?<![A-Z0-9_-])--(?P<name>[A-Z][A-Z0-9_-]*)
+    (?:=|\s+)
+    (?:(?P<quote>['"])(?P<quoted>[^'"\r\n]+)(?P=quote)|
+    (?P<unquoted>[^\s#;\r\n]+))
+    '''
 )
 PASSWORD_MANAGER_RE = re.compile(
     r'''(?ix)\badd_password\s*\(
@@ -173,6 +186,18 @@ SAFE_EMAIL_DOMAINS = {
 
 
 def tracked_previous_work() -> dict[str, str]:
+    if not (ROOT / ".git").exists():
+        tracked: dict[str, str] = {}
+        for path in (ROOT / "previous-work").rglob("*"):
+            file_mode = path.lstat().st_mode
+            if stat.S_ISDIR(file_mode):
+                continue
+            mode = "120000" if stat.S_ISLNK(file_mode) else (
+                "100755" if file_mode & stat.S_IXUSR else "100644"
+            )
+            tracked[path.relative_to(ROOT).as_posix()] = mode
+        return tracked
+
     completed = subprocess.run(
         ["git", "ls-files", "--stage", "-z", "--", "previous-work"],
         cwd=ROOT,
@@ -305,6 +330,7 @@ def synthetic_probes() -> None:
     ), "synthetic/invalid-utf8: non-text content"
 
 
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -412,6 +438,13 @@ def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
     for match in PASSWORD_MANAGER_RE.finditer(text):
         if not safe_secret(match.group("value")):
             findings.add((relative, "hard-coded secret"))
+    for match in CLI_SECRET_RE.finditer(text):
+        value = match.group("quoted") or match.group("unquoted")
+        if (
+            SENSITIVE_SECRET_NAME_RE.search(match.group("name"))
+            and not safe_secret(value)
+        ):
+            findings.add((relative, "hard-coded secret"))
     for match in SECRET_ASSIGNMENT_RE.finditer(text):
         unquoted = match.group("unquoted")
         value = match.group("quoted") or unquoted
@@ -426,6 +459,10 @@ def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
             and not safe_secret(value)
             and (
                 unquoted is None
+                or (
+                    match.group("delimiter") == ":"
+                    and PurePosixPath(relative).suffix in {".yaml", ".yml"}
+                )
                 or (
                     shell_source
                     and not unquoted.startswith("$")
@@ -528,6 +565,67 @@ def audit() -> list[tuple[str, str]]:
     assert set(proposal_ids) == manifest_proposal_ids, "proposal index coverage differs from manifest"
 
     return content_findings(tracked)
+
+
+class PreviousWorkArchiveTests(unittest.TestCase):
+    def assert_finding(self, relative: str, raw: bytes, category: str) -> None:
+        self.assertIn(
+            (relative, category),
+            content_findings_for(relative, raw),
+            f"{relative}: {category}",
+        )
+
+    def test_ci_inventory_without_git_metadata(self) -> None:
+        global ROOT
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "previous-work"
+            archive.mkdir()
+            (archive / "public.txt").write_text("public", encoding="utf-8")
+            original_root = ROOT
+            try:
+                ROOT = root
+                self.assertEqual(
+                    tracked_previous_work(),
+                    {"previous-work/public.txt": "100644"},
+                )
+            finally:
+                ROOT = original_root
+
+    def test_archive_audit(self) -> None:
+        findings = audit()
+        self.assertFalse(
+            findings,
+            "archive findings: "
+            + ", ".join(f"{path}: {category}" for path, category in findings),
+        )
+
+    def test_json_api_key_assignment(self) -> None:
+        self.assert_finding(
+            "synthetic/config.json", b'{"api_key": "s3cr3t"}', "hard-coded secret"
+        )
+
+    def test_yaml_api_token_assignment(self) -> None:
+        self.assert_finding(
+            "synthetic/config.yaml", b"api_token: s3cr3t", "hard-coded secret"
+        )
+
+    def test_cli_password_argument(self) -> None:
+        self.assert_finding(
+            "synthetic/cli-password", b"tool --password s3cr3t", "hard-coded secret"
+        )
+
+    def test_cli_password_equals_argument(self) -> None:
+        self.assert_finding(
+            "synthetic/cli-password-equals",
+            b"tool --password=s3cr3t",
+            "hard-coded secret",
+        )
+
+    def test_cgnat_ipv4(self) -> None:
+        self.assert_finding(
+            "synthetic/cgnat-ipv4", b"address=100.64.0.1", "private IPv4 address"
+        )
 
 
 def main() -> int:
