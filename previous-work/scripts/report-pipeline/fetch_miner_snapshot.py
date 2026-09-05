@@ -14,8 +14,6 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-VNISH_DEFAULT_PASSWORD = "admin"
-
 
 def run_json_command(command):
     try:
@@ -41,17 +39,7 @@ def fetch_vnish_summary(ip):
             return {"ok": False, "error": f"HTTP {exc.code}: {exc.reason}"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
-
-    # Fresh VNish installs commonly use admin/admin-style web auth. This script
-    # records only that default auth was attempted, not credentials in reports.
-    password_mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
-    password_mgr.add_password(None, f"http://{ip}/", "root", VNISH_DEFAULT_PASSWORD)
-    opener = urllib.request.build_opener(urllib.request.HTTPBasicAuthHandler(password_mgr))
-    try:
-        with opener.open(request, timeout=8) as response:
-            return {"ok": True, "data": json.loads(response.read().decode("utf-8")), "auth": "default"}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc), "auth": "default_failed"}
+    return {"ok": False, "error": "authentication required"}
 
 
 def main():

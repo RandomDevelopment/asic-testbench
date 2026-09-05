@@ -8,8 +8,8 @@
 - [x] Document Braiins Toolbox packaging, version pinning, hashing, provenance, and third-party status.
 - [x] Define one multi-purpose application with MegaMiner, Random Development, and generic/custom configuration profiles.
 - [x] Document the current physical test workflow.
-- [ ] Inventory existing scripts, reports, database rows, captured responses, logs, and other previous work.
-- [ ] Prepare safe replay samples from previous miner logs and reports.
+- [x] Inventory existing scripts, reports, database rows, captured responses, logs, and other previous work.
+- [x] Prepare safe replay samples from previous miner logs and reports.
 - [ ] Write and approve the initial architecture decision records.
 
 ## Phase 1: Application Foundation

@@ -11,7 +11,7 @@ This split is worth preserving in ASIC Testbench. Device access, policy decision
 
 Known limitations:
 
-- The snapshot helper is VNish-specific and uses the known fresh-install default credential as a narrow fallback.
+- The snapshot helper is VNish-specific. It first tries unauthenticated access and returns an explicit authentication-required failure when firmware rejects it; callers must use a separately reviewed authenticated path.
 - The builder does not decide whether the evidence is trustworthy. Callers must supply identity-consistent observations.
 - A passing report omits the `Result` section by design. Failed reports may contain concise fault evidence.
 - Report rendering is not proof that the miner ran for the required interval. Runtime evidence and persisted samples must be validated before building the final parameters.

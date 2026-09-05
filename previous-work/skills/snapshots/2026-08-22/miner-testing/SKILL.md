@@ -37,7 +37,7 @@ When Nick says to set `my pools`, `MegaMiner pools`, `RD pools`, or equivalent o
 
 The exact pool template lives in `pools.txt` in this skill folder. Load that file only when a task needs Nick's default pool details. Keep literal pool URLs and worker templates out of `SKILL.md` so Skill Workshop can update this skill without scanner quarantines caused by pool-protocol literals.
 
-Use `<mac_suffix>` as the miner MAC lowercased with separators removed. Example: `02:4A:45:5D:34:E1` becomes `024a455d34e1`.
+Use `<mac_suffix>` as the miner MAC lowercased with separators removed. Example: `02:00:00:00:00:01` becomes `020000000001`.
 
 Before writing pools:
 
@@ -149,16 +149,16 @@ The controller keeps one ASIC.rs MCP process open, creates an exact ASIC.rs-veri
 Dry-run one miner:
 
 ```bash
-/home/user/.openclaw/workspace/scripts/easy_miner_test.sh --target 10.0.3.80
+/home/user/.openclaw/workspace/scripts/easy_miner_test.sh --target 192.0.2.10
 ```
 
 Execute one miner:
 
 ```bash
-/home/user/.openclaw/workspace/scripts/easy_miner_test.sh --target 10.0.3.80 --firmware-version 1.3.3 --execute
+/home/user/.openclaw/workspace/scripts/easy_miner_test.sh --target 198.51.100.20 --firmware-version 1.3.3 --execute
 ```
 
-Repeat `--target` for multiple miners. With no target, discovery scans `10.0.0.0/22`. When an authorized run includes `--execute`, do not add an extra confirmation pause between the validated gates and the scripted pool/firmware stages.
+Repeat `--target` for multiple miners. With no target, discovery scans `203.0.113.0/24`. When an authorized run includes `--execute`, do not add an extra confirmation pause between the validated gates and the scripted pool/firmware stages.
 
 Required safeguards:
 

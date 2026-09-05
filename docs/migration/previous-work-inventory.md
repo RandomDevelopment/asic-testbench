@@ -44,7 +44,21 @@ previous-work-private/           ignored from Git
   raw/windows11games-vm108/
 ```
 
-The ignored raw archive contained 268 files at the end of collection. Every entry is hashed in `previous-work-private/manifest.json`, so later cleanup or sanitization can prove which source file a public artifact came from.
+The collection record says the ignored raw archive contained 268 files. Issue #4 did not access those private inputs and cannot independently verify that raw count from Git.
+
+## Tracked Repository Reconciliation
+
+Issue #4 checked the Git-tracked tree only. `SANITIZATION-MANIFEST.json` has 191 generated entries: 86 scripts, 38 prior skill versions, 61 proposals, and 6 source snapshots. The generated payload files match those entries in both directions, every sanitized hash matches the tracked bytes, and the script and proposal groups reconstruct their version indexes. The 61-row proposal index uniquely covers every proposal with 40 applied, 4 quarantined, 12 rejected, and 5 stale.
+
+Sixteen tracked `previous-work/` files intentionally sit outside the generated manifest. They are the curated report pipeline and skill snapshots, plus the manifest, readmes, and metadata or version indexes. After the two curated defects were removed, a value-safe scan of every Git-tracked file under `previous-work/` reported no private addresses, non-synthetic hardware identifiers, live pools, private source links, cryptocurrency accounts, non-placeholder emails, or hard-coded secrets. Diagnostics disclose only a tracked path and finding category.
+
+Repository-only provenance has these limits:
+
+- Ignored raw and private inputs are absent from commits reachable from `main`; this reconciliation did not access them.
+- Source hashes and grouping are internally checkable, but source hashes cannot be recomputed without the private raw inputs.
+- Git cannot independently reconstruct raw inventory completeness, original timestamps, or source-side replacement claims.
+- Sanitized-hash agreement proves byte identity with the tracked files, not complete recognition of every possible secret.
+- Existing history retains the pre-remediation values. Issue #61 owns history and release clearance.
 
 ## Coverage and Remaining Gaps
 
