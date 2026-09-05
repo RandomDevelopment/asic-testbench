@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import ipaddress
 import json
 import re
+import stat
 import subprocess
+import tempfile
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "previous-work/SANITIZATION-MANIFEST.json"
@@ -62,10 +65,50 @@ OUTSIDE_MANIFEST = {
     "previous-work/skills/snapshots/2026-08-22/windows11games-game-control/SKILL.md",
 }
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
-PRIVATE_IPV4_RE = re.compile(
-    r"\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|"
-    r"172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})\b"
+IPV4_CANDIDATE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:\d{1,3}\.){3}\d{1,3}(?![A-Za-z0-9_.])"
 )
+DOCUMENTATION_IPV4 = tuple(
+    ipaddress.ip_network(value)
+    for value in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+)
+
+
+def has_private_ipv4(text: str) -> bool:
+    for match in IPV4_CANDIDATE_RE.finditer(text):
+        try:
+            address = ipaddress.ip_address(match.group(0))
+        except ValueError:
+            continue
+        if (
+            isinstance(address, ipaddress.IPv4Address)
+            and not any(address in network for network in DOCUMENTATION_IPV4)
+            and (address.is_private or address.is_link_local)
+        ):
+            return True
+    return False
+
+IPV6_CANDIDATE_RE = re.compile(
+    r"(?<![0-9A-Za-z_.:])(?:[0-9A-Fa-f]{0,4}:){2,7}"
+    r"[0-9A-Fa-f]{0,4}(?![0-9A-Za-z_.:])"
+)
+DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
+
+
+def has_private_ipv6(text: str) -> bool:
+    for match in IPV6_CANDIDATE_RE.finditer(text):
+        try:
+            address = ipaddress.ip_address(match.group(0))
+        except ValueError:
+            continue
+        if (
+            isinstance(address, ipaddress.IPv6Address)
+            and address not in DOCUMENTATION_IPV6
+            and (address.is_private or address.is_link_local)
+        ):
+            return True
+    return False
+
 MAC_RE = re.compile(r"(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b")
 MAC_KEY_RE = re.compile(r"(?i)(?<![0-9a-f-])\b[0-9a-f]{12}\b(?![0-9a-f])")
 URL_RE = re.compile(r"(?i)\b(?:https?|stratum(?:\+tcp)?)://[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]+")
@@ -77,9 +120,48 @@ ACCOUNT_RE = re.compile(
     r"(?![A-Za-z0-9])"
 )
 SECRET_ASSIGNMENT_RE = re.compile(
-    r"(?im)^\s*(?:export\s+)?[A-Z_][A-Z0-9_.-]*"
-    r"(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY)[A-Z0-9_.-]*"
-    r'\s*=\s*([\'"])([^\'"\r\n]+)\1'
+    r'''(?imx)^\s*(?:export\s+)?
+    (?P<name>\$?[A-Z_][A-Z0-9_.-]*)\s*=\s*
+    (?:(?P<quote>['"])(?P<quoted>[^'"\r\n]+)(?P=quote)|
+    (?P<unquoted>[^\s#;\r\n]+))
+    '''
+)
+SENSITIVE_SECRET_NAME_RE = re.compile(
+    r"(?i)(?:password|passwd|secret|token|api[_-]?key)"
+)
+PASSWORD_MANAGER_RE = re.compile(
+    r'''(?ix)\badd_password\s*\(
+    [^,\r\n]*,\s*[^,\r\n]*,\s*[^,\r\n]*,\s*
+    (?P<quote>['"])(?P<value>[^'"\r\n]+)(?P=quote)\s*\)
+    '''
+)
+SENSITIVE_URL_QUERY_KEYS = {
+    "access_token",
+    "api_key",
+    "apikey",
+    "auth",
+    "authorization",
+    "credential",
+    "key",
+    "pass",
+    "passwd",
+    "password",
+    "secret",
+    "signature",
+    "token",
+    "user",
+    "username",
+    "worker",
+}
+SAFE_URL_HOSTS = {
+    "example.com",
+    "example.net",
+    "example.org",
+    "example.test",
+    "example.invalid",
+}
+FIRMWARE_PATH_RE = re.compile(
+    r"(?i)(?:firmware|vnish|braiins|luxos|hashcore|\.(?:bin|img|tar|tar\.gz|zip)(?:$|[/?]))"
 )
 SAFE_EMAIL_DOMAINS = {
     "example.com",
@@ -90,18 +172,20 @@ SAFE_EMAIL_DOMAINS = {
 }
 
 
-def tracked_previous_work() -> set[str]:
+def tracked_previous_work() -> dict[str, str]:
     completed = subprocess.run(
-        ["git", "ls-files", "-z", "--", "previous-work"],
+        ["git", "ls-files", "--stage", "-z", "--", "previous-work"],
         cwd=ROOT,
         check=True,
         capture_output=True,
     )
-    return {
-        raw.decode("utf-8")
-        for raw in completed.stdout.split(b"\0")
-        if raw
-    }
+    tracked: dict[str, str] = {}
+    for raw in completed.stdout.split(b"\0"):
+        if not raw:
+            continue
+        metadata, encoded_path = raw.split(b"	", 1)
+        tracked[encoded_path.decode("utf-8")] = metadata.split(b" ", 1)[0].decode("ascii")
+    return tracked
 
 
 def safe_relative(value: object) -> bool:
@@ -113,6 +197,112 @@ def safe_relative(value: object) -> bool:
         and value == path.as_posix()
         and all(part not in {"", ".", ".."} for part in path.parts)
     )
+
+
+def regular_tracked_path(path: Path, mode: str, root: Path) -> bool:
+    if mode not in {"100644", "100755"}:
+        return False
+    try:
+        resolved_root = root.resolve(strict=True)
+        path.resolve(strict=True).relative_to(resolved_root)
+    except (OSError, ValueError):
+        return False
+    return not path.is_symlink() and stat.S_ISREG(path.lstat().st_mode)
+
+
+def synthetic_probes() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        base = Path(directory)
+        root = base / "repo"
+        root.mkdir()
+        outside = base / "outside"
+        outside.write_text("synthetic", encoding="utf-8")
+        link = root / "tracked"
+        link.symlink_to(outside)
+        assert not regular_tracked_path(
+            link, "120000", root
+        ), "synthetic/path: non-regular tracked path"
+        assert not regular_tracked_path(
+            link, "100644", root
+        ), "synthetic/path: repository escape"
+    assert (
+        "synthetic/binary", "non-text content"
+    ) in content_findings_for(
+        "synthetic/binary", b"text\0binary"
+    ), "synthetic/binary: non-text content"
+
+    assert (
+        "synthetic/password-manager", "hard-coded secret"
+    ) in content_findings_for(
+        "synthetic/password-manager",
+        b'opener.add_password(None, "https://example.invalid/", "operator", "s3cr3t")',
+    ), "synthetic/password-manager: hard-coded secret"
+
+    assert (
+        "synthetic/unquoted-assignment", "hard-coded secret"
+    ) in content_findings_for(
+        "synthetic/unquoted-assignment", b"SERVICE_TOKEN=s3cr3t"
+    ), "synthetic/unquoted-assignment: hard-coded secret"
+
+    assert (
+        "synthetic/placeholder-substring", "hard-coded secret"
+    ) in content_findings_for(
+        "synthetic/placeholder-substring",
+        b'SERVICE_PASSWORD="production-example-secret"',
+    ), "synthetic/placeholder-substring: hard-coded secret"
+    assert (
+        "synthetic/exact-placeholder", "hard-coded secret"
+    ) not in content_findings_for(
+        "synthetic/exact-placeholder", b'SERVICE_PASSWORD="<REDACTED_SECRET>"'
+    ), "synthetic/exact-placeholder: placeholder classification"
+
+    assert (
+        "synthetic/link-local-ipv4", "private IPv4 address"
+    ) in content_findings_for(
+        "synthetic/link-local-ipv4", b"address=169.254.10.20"
+    ), "synthetic/link-local-ipv4: private IPv4 address"
+
+    assert (
+        "synthetic/private-ipv6", "private IPv6 address"
+    ) in content_findings_for(
+        "synthetic/private-ipv6", b"address=fd00::1"
+    ), "synthetic/private-ipv6: private IPv6 address"
+
+    assert (
+        "synthetic/valid-private-ipv4", "private IPv4 address"
+    ) in content_findings_for(
+        "synthetic/valid-private-ipv4", b"address=10.1.2.3"
+    ), "synthetic/valid-private-ipv4: private IPv4 address"
+    assert (
+        "synthetic/malformed-ipv4", "private IPv4 address"
+    ) not in content_findings_for(
+        "synthetic/malformed-ipv4", b"address=10.999.999.999"
+    ), "synthetic/malformed-ipv4: malformed IPv4 classification"
+
+    assert (
+        "synthetic/url-userinfo", "credential-bearing URL"
+    ) in content_findings_for(
+        "synthetic/url-userinfo", b"url=https://operator:s3cr3t@example.invalid/status"
+    ), "synthetic/url-userinfo: credential-bearing URL"
+
+    assert (
+        "synthetic/url-query", "credential-bearing URL"
+    ) in content_findings_for(
+        "synthetic/url-query", b"url=https://example.invalid/status?api_key=s3cr3t"
+    ), "synthetic/url-query: credential-bearing URL"
+
+    assert (
+        "synthetic/private-firmware-url", "private firmware URL"
+    ) in content_findings_for(
+        "synthetic/private-firmware-url",
+        b"firmware=https://firmware.internal/releases/device-image.bin",
+    ), "synthetic/private-firmware-url: private firmware URL"
+
+    assert (
+        "synthetic/invalid-utf8", "non-text content"
+    ) in content_findings_for(
+        "synthetic/invalid-utf8", bytes((255, 254, 253))
+    ), "synthetic/invalid-utf8: non-text content"
 
 
 def sha256(path: Path) -> str:
@@ -157,58 +347,113 @@ def synthetic_hardware_identifier(value: str) -> bool:
     return compact == "0" * 12 or compact.startswith("02000000")
 
 
+SAFE_SECRET_RE = re.compile(
+    r"(?i)(?:redacted|placeholder|example|dummy|"
+    r"<(?:redacted|placeholder|example|dummy)"
+    r"(?:[_ -](?:secret|password|passwd|token|api[_-]?key))?>|"
+    r"\$\{[A-Z_][A-Z0-9_]*\})"
+)
+
+
 def safe_secret(value: str) -> bool:
-    lowered = value.lower()
-    return (
-        not value
-        or "redacted" in lowered
-        or "placeholder" in lowered
-        or "example" in lowered
-        or "dummy" in lowered
-        or (value.startswith("<") and value.endswith(">"))
-        or (value.startswith("${") and value.endswith("}"))
-    )
+    return not value or SAFE_SECRET_RE.fullmatch(value) is not None
+
+
+def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
+    findings: set[tuple[str, str]] = set()
+    if b"\0" in raw:
+        findings.add((relative, "non-text content"))
+        return findings
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        findings.add((relative, "non-text content"))
+        return findings
+    if has_private_ipv4(text):
+        findings.add((relative, "private IPv4 address"))
+    if has_private_ipv6(text):
+        findings.add((relative, "private IPv6 address"))
+    hardware = list(MAC_RE.finditer(text))
+    for line in text.splitlines():
+        if "mac" in line.lower():
+            hardware.extend(MAC_KEY_RE.finditer(line))
+    if any(not synthetic_hardware_identifier(match.group(0)) for match in hardware):
+        findings.add((relative, "non-synthetic hardware identifier"))
+    for match in URL_RE.finditer(text):
+        value = match.group(0)
+        parsed = urlsplit(value)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme.lower() in {"http", "https"} and (
+            parsed.username is not None
+            or parsed.password is not None
+            or any(
+                key.lower() in SENSITIVE_URL_QUERY_KEYS
+                for key, _ in parse_qsl(parsed.query, keep_blank_values=True)
+            )
+        ):
+            findings.add((relative, "credential-bearing URL"))
+        if parsed.scheme.lower().startswith("stratum") and not host.endswith("example.invalid"):
+            findings.add((relative, "live pool"))
+        if host in {"drive.google.com", "docs.google.com"}:
+            findings.add((relative, "private source link"))
+        if (
+            parsed.scheme.lower() in {"http", "https"}
+            and host not in SAFE_URL_HOSTS
+            and not host.endswith(".example.invalid")
+            and FIRMWARE_PATH_RE.search(parsed.path + "?" + parsed.query)
+        ):
+            findings.add((relative, "private firmware URL"))
+    if ACCOUNT_RE.search(text):
+        findings.add((relative, "cryptocurrency account"))
+    for match in EMAIL_RE.finditer(text):
+        domain = match.group(1).lower()
+        if domain not in SAFE_EMAIL_DOMAINS and not domain.endswith(".example.invalid"):
+            findings.add((relative, "non-placeholder email"))
+    for match in PASSWORD_MANAGER_RE.finditer(text):
+        if not safe_secret(match.group("value")):
+            findings.add((relative, "hard-coded secret"))
+    for match in SECRET_ASSIGNMENT_RE.finditer(text):
+        unquoted = match.group("unquoted")
+        value = match.group("quoted") or unquoted
+        shell_source = (
+            PurePosixPath(relative).suffix in {".sh", ".bash", ".zsh", ".ksh", ".env"}
+            or not PurePosixPath(relative).suffix
+            or text.startswith("#!/bin/sh")
+            or "bash" in text[:80]
+        )
+        if (
+            SENSITIVE_SECRET_NAME_RE.search(match.group("name"))
+            and not safe_secret(value)
+            and (
+                unquoted is None
+                or (
+                    shell_source
+                    and not unquoted.startswith("$")
+                    and not any(char in unquoted for char in "([{")
+                )
+            )
+        ):
+            findings.add((relative, "hard-coded secret"))
+    return findings
 
 
 def content_findings(paths: set[str]) -> list[tuple[str, str]]:
     findings: set[tuple[str, str]] = set()
     for relative in sorted(paths):
-        path = ROOT / relative
-        if not path.is_file():
-            continue
-        raw = path.read_bytes()
-        if b"\0" in raw:
-            continue
-        text = raw.decode("utf-8", errors="replace")
-        if PRIVATE_IPV4_RE.search(text):
-            findings.add((relative, "private IPv4 address"))
-        hardware = list(MAC_RE.finditer(text))
-        for line in text.splitlines():
-            if "mac" in line.lower():
-                hardware.extend(MAC_KEY_RE.finditer(line))
-        if any(not synthetic_hardware_identifier(match.group(0)) for match in hardware):
-            findings.add((relative, "non-synthetic hardware identifier"))
-        for match in URL_RE.finditer(text):
-            value = match.group(0)
-            parsed = urlsplit(value)
-            host = (parsed.hostname or "").lower()
-            if parsed.scheme.lower().startswith("stratum") and not host.endswith("example.invalid"):
-                findings.add((relative, "live pool"))
-            if host in {"drive.google.com", "docs.google.com"}:
-                findings.add((relative, "private source link"))
-        if ACCOUNT_RE.search(text):
-            findings.add((relative, "cryptocurrency account"))
-        for match in EMAIL_RE.finditer(text):
-            domain = match.group(1).lower()
-            if domain not in SAFE_EMAIL_DOMAINS and not domain.endswith(".example.invalid"):
-                findings.add((relative, "non-placeholder email"))
-        for match in SECRET_ASSIGNMENT_RE.finditer(text):
-            if not safe_secret(match.group(2)):
-                findings.add((relative, "hard-coded secret"))
+        findings.update(content_findings_for(relative, (ROOT / relative).read_bytes()))
     return sorted(findings)
 
 
 def audit() -> list[tuple[str, str]]:
+    synthetic_probes()
+    tracked_modes = tracked_previous_work()
+    for relative, mode in tracked_modes.items():
+        assert safe_relative(relative), f"{relative}: unsafe tracked path"
+        assert regular_tracked_path(
+            ROOT / relative, mode, ROOT
+        ), f"{relative}: non-regular tracked path or repository escape"
+    tracked = set(tracked_modes)
+
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert set(manifest) == MANIFEST_KEYS, "manifest top-level keys differ from schema"
     assert manifest["schema"] == "asic-testbench.sanitized-archive-manifest.v1", "manifest schema differs"
@@ -241,13 +486,12 @@ def audit() -> list[tuple[str, str]]:
             and count >= 0
             for category, count in replacements.items()
         ), f"entry {index}: invalid replacement count"
+        assert relative in tracked, f"entry {index}: tracked file missing"
         tracked_path = ROOT / relative
-        assert tracked_path.is_file(), f"entry {index}: tracked file missing"
         assert sha256(tracked_path) == entry["sanitized_sha256"], f"entry {index}: sanitized hash mismatch"
         paths.append(relative)
     assert len(paths) == len(set(paths)), "manifest paths are not unique"
 
-    tracked = tracked_previous_work()
     manifest_paths = set(paths)
     generated_tracked = {path for path in tracked if path.startswith(GENERATED_ROOTS)}
     assert generated_tracked - GENERATED_METADATA == manifest_paths, "generated archive coverage differs from manifest"
