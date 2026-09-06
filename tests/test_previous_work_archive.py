@@ -385,16 +385,64 @@ def safe_secret(value: str) -> bool:
     return not value or SAFE_SECRET_RE.fullmatch(value) is not None
 
 
+def unique_json_object(members: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for name, value in members:
+        if name in result:
+            raise ValueError
+        result[name] = value
+    return result
+
+
+def reject_json_constant(_: str) -> object:
+    raise ValueError
+
+
+def json_has_hard_coded_secret(value: object) -> bool:
+    if isinstance(value, dict):
+        return any(
+            (
+                SENSITIVE_SECRET_NAME_RE.search(name) is not None
+                and isinstance(member, str)
+                and not safe_secret(member)
+            )
+            or json_has_hard_coded_secret(member)
+            for name, member in value.items()
+        )
+    if isinstance(value, list):
+        return any(json_has_hard_coded_secret(member) for member in value)
+    return False
+
+
 def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
     findings: set[tuple[str, str]] = set()
+    suffix = PurePosixPath(relative).suffix.lower()
+    if suffix in {".yaml", ".yml"}:
+        findings.add((relative, "unsupported structured content"))
     if b"\0" in raw:
         findings.add((relative, "non-text content"))
+        if suffix == ".json":
+            findings.add((relative, "invalid structured content"))
         return findings
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         findings.add((relative, "non-text content"))
+        if suffix == ".json":
+            findings.add((relative, "invalid structured content"))
         return findings
+    if suffix == ".json":
+        try:
+            structured = json.loads(
+                text,
+                object_pairs_hook=unique_json_object,
+                parse_constant=reject_json_constant,
+            )
+        except (json.JSONDecodeError, ValueError):
+            findings.add((relative, "invalid structured content"))
+        else:
+            if json_has_hard_coded_secret(structured):
+                findings.add((relative, "hard-coded secret"))
     if has_private_ipv4(text):
         findings.add((relative, "private IPv4 address"))
     if has_private_ipv6(text):
@@ -605,9 +653,56 @@ class PreviousWorkArchiveTests(unittest.TestCase):
             "synthetic/config.json", b'{"api_key": "s3cr3t"}', "hard-coded secret"
         )
 
+    def test_json_later_member(self) -> None:
+        self.assert_finding(
+            "synthetic/config.json",
+            b'{"safe":"ok","api_key":"s3cr3t"}',
+            "hard-coded secret",
+        )
+
+    def test_json_nested_list_member(self) -> None:
+        self.assert_finding(
+            "synthetic/nested.json",
+            b'{"safe":[{"api_token":"s3cr3t"}]}',
+            "hard-coded secret",
+        )
+
+    def test_malformed_json_fails_closed(self) -> None:
+        self.assert_finding(
+            "synthetic/malformed.json",
+            b'{"safe":',
+            "invalid structured content",
+        )
+
+    def test_ambiguous_json_fails_closed(self) -> None:
+        self.assert_finding(
+            "synthetic/duplicate.json",
+            b'{"safe":"ok","safe":"again"}',
+            "invalid structured content",
+        )
+        self.assert_finding(
+            "synthetic/constant.json",
+            b'{"safe":NaN}',
+            "invalid structured content",
+        )
+
     def test_yaml_api_token_assignment(self) -> None:
         self.assert_finding(
             "synthetic/config.yaml", b"api_token: s3cr3t", "hard-coded secret"
+        )
+
+    def test_yaml_list_mapping_is_unsupported(self) -> None:
+        self.assert_finding(
+            "synthetic/config.yaml",
+            b"- api_token: s3cr3t\n",
+            "unsupported structured content",
+        )
+
+    def test_harmless_yaml_is_unsupported(self) -> None:
+        self.assert_finding(
+            "synthetic/harmless.yml",
+            b"safe: ok\n",
+            "unsupported structured content",
         )
 
     def test_cli_password_argument(self) -> None:
