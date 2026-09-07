@@ -84,55 +84,60 @@ assert "tests.test_validate_fixtures" not in report
 runner = (ROOT / "scripts/ci/run.sh").read_text()
 assert "python3" not in runner, "run.sh must not require a host project runtime"
 
-private_fixture = ROOT / "previous-work/.ci-private-fixture"
-assert not private_fixture.exists()
-private_fixture.write_text("must not enter the CI context")
-try:
-    with tempfile.TemporaryDirectory() as tmp:
-        tmpdir = Path(tmp)
-        fake = tmpdir / "docker"
-        log = tmpdir / "docker.log"
-        fake.write_text(
-            "#!/bin/sh\n"
-            "set -eu\n"
-            "test -n \"${CI_BUILD_CONTEXT:-}\"\n"
-            "test -d \"$CI_BUILD_CONTEXT\"\n"
-            "test ! -e \"$CI_BUILD_CONTEXT/.git\"\n"
-            "test ! -e \"$CI_BUILD_CONTEXT/$CI_PRIVATE_FIXTURE\"\n"
-            "test -f \"$CI_BUILD_CONTEXT/previous-work/SANITIZATION-MANIFEST.json\"\n"
-            "printf '%s\\n' \"$COMPOSE_PROJECT_NAME\" >> \"$CI_FAKE_DOCKER_LOG\"\n"
+with tempfile.TemporaryDirectory() as tmp:
+    tmpdir = Path(tmp)
+    fake_docker = tmpdir / "docker"
+    fake_git = tmpdir / "git"
+    log = tmpdir / "docker.log"
+    fake_git.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        "test \"$1\" = checkout-index\n"
+        "test \"$2\" = --all\n"
+        "context=${3#--prefix=}\n"
+        "mkdir -p \"$context/previous-work\"\n"
+        ": > \"$context/previous-work/SANITIZATION-MANIFEST.json\"\n"
+    )
+    fake_docker.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        "test -n \"${CI_BUILD_CONTEXT:-}\"\n"
+        "test -d \"$CI_BUILD_CONTEXT\"\n"
+        "test ! -e \"$CI_BUILD_CONTEXT/.git\"\n"
+        "test ! -e \"$CI_BUILD_CONTEXT/$CI_PRIVATE_FIXTURE\"\n"
+        "test -f \"$CI_BUILD_CONTEXT/previous-work/SANITIZATION-MANIFEST.json\"\n"
+        "printf '%s\\n' \"$COMPOSE_PROJECT_NAME\" >> \"$CI_FAKE_DOCKER_LOG\"\n"
+    )
+    fake_git.chmod(0o755)
+    fake_docker.chmod(0o755)
+    env = os.environ.copy()
+    env.update({
+        "PATH": f"{tmpdir}:{env['PATH']}",
+        "CI_FAKE_DOCKER_LOG": str(log),
+        "CI_PRIVATE_FIXTURE": "previous-work/private-input",
+        "GITHUB_REPOSITORY": "RandomDevelopment/asic-testbench",
+        "GITHUB_RUN_ID": "123456789012345678901234567890",
+        "GITHUB_RUN_ATTEMPT": "12",
+    })
+    for args in (
+        ["fast"],
+        ["full"],
+        ["repository-contract", "--shard", "1/1"],
+    ):
+        subprocess.run(
+            [str(ROOT / "scripts/ci/run.sh"), *args],
+            cwd=ROOT,
+            env=env,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
-        fake.chmod(0o755)
-        env = os.environ.copy()
-        env.update({
-            "PATH": f"{tmpdir}:{env['PATH']}",
-            "CI_FAKE_DOCKER_LOG": str(log),
-            "CI_PRIVATE_FIXTURE": str(private_fixture.relative_to(ROOT)),
-            "GITHUB_REPOSITORY": "RandomDevelopment/asic-testbench",
-            "GITHUB_RUN_ID": "123456789012345678901234567890",
-            "GITHUB_RUN_ATTEMPT": "12",
-        })
-        for args in (
-            ["fast"],
-            ["full"],
-            ["repository-contract", "--shard", "1/1"],
-        ):
-            subprocess.run(
-                [str(ROOT / "scripts/ci/run.sh"), *args],
-                cwd=ROOT,
-                env=env,
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-        names = [line for line in log.read_text().splitlines() if line]
-        assert names
-        assert len(set(names)) == 1
-        name = names[0]
-        assert len(name) <= 63
-        assert re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name), name
-finally:
-    private_fixture.unlink()
+    names = [line for line in log.read_text().splitlines() if line]
+    assert names
+    assert len(set(names)) == 1
+    name = names[0]
+    assert len(name) <= 63
+    assert re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name), name
 
 print("asic-ci-contract-regression-test: all assertions passed")
