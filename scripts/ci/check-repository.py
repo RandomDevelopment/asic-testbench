@@ -103,9 +103,17 @@ for forbidden in [
         errors.append(f"workflow contains forbidden text: {forbidden}")
 
 compose = (ROOT / "compose.ci.yaml").read_text().lower()
+expected_volume_block = '''    volumes:
+      - type: bind
+        source: "${ci_build_context:?ci_build_context is required}/previous-work"
+        target: /workspace/previous-work
+        read_only: true
+    networks:'''
+if compose.count(expected_volume_block) != 1 or compose.count("volumes:") != 1:
+    errors.append("compose service volumes must be exactly the read-only previous-work bind mount")
 for forbidden in [
     "ports:", "container_name:", "network_mode: host", "postgres", "database:", "secrets:", "external:",
-    "privileged:", "devices:", "cap_add:", "/var/run/docker.sock", "pid: host", "ipc: host", "volumes:",
+    "privileged:", "devices:", "cap_add:", "/var/run/docker.sock", "pid: host", "ipc: host",
 ]:
     if forbidden in compose:
         errors.append(f"compose contains forbidden text: {forbidden}")

@@ -47,6 +47,7 @@ assert "COPY .github/workflows/ci-fleet-experimental.yml" in Dockerfile
 assert "COPY scripts/ci/test-contract.py" in Dockerfile
 assert "COPY tests /workspace/tests" in Dockerfile
 assert "COPY README.md REPORT.md" in Dockerfile
+assert "COPY previous-work" not in Dockerfile
 
 validator = (ROOT / "scripts/ci/check-repository.py").read_text()
 assert "scripts/ci/test-contract.py" in validator
@@ -72,6 +73,17 @@ assert "!tests/**" in dockerignore
 assert "!.github/workflows/ci-fleet-experimental.yml" in dockerignore
 assert "!FEATURES.md" in dockerignore
 assert "!REPORT.md" in dockerignore
+assert not any(line.startswith("!previous-work") for line in dockerignore_lines)
+
+compose = (ROOT / "compose.ci.yaml").read_text()
+expected_volume_block = '''    volumes:
+      - type: bind
+        source: "${CI_BUILD_CONTEXT:?CI_BUILD_CONTEXT is required}/previous-work"
+        target: /workspace/previous-work
+        read_only: true
+    networks:'''
+assert compose.count(expected_volume_block) == 1
+assert compose.count("volumes:") == 1
 
 readme = (ROOT / "README.md").read_text()
 assert "git revert <merge-commit-for-this-pr>" in readme

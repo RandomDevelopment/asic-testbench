@@ -11,9 +11,11 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import unittest
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
+from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -109,6 +111,11 @@ REMEDIATED_SOURCE_HASHES = {
     "previous-work/scripts/full-sanitized/openclaw-vm111/asic-rs-cleanup-artifact/scripts/whatsminer_v2_power_off.py": "3c02bd05668ada90fa73058d000b79845df5ce730adfd8c2f92af3697a2f4a96",
     "previous-work/scripts/full-sanitized/openclaw-vm111/asic-rs-cleanup-artifact/scripts/whatsminer_v3_service.py": "e5758a564f537a1a8f2b4363d4c601d195d83404ded08027c653476c7e6fe84d",
 }
+DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS = {
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_provision_pyasic.py": 2,
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_scan.sh": 2,
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/pool_fix.py": 2,
+}
 SAFE_EMAIL_DOMAINS = {
     "example.com",
     "example.net",
@@ -116,6 +123,46 @@ SAFE_EMAIL_DOMAINS = {
     "example.test",
     "example.invalid",
 }
+SENSITIVE_STRUCTURED_KEYS = {
+    "api_key",
+    "api_token",
+    "password",
+    "passwd",
+    "pw",
+    "secret",
+    "token",
+}
+KNOWN_DEFAULT_CREDENTIAL_RE = re.compile(
+    r'''(?ix)
+    (?:["'](?:password|passwd|pw)["']\s*:\s*|
+    [A-Z_]*(?:PASSWORD|PASSWD|PW)[A-Z_]*\s*=\s*)
+    (?P<quote>["'])admin(?P=quote)
+    '''
+)
+
+
+def reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate manifest key: {key}")
+        result[key] = value
+    return result
+
+
+def has_unsafe_structured_secret(value: object) -> bool:
+    if isinstance(value, dict):
+        return any(
+            (
+                key.lower() in SENSITIVE_STRUCTURED_KEYS
+                and (not isinstance(item, str) or not safe_secret(item))
+            )
+            or has_unsafe_structured_secret(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(has_unsafe_structured_secret(item) for item in value)
+    return False
 
 
 def tracked_previous_work() -> dict[str, str]:
@@ -225,6 +272,13 @@ def content_findings(paths: set[str]) -> list[tuple[str, str]]:
         except UnicodeDecodeError:
             findings.add((relative, "non-text content"))
             continue
+        if Path(relative).suffix.lower() == ".json":
+            structured = json.loads(text, object_pairs_hook=reject_duplicate_keys)
+            if has_unsafe_structured_secret(structured):
+                findings.add((relative, "hard-coded secret"))
+        elif Path(relative).suffix.lower() in {".py", ".sh"}:
+            if KNOWN_DEFAULT_CREDENTIAL_RE.search(text):
+                findings.add((relative, "hard-coded secret"))
         if has_operational_ipv4(text):
             findings.add((relative, "operational network value"))
         hardware = list(MAC_RE.finditer(text))
@@ -273,7 +327,10 @@ def audit() -> list[tuple[str, str]]:
         assert regular_archive_file(relative, mode), f"{relative}: unsafe tracked file"
     tracked = set(tracked_modes)
 
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    manifest = json.loads(
+        MANIFEST.read_text(encoding="utf-8"),
+        object_pairs_hook=reject_duplicate_keys,
+    )
     assert set(manifest) == MANIFEST_KEYS, "manifest top-level keys differ from schema"
     assert manifest["schema"] == "asic-testbench.sanitized-archive-manifest.v1", "manifest schema differs"
     assert isinstance(manifest["sanitizer_version"], str) and manifest["sanitizer_version"], "sanitizer version missing"
@@ -311,6 +368,10 @@ def audit() -> list[tuple[str, str]]:
             assert entry["source_sha256"] == REMEDIATED_SOURCE_HASHES[relative], f"entry {index}: source provenance changed"
             assert entry["replacement_counts"].get("cli_secret") == 1, f"entry {index}: password remediation missing"
             assert 'default="<REDACTED_SECRET>"' in (ROOT / relative).read_text(), f"entry {index}: password default not sanitized"
+        if relative in DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS:
+            assert replacements.get("secret_assignment") == DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS[relative], (
+                f"entry {index}: default credential replacement count differs"
+            )
         paths.append(relative)
     assert len(paths) == len(set(paths)), "manifest paths are not unique"
 
@@ -356,11 +417,44 @@ class PreviousWorkArchiveTests(unittest.TestCase):
     def test_archive_audit(self) -> None:
         self.assertEqual(audit(), [])
 
+    def test_rejects_duplicate_manifest_keys(self) -> None:
+        duplicate = MANIFEST.read_text().replace(
+            '{\n  "schema":',
+            '{\n  "schema": "discarded-first-value",\n  "schema":',
+            1,
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as handle:
+            handle.write(duplicate)
+            handle.flush()
+            with patch(f"{__name__}.MANIFEST", Path(handle.name)):
+                with self.assertRaisesRegex(ValueError, "duplicate manifest key"):
+                    audit()
+
+    def test_rejects_known_default_credential_in_structured_content(self) -> None:
+        cases = {
+            "sample.json": '{"pw": "admin"}',
+            "sample.py": 'credentials = {"pw": "admin"}',
+            "sample.sh": 'DEFAULT_PW="admin"',
+        }
+        for relative, content in cases.items():
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / relative).write_text(content)
+                with patch(f"{__name__}.ROOT", root):
+                    self.assertEqual(content_findings({relative}), [(relative, "hard-coded secret")])
+
 
 def main() -> int:
     try:
         findings = audit()
-    except (AssertionError, csv.Error, json.JSONDecodeError, OSError, subprocess.CalledProcessError) as exc:
+    except (
+        AssertionError,
+        csv.Error,
+        json.JSONDecodeError,
+        OSError,
+        subprocess.CalledProcessError,
+        ValueError,
+    ) as exc:
         print(f"FAIL: archive structure: {exc}")
         return 1
     if findings:

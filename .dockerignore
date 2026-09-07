@@ -16,8 +16,6 @@
 !scripts/ci/**
 !tests/
 !tests/**
-!previous-work/
-!previous-work/**
 !.github/
 !.github/workflows/
 !.github/workflows/ci-fleet-experimental.yml

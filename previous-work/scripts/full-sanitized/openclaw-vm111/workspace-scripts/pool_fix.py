@@ -7,7 +7,7 @@ async def update_pools():
     base_url = f"http://{ip}/api/v1"
     async with httpx.AsyncClient(timeout=10.0) as client:
         # Unlock
-        resp = await client.post(f"{base_url}/unlock", json={"pw": "admin"})
+        resp = await client.post(f"{base_url}/unlock", json={"pw": "<REDACTED_SECRET>"})
         token = resp.json().get("token")
         headers = {"Authorization": f"Bearer {token}"}
 

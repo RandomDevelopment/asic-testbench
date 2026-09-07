@@ -7,6 +7,11 @@ services:
       dockerfile: Dockerfile.ci
     environment:
       CI: "true"
+    volumes:
+      - type: bind
+        source: "${CI_BUILD_CONTEXT:?CI_BUILD_CONTEXT is required}/previous-work"
+        target: /workspace/previous-work
+        read_only: true
     networks:
       - ci
 

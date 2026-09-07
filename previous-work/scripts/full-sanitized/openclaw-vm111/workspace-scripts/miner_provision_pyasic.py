@@ -17,7 +17,7 @@ async def provision_miner(ip):
 
         async with httpx.AsyncClient(timeout=10.0) as client:
             # Unlock
-            await client.post(f"{base_url}/unlock", json={"pw": "admin"})
+            await client.post(f"{base_url}/unlock", json={"pw": "<REDACTED_SECRET>"})
 
             # Pools
             print("Setting pools...", file=sys.stderr)

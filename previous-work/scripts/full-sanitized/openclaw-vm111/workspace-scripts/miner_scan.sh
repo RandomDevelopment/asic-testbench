@@ -5,7 +5,7 @@
 
 SUBNET=${1:-"192.0.2.134/24"}
 DEFAULT_POOL="pool.example.invalid:3333"
-DEFAULT_PW="admin"
+DEFAULT_PW="<REDACTED_SECRET>"
 
 echo "🔎 Scanning $SUBNET for Vnish miners..."
 
