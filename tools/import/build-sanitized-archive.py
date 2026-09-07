@@ -14,7 +14,7 @@ from typing import Callable
 
 
 SCRIPT_SUFFIXES = {".py", ".sh", ".ps1", ".mjs"}
-SANITIZER_VERSION = "2026-08-22.1"
+SANITIZER_VERSION = "2026-09-07.1"
 
 PRIVATE_IP_RE = re.compile(
     r"\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|"
@@ -48,8 +48,9 @@ SENSITIVE_NAME = (
     r"api[_-]?key|private[_-]?key|authorization|cookie|worker|"
     r"pool[_-]?(?:user|worker)|username|auth|user|pass)"
 )
+SHORT_PW_NAME = r'''["']?\$?(?:[A-Za-z_][\w-]*_)?pw["']?'''
 QUOTED_ASSIGNMENT_RE = re.compile(
-    rf"(?i)(?P<prefix>(?:[\w.\-\[\]'\"]*{SENSITIVE_NAME}"
+    rf"(?i)(?P<prefix>(?:{SHORT_PW_NAME}|[\w.\-\[\]'\"]*{SENSITIVE_NAME}"
     rf"[\w.\-\[\]'\"]*)\s*(?::|=)\s*)(?P<quote>['\"])"
     rf"(?P<value>.*?)(?P=quote)"
 )

@@ -10,6 +10,40 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/ci-fleet-experimental.yml"
 PIN = "d0398a831126594bd305a2cce39f1ce99841a84d"
 CHECKOUT = "9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
+APPROVED_DOCKERIGNORE = """*
+!.dockerignore
+!Dockerfile.ci
+!compose.ci.yaml
+!README.md
+!REPORT.md
+!FEATURES.md
+!MANIFESTO.md
+!PROJECT_SPEC.md
+!ROADMAP.md
+!THIRD_PARTY.md
+!docs/
+!docs/**
+!scripts/
+!scripts/ci/
+!scripts/ci/**
+!tests/
+!tests/**
+!.github/
+!.github/workflows/
+!.github/workflows/ci-fleet-experimental.yml""".splitlines()
+APPROVED_DOCKER_FILE_INSTRUCTIONS = (
+    "COPY .dockerignore /workspace/.dockerignore",
+    "COPY scripts/ci/check-repository.py /workspace/scripts/ci/check-repository.py",
+    "COPY scripts/ci/test-contract.py /workspace/scripts/ci/test-contract.py",
+    "COPY scripts/ci/plan.json /workspace/scripts/ci/plan.json",
+    "COPY scripts/ci/plan.schema.json /workspace/scripts/ci/plan.schema.json",
+    "COPY scripts/ci/run.sh /workspace/scripts/ci/run.sh",
+    "COPY compose.ci.yaml /workspace/compose.ci.yaml",
+    "COPY .github/workflows/ci-fleet-experimental.yml /workspace/.github/workflows/ci-fleet-experimental.yml",
+    "COPY README.md REPORT.md MANIFESTO.md FEATURES.md ROADMAP.md PROJECT_SPEC.md THIRD_PARTY.md /workspace/",
+    "COPY docs /workspace/docs",
+    "COPY tests /workspace/tests",
+)
 APPROVED_PREVIOUS_WORK = (
     "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_provision_pyasic.py",
     "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_scan.sh",
@@ -47,18 +81,20 @@ assert schema["properties"]["shard_target_minutes"]["maximum"] == 4
 assert schema["properties"]["tasks"]["items"]["additionalProperties"] is False
 
 Dockerfile = (ROOT / "Dockerfile.ci").read_text()
-assert "COPY docs /workspace/docs" in Dockerfile
-assert "COPY .github/workflows/ci-fleet-experimental.yml" in Dockerfile
-assert "COPY scripts/ci/test-contract.py" in Dockerfile
-assert "COPY tests /workspace/tests" in Dockerfile
-assert "COPY README.md REPORT.md" in Dockerfile
-assert "COPY previous-work" not in Dockerfile
+file_instructions = tuple(
+    line.strip()
+    for line in Dockerfile.splitlines()
+    if line.lstrip().upper().startswith(("COPY ", "ADD "))
+)
+assert file_instructions == APPROVED_DOCKER_FILE_INSTRUCTIONS
+assert "@sha256:" in Dockerfile
 
 validator = (ROOT / "scripts/ci/check-repository.py").read_text()
 assert "scripts/ci/test-contract.py" in validator
 assert "tests/scripts/validate-fixtures.py" in validator
 assert "tests/test_fixture_corpus.py" in validator
 assert "tests/test_previous_work_archive.py" in validator
+assert "tests/test_build_sanitized_archive.py" in validator
 assert "tests/test_validate_fixtures.py" not in validator
 assert '"unittest"' in validator and '"discover"' in validator
 assert "subprocess.run" in validator
@@ -67,19 +103,11 @@ for unsafe in [
     "privileged:", "devices:", "cap_add:", "/var/run/docker.sock", "pid: host", "ipc: host",
 ]:
     assert unsafe in validator, f"validator must reject {unsafe}"
-assert "@sha256:" in Dockerfile
 
-dockerignore = (ROOT / ".dockerignore").read_text()
-dockerignore_lines = dockerignore.splitlines()
-assert dockerignore_lines[0].strip() == "*", "Docker context must deny by default"
+dockerignore_lines = (ROOT / ".dockerignore").read_text().splitlines()
+assert dockerignore_lines == APPROVED_DOCKERIGNORE
 assert (ROOT / "previous-work/SANITIZATION-MANIFEST.json").is_file()
 assert all((ROOT / relative).is_file() for relative in APPROVED_PREVIOUS_WORK)
-assert "!scripts/ci/**" in dockerignore
-assert "!tests/**" in dockerignore
-assert "!.github/workflows/ci-fleet-experimental.yml" in dockerignore
-assert "!FEATURES.md" in dockerignore
-assert "!REPORT.md" in dockerignore
-assert not any(line.startswith("!previous-work") for line in dockerignore_lines)
 
 compose = (ROOT / "compose.ci.yaml").read_text()
 expected_volume_block = '''    volumes:

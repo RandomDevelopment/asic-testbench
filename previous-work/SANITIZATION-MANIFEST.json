@@ -1,6 +1,6 @@
 {
   "schema": "asic-testbench.sanitized-archive-manifest.v1",
-  "sanitizer_version": "2026-08-22.1",
+  "sanitizer_version": "2026-09-07.1",
   "source_script_count": 86,
   "archive_counts": {
     "script": 86,

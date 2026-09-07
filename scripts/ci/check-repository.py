@@ -8,6 +8,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PIN = "d0398a831126594bd305a2cce39f1ce99841a84d"
 CHECKOUT = "9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
+APPROVED_DOCKERIGNORE = """*
+!.dockerignore
+!Dockerfile.ci
+!compose.ci.yaml
+!README.md
+!REPORT.md
+!FEATURES.md
+!MANIFESTO.md
+!PROJECT_SPEC.md
+!ROADMAP.md
+!THIRD_PARTY.md
+!docs/
+!docs/**
+!scripts/
+!scripts/ci/
+!scripts/ci/**
+!tests/
+!tests/**
+!.github/
+!.github/workflows/
+!.github/workflows/ci-fleet-experimental.yml""".splitlines()
+APPROVED_DOCKER_FILE_INSTRUCTIONS = (
+    "COPY .dockerignore /workspace/.dockerignore",
+    "COPY scripts/ci/check-repository.py /workspace/scripts/ci/check-repository.py",
+    "COPY scripts/ci/test-contract.py /workspace/scripts/ci/test-contract.py",
+    "COPY scripts/ci/plan.json /workspace/scripts/ci/plan.json",
+    "COPY scripts/ci/plan.schema.json /workspace/scripts/ci/plan.schema.json",
+    "COPY scripts/ci/run.sh /workspace/scripts/ci/run.sh",
+    "COPY compose.ci.yaml /workspace/compose.ci.yaml",
+    "COPY .github/workflows/ci-fleet-experimental.yml /workspace/.github/workflows/ci-fleet-experimental.yml",
+    "COPY README.md REPORT.md MANIFESTO.md FEATURES.md ROADMAP.md PROJECT_SPEC.md THIRD_PARTY.md /workspace/",
+    "COPY docs /workspace/docs",
+    "COPY tests /workspace/tests",
+)
 REQUIRED = [
     "README.md", "MANIFESTO.md", "FEATURES.md", "ROADMAP.md", "PROJECT_SPEC.md", "THIRD_PARTY.md",
     "docs/operations/current-workflow.md",
@@ -25,6 +59,7 @@ REQUIRED = [
     "tests/fixtures/manifest.json",
     "tests/test_fixture_corpus.py",
     "tests/test_previous_work_archive.py",
+    "tests/test_build_sanitized_archive.py",
     "compose.ci.yaml", ".dockerignore",
     "Dockerfile.ci", ".github/workflows/ci-fleet-experimental.yml",
 ]
@@ -71,17 +106,8 @@ except (OSError, json.JSONDecodeError) as exc:
     errors.append(f"invalid plan.schema.json: {exc}")
 
 dockerignore = (ROOT / ".dockerignore").read_text().splitlines()
-if not dockerignore or dockerignore[0].strip() != "*":
-    errors.append(".dockerignore must deny the build context by default")
-for required in [
-    "!scripts/ci/**",
-    "!tests/**",
-    "!docs/**",
-    "!FEATURES.md",
-    "!.github/workflows/ci-fleet-experimental.yml",
-]:
-    if required not in dockerignore:
-        errors.append(f".dockerignore missing: {required}")
+if dockerignore != APPROVED_DOCKERIGNORE:
+    errors.append(".dockerignore must match the approved deny-by-default allowlist")
 
 workflow = (ROOT / ".github/workflows/ci-fleet-experimental.yml").read_text()
 if top_level_block(workflow, "on:") != ["on:", "  workflow_dispatch:"]:
@@ -122,6 +148,13 @@ for forbidden in [
         errors.append(f"compose contains forbidden text: {forbidden}")
 
 Dockerfile = (ROOT / "Dockerfile.ci").read_text()
+file_instructions = tuple(
+    line.strip()
+    for line in Dockerfile.splitlines()
+    if line.lstrip().upper().startswith(("COPY ", "ADD "))
+)
+if file_instructions != APPROVED_DOCKER_FILE_INSTRUCTIONS:
+    errors.append("Dockerfile file instructions must match the approved allowlist")
 for required in [
     "@sha256:",
     "COPY .dockerignore /workspace/.dockerignore",
