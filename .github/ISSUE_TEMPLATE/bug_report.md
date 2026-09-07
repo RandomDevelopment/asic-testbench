@@ -1,13 +1,14 @@
 ---
 name: Bug report
 about: Report a reproducible problem with sanitized evidence
+labels: bug
 ---
 
 # Bug report
 
 A report does not authorize reproduction on a live device. Use the smallest safe
 reproduction, such as a synthetic or sanitized replay fixture. See the
-[project safety model](../../README.md#safety-model).
+[project safety model](https://github.com/RandomDevelopment/asic-testbench/blob/main/README.md#safety-model).
 
 ## Revision or version
 

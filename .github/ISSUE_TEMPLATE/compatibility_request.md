@@ -1,6 +1,7 @@
 ---
 name: Compatibility request
 about: Request support for a known model, firmware, or tool
+labels: enhancement
 ---
 
 # Compatibility request
@@ -22,7 +23,7 @@ about: Request support for a known model, firmware, or tool
 ## Captured evidence
 
 <!-- Link or paste sanitized captures, or state NOT AVAILABLE. See the
-[replay fixture guidance](../../docs/migration/replay-fixture-plan.md). -->
+[replay fixture guidance](https://github.com/RandomDevelopment/asic-testbench/blob/main/docs/migration/replay-fixture-plan.md). -->
 
 ## Actual hardware validation
 

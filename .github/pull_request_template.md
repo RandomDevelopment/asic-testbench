@@ -22,11 +22,25 @@ Do not combine these states.
 
 ## Evidence
 
+Before attaching evidence, redact credentials, authentication material, API keys, tokens,
+passwords, secrets, connection strings, private firmware URLs, device identifiers, addresses,
+and private infrastructure details.
+
 Local evidence:
 
 Hosted evidence:
 
 <!-- Keep local and hosted evidence separate. Do not claim hosted evidence from a local run. -->
+
+## Hardware-in-the-loop evidence
+
+Result: <!-- PASS, FAIL, or NOT RUN. -->
+Authorization scope:
+Authorization evidence:
+Evidence:
+
+<!-- Keep this separate from local and hosted CI evidence. Record only separately authorized work
+already performed. This section does not authorize hardware, host, or network access. -->
 
 ## Applicable pending gates
 

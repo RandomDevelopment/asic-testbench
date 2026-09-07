@@ -79,6 +79,39 @@ report = (ROOT / "REPORT.md").read_text()
 assert "python3 -m unittest discover -s tests -v" in report
 assert "tests.test_validate_fixtures" not in report
 
+repository_url = "https://github.com/RandomDevelopment/asic-testbench/"
+bug_template = (ROOT / ".github/ISSUE_TEMPLATE/bug_report.md").read_text()
+compatibility_template = (ROOT / ".github/ISSUE_TEMPLATE/compatibility_request.md").read_text()
+pr_template = (ROOT / ".github/pull_request_template.md").read_text()
+for template in (bug_template, compatibility_template, pr_template):
+    assert "../../" not in template
+    assert all(
+        link.startswith(repository_url) for link in re.findall(r"]\(([^)]+)\)", template)
+    )
+assert "labels: bug" in bug_template.split("---", 2)[1]
+assert "labels: enhancement" in compatibility_template.split("---", 2)[1]
+
+issue_config = (ROOT / ".github/ISSUE_TEMPLATE/config.yml").read_text()
+assert "blank_issues_enabled: false" in issue_config
+assert f"url: {repository_url}blob/main/SECURITY.md" in issue_config
+assert "Do not open a public issue" in issue_config
+assert "Do not include secrets." in issue_config
+
+for sensitive_evidence in (
+    "credentials", "authentication material", "API keys", "tokens", "passwords", "secrets",
+    "connection strings", "private firmware URLs", "device identifiers", "addresses",
+    "private infrastructure details",
+):
+    assert sensitive_evidence in pr_template
+assert "## Hardware-in-the-loop evidence" in pr_template
+assert "Result: <!-- PASS, FAIL, or NOT RUN. -->" in pr_template
+assert "Authorization scope:" in pr_template
+assert "Authorization evidence:" in pr_template
+assert "Keep this separate from local and hosted CI evidence." in pr_template
+assert "This section does not authorize hardware, host, or network access." in pr_template
+assert pr_template.index("Local evidence:") < pr_template.index("Hosted evidence:")
+assert pr_template.index("Hosted evidence:") < pr_template.index("## Hardware-in-the-loop evidence")
+
 runner = (ROOT / "scripts/ci/run.sh").read_text()
 assert "python3" not in runner, "run.sh must not require a host project runtime"
 
