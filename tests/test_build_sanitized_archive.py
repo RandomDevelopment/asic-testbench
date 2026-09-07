@@ -28,6 +28,13 @@ class SanitizerTests(unittest.TestCase):
         )
         self.assertEqual(SANITIZER.validate_output(roots), [])
 
+    def test_generated_archive_preserves_token_regex(self) -> None:
+        path = (
+            ROOT
+            / "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_scan.sh"
+        )
+        self.assertIn("grep -oP '\"token\":\"[^\"]+'", path.read_text())
+
     def test_does_not_match_pw_inside_name(self) -> None:
         for source in ('stepwise="admin"', 'groupw="public"', '{"groupw": "public"}'):
             with self.subTest(source=source):
@@ -56,6 +63,31 @@ class SanitizerTests(unittest.TestCase):
         self.assertEqual(sanitized, 'serial="<REDACTED_IDENTITY>"\n')
         self.assertNotIn("LEAKED_SUFFIX", sanitized)
         self.assertEqual(counts["identity_assignment"], 1)
+
+    def test_redacts_complete_shell_concatenated_secret(self) -> None:
+        sanitized, counts = SANITIZER.sanitize_text("pw='prefix'\\''LEAKED_SUFFIX'")
+        self.assertEqual(sanitized, "pw='<REDACTED_SECRET>'\n")
+        self.assertEqual(counts["secret_assignment"], 1)
+
+    def test_redacts_complete_shell_concatenated_identity(self) -> None:
+        sanitized, counts = SANITIZER.sanitize_text("serial='prefix'\\''LEAKED_SUFFIX'")
+        self.assertEqual(sanitized, "serial='<REDACTED_IDENTITY>'\n")
+        self.assertEqual(counts["identity_assignment"], 1)
+
+    def test_does_not_redact_quoted_regex_fragment(self) -> None:
+        source = "grep -oP '\"token\":\"[^\"]+'"
+        sanitized, counts = SANITIZER.sanitize_text(source)
+        self.assertEqual(sanitized, source + "\n")
+        self.assertFalse(counts)
+
+    def test_redacts_argparse_password_default(self) -> None:
+        source = 'parser.add_argument("--password", default="admin")'
+        sanitized, counts = SANITIZER.sanitize_text(source)
+        self.assertEqual(
+            sanitized,
+            'parser.add_argument("--password", default="<REDACTED_SECRET>")\n',
+        )
+        self.assertEqual(counts["cli_secret"], 1)
 
 
 if __name__ == "__main__":

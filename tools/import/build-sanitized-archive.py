@@ -14,7 +14,7 @@ from typing import Callable
 
 
 SCRIPT_SUFFIXES = {".py", ".sh", ".ps1", ".mjs"}
-SANITIZER_VERSION = "2026-09-07.2"
+SANITIZER_VERSION = "2026-09-07.3"
 
 PRIVATE_IP_RE = re.compile(
     r"\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|"
@@ -50,15 +50,38 @@ SENSITIVE_NAME = (
 )
 SHORT_PW_NAME = r'''(?<![\w-])["']?\$?(?:[A-Za-z_][\w-]*_)?pw["']?(?![\w-])'''
 QUOTED_VALUE = r"(?P<value>(?:\\.|(?!(?P=quote)).)*)"
-QUOTED_ASSIGNMENT_RE = re.compile(
-    rf"(?i)(?P<prefix>(?:{SHORT_PW_NAME}|[\w.\-\[\]'\"]*{SENSITIVE_NAME}"
-    rf"[\w.\-\[\]'\"]*)\s*(?::|=)\s*)(?P<quote>['\"])"
-    rf"{QUOTED_VALUE}(?P=quote)"
+SENSITIVE_VARIABLE_NAME = (
+    rf"(?:[A-Za-z_][\w-]*{SENSITIVE_NAME}[\w-]*|(?:[A-Za-z_][\w-]*_)?pw)"
 )
+SENSITIVE_ASSIGNMENT_NAME = (
+    rf"(?:\$?[\w.-]*{SENSITIVE_NAME}[\w.-]*|"
+    rf"(?P<name_quote>['\"])[\w.-]*{SENSITIVE_NAME}[\w.-]*(?P=name_quote)|"
+    rf"[\w.-]*\[(?P<bracket_quote>['\"])[\w.-]*{SENSITIVE_NAME}[\w.-]*"
+    rf"(?P=bracket_quote)\])"
+)
+SHELL_ESCAPED_SINGLE_QUOTE_WORD = (
+    r"'[^'\r\n]*'\\'(?:'[^'\r\n]*'|\\.|[^\s;|&<>()#])+"
+)
+SHELL_SECRET_ASSIGNMENT_RE = re.compile(
+    rf"(?im)^(?P<prefix>\s*(?:export\s+)?\$?{SENSITIVE_VARIABLE_NAME}\s*=\s*)"
+    rf"(?P<value>{SHELL_ESCAPED_SINGLE_QUOTE_WORD})"
+)
+SHELL_IDENTITY_ASSIGNMENT_RE = re.compile(
+    rf"(?im)^(?P<prefix>\s*(?:export\s+)?\$?(?:[A-Za-z_][\w-]*)?(?:mac|serial)[\w-]*\s*=\s*)"
+    rf"(?P<value>{SHELL_ESCAPED_SINGLE_QUOTE_WORD})"
+)
+QUOTED_ASSIGNMENT_RE = re.compile(
+    rf"(?i)(?P<prefix>(?:{SHORT_PW_NAME}|{SENSITIVE_ASSIGNMENT_NAME})"
+    rf"\s*(?::|=)\s*)(?P<quote>['\"]){QUOTED_VALUE}(?P=quote)"
+)
+CLI_SECRET_OPTION = r"(?:--?password|--?passwd|--?token|--?secret|--?credential|--?api-key|-Password|-Token)"
 CLI_SECRET_RE = re.compile(
-    r"(?i)(?P<prefix>(?:--?password|--?passwd|--?token|--?secret|"
-    r"--?credential|--?api-key|-Password|-Token)\s+)"
+    rf"(?i)(?P<prefix>{CLI_SECRET_OPTION}\s+)"
     r"(?P<quote>['\"]?)(?P<value>[^\s'\"\x60;]+)(?P=quote)"
+)
+ARGPARSE_SECRET_RE = re.compile(
+    rf"(?i)(?P<prefix>\badd_argument\(\s*(?P<option_quote>['\"]){CLI_SECRET_OPTION}"
+    rf"(?P=option_quote)[^)\r\n]*?\bdefault\s*=\s*)(?P<quote>['\"]){QUOTED_VALUE}(?P=quote)"
 )
 PYTHON_SECRET_LIST_RE = re.compile(
     rf"(?ims)^(?P<prefix>\s*[A-Za-z_][\w]*{SENSITIVE_NAME}[\w]*\s*=\s*)"
@@ -73,6 +96,39 @@ IDENTITY_ASSIGNMENT_RE = re.compile(
     r"\s*(?::|=)\s*)(?P<quote>['\"])"
     rf"{QUOTED_VALUE}(?P=quote)"
 )
+
+
+def inside_quoted_text(text: str, index: int) -> bool:
+    quote: str | None = None
+    escaped = False
+    for character in text[text.rfind("\n", 0, index) + 1 : index]:
+        if escaped:
+            escaped = False
+        elif character == "\\":
+            escaped = True
+        elif quote == character:
+            quote = None
+        elif quote is None and character in "'\"":
+            quote = character
+    return quote is not None
+
+
+def unquoted_matches(pattern: re.Pattern[str], text: str):
+    return (
+        match for match in pattern.finditer(text) if not inside_quoted_text(text, match.start())
+    )
+
+
+def sub_unquoted(
+    pattern: re.Pattern[str], replacement: Callable[[re.Match[str]], str], text: str
+) -> str:
+    pieces: list[str] = []
+    end = 0
+    for match in unquoted_matches(pattern, text):
+        pieces.extend((text[end : match.start()], replacement(match)))
+        end = match.end()
+    pieces.append(text[end:])
+    return "".join(pieces)
 
 
 def sha256_bytes(value: bytes) -> str:
@@ -150,12 +206,19 @@ def sanitize_text(text: str) -> tuple[str, Counter[str]]:
             + match.group("quote")
         )
 
+    def shell_secret_assignment(match: re.Match[str]) -> str:
+        counts["secret_assignment"] += 1
+        quote = match.group("value")[0]
+        return match.group("prefix") + quote + "<REDACTED_SECRET>" + quote
+
     def cli_secret(match: re.Match[str]) -> str:
         counts["cli_secret"] += 1
         quote = match.group("quote")
         return match.group("prefix") + quote + "<REDACTED_SECRET>" + quote
 
     def identity_assignment(match: re.Match[str]) -> str:
+        if match.group("value") == "<REDACTED_IDENTITY>":
+            return match.group(0)
         counts["identity_assignment"] += 1
         return (
             match.group("prefix")
@@ -163,6 +226,11 @@ def sanitize_text(text: str) -> tuple[str, Counter[str]]:
             + "<REDACTED_IDENTITY>"
             + match.group("quote")
         )
+
+    def shell_identity_assignment(match: re.Match[str]) -> str:
+        counts["identity_assignment"] += 1
+        quote = match.group("value")[0]
+        return match.group("prefix") + quote + "<REDACTED_IDENTITY>" + quote
 
     def python_secret_list(match: re.Match[str]) -> str:
         counts["secret_list"] += 1
@@ -242,9 +310,12 @@ def sanitize_text(text: str) -> tuple[str, Counter[str]]:
     )
     text = POWERSHELL_SECRET_ARRAY_RE.sub(powershell_secret_array, text)
     text = PYTHON_SECRET_LIST_RE.sub(python_secret_list, text)
-    text = QUOTED_ASSIGNMENT_RE.sub(quoted_assignment, text)
+    text = SHELL_SECRET_ASSIGNMENT_RE.sub(shell_secret_assignment, text)
+    text = SHELL_IDENTITY_ASSIGNMENT_RE.sub(shell_identity_assignment, text)
+    text = sub_unquoted(ARGPARSE_SECRET_RE, cli_secret, text)
+    text = sub_unquoted(QUOTED_ASSIGNMENT_RE, quoted_assignment, text)
     text = CLI_SECRET_RE.sub(cli_secret, text)
-    text = IDENTITY_ASSIGNMENT_RE.sub(identity_assignment, text)
+    text = sub_unquoted(IDENTITY_ASSIGNMENT_RE, identity_assignment, text)
     text = "\n".join(line.rstrip(" \t\r") for line in text.splitlines()).rstrip() + "\n"
     return text, counts
 
@@ -309,13 +380,20 @@ def validate_output(roots: tuple[Path, ...]) -> list[str]:
             for match in POOL_URL_RE.finditer(text):
                 if ".example.invalid:" not in match.group(0):
                     failures.append(f"{path.as_posix()}: remaining live pool URL")
-            for match in QUOTED_ASSIGNMENT_RE.finditer(text):
+            for match in SHELL_SECRET_ASSIGNMENT_RE.finditer(text):
+                failures.append(f"{path.as_posix()}: remaining shell secret assignment")
+            for match in SHELL_IDENTITY_ASSIGNMENT_RE.finditer(text):
+                failures.append(f"{path.as_posix()}: remaining shell identity assignment")
+            for match in unquoted_matches(ARGPARSE_SECRET_RE, text):
+                if match.group("value") != "<REDACTED_SECRET>":
+                    failures.append(f"{path.as_posix()}: remaining argparse secret default")
+            for match in unquoted_matches(QUOTED_ASSIGNMENT_RE, text):
                 if match.group("value") != "<REDACTED_SECRET>":
                     failures.append(f"{path.as_posix()}: remaining quoted secret assignment")
             for match in CLI_SECRET_RE.finditer(text):
                 if match.group("value") != "<REDACTED_SECRET>":
                     failures.append(f"{path.as_posix()}: remaining CLI secret")
-            for match in IDENTITY_ASSIGNMENT_RE.finditer(text):
+            for match in unquoted_matches(IDENTITY_ASSIGNMENT_RE, text):
                 if match.group("value") != "<REDACTED_IDENTITY>":
                     failures.append(f"{path.as_posix()}: remaining identity assignment")
     return failures

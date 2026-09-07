@@ -113,7 +113,7 @@ REMEDIATED_SOURCE_HASHES = {
 }
 DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS = {
     "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_provision_pyasic.py": 3,
-    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_scan.sh": 2,
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_scan.sh": 1,
     "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/pool_fix.py": 3,
 }
 SAFE_EMAIL_DOMAINS = {

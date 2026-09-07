@@ -24,7 +24,7 @@ for ip in $MINERS; do
 
         # Get Auth Token
         TOKEN_JSON=$(curl -sS -m 5 -X POST -H "Content-Type: application/json" -d "{\"pw\":\"$DEFAULT_PW\"}" "http://$ip/api/v1/unlock")
-        TOKEN=$(echo "$TOKEN_JSON" | grep -oP '"token":"<REDACTED_SECRET>"]+')
+        TOKEN=$(echo "$TOKEN_JSON" | grep -oP '"token":"[^"]+')
 
         if [ -z "$TOKEN" ]; then
             echo "  ⚠️  Failed to unlock (check password)"
