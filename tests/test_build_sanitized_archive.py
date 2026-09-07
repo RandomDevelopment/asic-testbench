@@ -21,10 +21,19 @@ class SanitizerTests(unittest.TestCase):
         )
         self.assertEqual(manifest["sanitizer_version"], SANITIZER.SANITIZER_VERSION)
 
+    def test_generated_archive_passes_current_validator(self) -> None:
+        roots = (
+            ROOT / "previous-work/scripts/full-sanitized",
+            ROOT / "previous-work/skills/history/full-sanitized",
+        )
+        self.assertEqual(SANITIZER.validate_output(roots), [])
+
     def test_does_not_match_pw_inside_name(self) -> None:
-        sanitized, counts = SANITIZER.sanitize_text('stepwise="admin"')
-        self.assertEqual(sanitized, 'stepwise="admin"\n')
-        self.assertFalse(counts)
+        for source in ('stepwise="admin"', 'groupw="public"', '{"groupw": "public"}'):
+            with self.subTest(source=source):
+                sanitized, counts = SANITIZER.sanitize_text(source)
+                self.assertEqual(sanitized, source + "\n")
+                self.assertFalse(counts)
 
     def test_redacts_short_pw_names(self) -> None:
         for source in ('json={"pw": "admin"}', 'DEFAULT_PW="admin"'):
@@ -33,6 +42,20 @@ class SanitizerTests(unittest.TestCase):
                 self.assertNotIn("admin", sanitized)
                 self.assertIn("<REDACTED_SECRET>", sanitized)
                 self.assertEqual(counts["secret_assignment"], 1)
+
+    def test_redacts_complete_value_with_escaped_quote(self) -> None:
+        source = json.dumps({"pw": 'prefix"LEAKED_SUFFIX'})
+        sanitized, counts = SANITIZER.sanitize_text(source)
+        self.assertEqual(json.loads(sanitized), {"pw": "<REDACTED_SECRET>"})
+        self.assertNotIn("LEAKED_SUFFIX", sanitized)
+        self.assertEqual(counts["secret_assignment"], 1)
+
+    def test_redacts_complete_identity_with_escaped_quote(self) -> None:
+        source = 'serial="prefix\\"LEAKED_SUFFIX"'
+        sanitized, counts = SANITIZER.sanitize_text(source)
+        self.assertEqual(sanitized, 'serial="<REDACTED_IDENTITY>"\n')
+        self.assertNotIn("LEAKED_SUFFIX", sanitized)
+        self.assertEqual(counts["identity_assignment"], 1)
 
 
 if __name__ == "__main__":

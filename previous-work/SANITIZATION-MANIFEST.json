@@ -1,6 +1,6 @@
 {
   "schema": "asic-testbench.sanitized-archive-manifest.v1",
-  "sanitizer_version": "2026-09-07.1",
+  "sanitizer_version": "2026-09-07.2",
   "source_script_count": 86,
   "archive_counts": {
     "script": 86,
@@ -650,11 +650,11 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_provision_pyasic.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/miner_provision_pyasic.py",
       "source_sha256": "686e6a8e8fae5910347c3210e778bd7fbb57c85ad9a11d7edda2b1b80001019b",
-      "sanitized_sha256": "f2780a21b0eddbbb36ff8fb1026b1d6ae9f95ec6ac52d524379ed2aa1c51e826",
+      "sanitized_sha256": "f055045c4eb53841e6ec4df2e6a6c9f674b0d10bbc90696370fae803646b906a",
       "replacement_counts": {
         "pool_host": 1,
         "private_ipv4": 1,
-        "secret_assignment": 2
+        "secret_assignment": 3
       }
     },
     {
@@ -684,11 +684,11 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/pool_fix.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/pool_fix.py",
       "source_sha256": "6e5d86fb0505ea8205e2d8a153b9dc6c8ef321f40cbe5e66a33433cf7af5fd4c",
-      "sanitized_sha256": "c0d6aa839e61fd65c27e1ac702a44f08578cf1a43c42529c53814f2426828647",
+      "sanitized_sha256": "cddee20026c83e22019af37c6d02a71f28d4ca7d19c56c0b111af37ef759c40e",
       "replacement_counts": {
         "pool_url": 1,
         "private_ipv4": 1,
-        "secret_assignment": 2
+        "secret_assignment": 3
       }
     },
     {

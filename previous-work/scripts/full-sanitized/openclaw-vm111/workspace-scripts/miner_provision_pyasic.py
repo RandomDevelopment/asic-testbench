@@ -21,7 +21,7 @@ async def provision_miner(ip):
 
             # Pools
             print("Setting pools...", file=sys.stderr)
-            pool_data = {"pools": [{"url": "pool.example.invalid:3333", "user": "<REDACTED_SECRET>", "pw": "x"}]}
+            pool_data = {"pools": [{"url": "pool.example.invalid:3333", "user": "<REDACTED_SECRET>", "pw": "<REDACTED_SECRET>"}]}
             await client.post(f"{base_url}/config", json=pool_data)
 
             # Hostname

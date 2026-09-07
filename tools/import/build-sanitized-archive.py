@@ -14,7 +14,7 @@ from typing import Callable
 
 
 SCRIPT_SUFFIXES = {".py", ".sh", ".ps1", ".mjs"}
-SANITIZER_VERSION = "2026-09-07.1"
+SANITIZER_VERSION = "2026-09-07.2"
 
 PRIVATE_IP_RE = re.compile(
     r"\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|"
@@ -48,11 +48,12 @@ SENSITIVE_NAME = (
     r"api[_-]?key|private[_-]?key|authorization|cookie|worker|"
     r"pool[_-]?(?:user|worker)|username|auth|user|pass)"
 )
-SHORT_PW_NAME = r'''["']?\$?(?:[A-Za-z_][\w-]*_)?pw["']?'''
+SHORT_PW_NAME = r'''(?<![\w-])["']?\$?(?:[A-Za-z_][\w-]*_)?pw["']?(?![\w-])'''
+QUOTED_VALUE = r"(?P<value>(?:\\.|(?!(?P=quote)).)*)"
 QUOTED_ASSIGNMENT_RE = re.compile(
     rf"(?i)(?P<prefix>(?:{SHORT_PW_NAME}|[\w.\-\[\]'\"]*{SENSITIVE_NAME}"
     rf"[\w.\-\[\]'\"]*)\s*(?::|=)\s*)(?P<quote>['\"])"
-    rf"(?P<value>.*?)(?P=quote)"
+    rf"{QUOTED_VALUE}(?P=quote)"
 )
 CLI_SECRET_RE = re.compile(
     r"(?i)(?P<prefix>(?:--?password|--?passwd|--?token|--?secret|"
@@ -70,7 +71,7 @@ POWERSHELL_SECRET_ARRAY_RE = re.compile(
 IDENTITY_ASSIGNMENT_RE = re.compile(
     r"(?i)(?P<prefix>\$?(?:[A-Za-z_][\w-]*?)?(?:mac|serial)[\w-]*"
     r"\s*(?::|=)\s*)(?P<quote>['\"])"
-    r"(?P<value>.*?)(?P=quote)"
+    rf"{QUOTED_VALUE}(?P=quote)"
 )
 
 

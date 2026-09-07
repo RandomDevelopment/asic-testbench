@@ -17,7 +17,7 @@ async def update_pools():
         config = config_resp.json()
 
         # Update Pools
-        config['pools'] = [{"url": "stratum+tcp://pool1.example.invalid:3333", "user": "<REDACTED_SECRET>", "pw": "x"}]
+        config['pools'] = [{"url": "stratum+tcp://pool1.example.invalid:3333", "user": "<REDACTED_SECRET>", "pw": "<REDACTED_SECRET>"}]
         config['system']['hostname'] = "AntMiner sold by MegaMiner"
 
         # POST Config

@@ -112,9 +112,9 @@ REMEDIATED_SOURCE_HASHES = {
     "previous-work/scripts/full-sanitized/openclaw-vm111/asic-rs-cleanup-artifact/scripts/whatsminer_v3_service.py": "e5758a564f537a1a8f2b4363d4c601d195d83404ded08027c653476c7e6fe84d",
 }
 DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS = {
-    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_provision_pyasic.py": 2,
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_provision_pyasic.py": 3,
     "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_scan.sh": 2,
-    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/pool_fix.py": 2,
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/pool_fix.py": 3,
 }
 SAFE_EMAIL_DOMAINS = {
     "example.com",
