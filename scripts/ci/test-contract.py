@@ -44,6 +44,8 @@ assert schema["properties"]["tasks"]["items"]["additionalProperties"] is False
 Dockerfile = (ROOT / "Dockerfile.ci").read_text()
 assert "COPY docs /workspace/docs" in Dockerfile
 assert "COPY .github/workflows/ci-fleet-experimental.yml" in Dockerfile
+assert "COPY .github/ISSUE_TEMPLATE /workspace/.github/ISSUE_TEMPLATE" in Dockerfile
+assert "COPY .github/pull_request_template.md /workspace/.github/pull_request_template.md" in Dockerfile
 assert "COPY scripts/ci/test-contract.py" in Dockerfile
 assert "COPY tests /workspace/tests" in Dockerfile
 assert "COPY README.md REPORT.md" in Dockerfile
@@ -68,6 +70,11 @@ assert "previous-work" not in dockerignore, "Archived content must remain denied
 assert "!scripts/ci/**" in dockerignore
 assert "!tests/**" in dockerignore
 assert "!.github/workflows/ci-fleet-experimental.yml" in dockerignore
+assert "!.github/ISSUE_TEMPLATE/" in dockerignore
+assert "!.github/ISSUE_TEMPLATE/bug_report.md" in dockerignore
+assert "!.github/ISSUE_TEMPLATE/compatibility_request.md" in dockerignore
+assert "!.github/ISSUE_TEMPLATE/config.yml" in dockerignore
+assert "!.github/pull_request_template.md" in dockerignore
 assert "!FEATURES.md" in dockerignore
 assert "!REPORT.md" in dockerignore
 
@@ -92,6 +99,7 @@ assert "labels: bug" in bug_template.split("---", 2)[1]
 assert "labels: enhancement" in compatibility_template.split("---", 2)[1]
 
 issue_config = (ROOT / ".github/ISSUE_TEMPLATE/config.yml").read_text()
+assert (ROOT / "SECURITY.md").is_file()
 assert "blank_issues_enabled: false" in issue_config
 assert f"url: {repository_url}blob/main/SECURITY.md" in issue_config
 assert "Do not open a public issue" in issue_config
