@@ -50,7 +50,7 @@ The collection record says the ignored raw archive contained 268 files. Issue #4
 
 Issue #4 checked the Git-tracked tree only. `SANITIZATION-MANIFEST.json` has 191 generated entries: 86 scripts, 38 prior skill versions, 61 proposals, and 6 source snapshots. The generated payload files match those entries in both directions, every sanitized hash matches the tracked bytes, and the script and proposal groups reconstruct their version indexes. The 61-row proposal index uniquely covers every proposal with 40 applied, 4 quarantined, 12 rejected, and 5 stale.
 
-Sixteen tracked `previous-work/` files intentionally sit outside the generated manifest. They are the curated report pipeline and skill snapshots, plus the manifest, readmes, and metadata or version indexes. After the two curated defects were removed, a value-safe scan of every Git-tracked file under `previous-work/` reported no private addresses, non-synthetic hardware identifiers, live pools, private source links, cryptocurrency accounts, non-placeholder emails, or hard-coded secrets. Diagnostics disclose only a tracked path and finding category.
+Sixteen tracked `previous-work/` files intentionally sit outside the generated manifest. They are the curated report pipeline and skill snapshots, plus the manifest, readmes, and metadata or version indexes. After the two curated defects were removed, a bounded scan of the tracked archive found no literal private addresses, non-synthetic hardware identifiers, live pools, private source links, cryptocurrency accounts, non-placeholder emails, or hard-coded secrets in the forms used by the collected files. Diagnostics disclose only a tracked path and finding category.
 
 Repository-only provenance has these limits:
 

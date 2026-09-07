@@ -46,13 +46,19 @@ COMPOSE_PROJECT_NAME="$(printf '%s' "$raw_name" | tr '[:upper:]' '[:lower:]' | t
 export COMPOSE_PROJECT_NAME
 
 compose=(docker compose -f compose.ci.yaml)
+build_context="$(mktemp -d)"
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
   "${compose[@]}" down --remove-orphans --volumes || true
+  rm -rf -- "$build_context"
   exit "$status"
 }
 trap cleanup EXIT INT TERM
+
+CI_BUILD_CONTEXT="$build_context"
+export CI_BUILD_CONTEXT
+git checkout-index --all --prefix="$build_context/"
 
 printf 'Running repository-contract shard %s/%s in project %s\n' "$shard_index" "$shard_total" "$COMPOSE_PROJECT_NAME"
 "${compose[@]}" build --pull test

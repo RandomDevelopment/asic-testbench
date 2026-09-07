@@ -3,7 +3,7 @@ name: "${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required}"
 services:
   test:
     build:
-      context: .
+      context: "${CI_BUILD_CONTEXT:?CI_BUILD_CONTEXT is required}"
       dockerfile: Dockerfile.ci
     environment:
       CI: "true"

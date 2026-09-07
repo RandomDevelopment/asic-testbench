@@ -52,6 +52,7 @@ validator = (ROOT / "scripts/ci/check-repository.py").read_text()
 assert "scripts/ci/test-contract.py" in validator
 assert "tests/scripts/validate-fixtures.py" in validator
 assert "tests/test_fixture_corpus.py" in validator
+assert "tests/test_previous_work_archive.py" in validator
 assert "tests/test_validate_fixtures.py" not in validator
 assert '"unittest"' in validator and '"discover"' in validator
 assert "subprocess.run" in validator
@@ -65,10 +66,6 @@ assert "@sha256:" in Dockerfile
 dockerignore = (ROOT / ".dockerignore").read_text()
 dockerignore_lines = dockerignore.splitlines()
 assert dockerignore_lines[0].strip() == "*", "Docker context must deny by default"
-assert [line for line in dockerignore_lines if "previous" in line] == [
-    "!previous-work/",
-    "!previous-work/**",
-], "Docker context must include only the bounded previous-work tree"
 assert (ROOT / "previous-work/SANITIZATION-MANIFEST.json").is_file()
 assert "!scripts/ci/**" in dockerignore
 assert "!tests/**" in dockerignore
@@ -87,39 +84,55 @@ assert "tests.test_validate_fixtures" not in report
 runner = (ROOT / "scripts/ci/run.sh").read_text()
 assert "python3" not in runner, "run.sh must not require a host project runtime"
 
-with tempfile.TemporaryDirectory() as tmp:
-    tmpdir = Path(tmp)
-    fake = tmpdir / "docker"
-    log = tmpdir / "docker.log"
-    fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$COMPOSE_PROJECT_NAME\" >> \"$CI_FAKE_DOCKER_LOG\"\nexit 0\n")
-    fake.chmod(0o755)
-    env = os.environ.copy()
-    env.update({
-        "PATH": f"{tmpdir}:{env['PATH']}",
-        "CI_FAKE_DOCKER_LOG": str(log),
-        "GITHUB_REPOSITORY": "RandomDevelopment/asic-testbench",
-        "GITHUB_RUN_ID": "123456789012345678901234567890",
-        "GITHUB_RUN_ATTEMPT": "12",
-    })
-    for args in (
-        ["fast"],
-        ["full"],
-        ["repository-contract", "--shard", "1/1"],
-    ):
-        subprocess.run(
-            [str(ROOT / "scripts/ci/run.sh"), *args],
-            cwd=ROOT,
-            env=env,
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+private_fixture = ROOT / "previous-work/.ci-private-fixture"
+assert not private_fixture.exists()
+private_fixture.write_text("must not enter the CI context")
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmpdir = Path(tmp)
+        fake = tmpdir / "docker"
+        log = tmpdir / "docker.log"
+        fake.write_text(
+            "#!/bin/sh\n"
+            "set -eu\n"
+            "test -n \"${CI_BUILD_CONTEXT:-}\"\n"
+            "test -d \"$CI_BUILD_CONTEXT\"\n"
+            "test ! -e \"$CI_BUILD_CONTEXT/.git\"\n"
+            "test ! -e \"$CI_BUILD_CONTEXT/$CI_PRIVATE_FIXTURE\"\n"
+            "test -f \"$CI_BUILD_CONTEXT/previous-work/SANITIZATION-MANIFEST.json\"\n"
+            "printf '%s\\n' \"$COMPOSE_PROJECT_NAME\" >> \"$CI_FAKE_DOCKER_LOG\"\n"
         )
-    names = [line for line in log.read_text().splitlines() if line]
-    assert names
-    assert len(set(names)) == 1
-    name = names[0]
-    assert len(name) <= 63
-    assert re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name), name
+        fake.chmod(0o755)
+        env = os.environ.copy()
+        env.update({
+            "PATH": f"{tmpdir}:{env['PATH']}",
+            "CI_FAKE_DOCKER_LOG": str(log),
+            "CI_PRIVATE_FIXTURE": str(private_fixture.relative_to(ROOT)),
+            "GITHUB_REPOSITORY": "RandomDevelopment/asic-testbench",
+            "GITHUB_RUN_ID": "123456789012345678901234567890",
+            "GITHUB_RUN_ATTEMPT": "12",
+        })
+        for args in (
+            ["fast"],
+            ["full"],
+            ["repository-contract", "--shard", "1/1"],
+        ):
+            subprocess.run(
+                [str(ROOT / "scripts/ci/run.sh"), *args],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        names = [line for line in log.read_text().splitlines() if line]
+        assert names
+        assert len(set(names)) == 1
+        name = names[0]
+        assert len(name) <= 63
+        assert re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name), name
+finally:
+    private_fixture.unlink()
 
 print("asic-ci-contract-regression-test: all assertions passed")
