@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -109,7 +110,9 @@ expected_volume_block = '''    volumes:
         target: /workspace/previous-work
         read_only: true
     networks:'''
-if compose.count(expected_volume_block) != 1 or compose.count("volumes:") != 1:
+if compose.count(expected_volume_block) != 1 or len(
+    re.findall(r'''(?m)^[ \t]*(?:volumes|["']volumes["'])[ \t]*:''', compose)
+) != 1:
     errors.append("compose service volumes must be exactly the read-only previous-work bind mount")
 for forbidden in [
     "ports:", "container_name:", "network_mode: host", "postgres", "database:", "secrets:", "external:",

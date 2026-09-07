@@ -10,6 +10,11 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/ci-fleet-experimental.yml"
 PIN = "d0398a831126594bd305a2cce39f1ce99841a84d"
 CHECKOUT = "9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
+APPROVED_PREVIOUS_WORK = (
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_provision_pyasic.py",
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/miner_scan.sh",
+    "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/pool_fix.py",
+)
 
 workflow = WORKFLOW.read_text()
 assert f"RandomDevelopment/ci-fleet/.github/actions/plan@{PIN}" in workflow
@@ -68,6 +73,7 @@ dockerignore = (ROOT / ".dockerignore").read_text()
 dockerignore_lines = dockerignore.splitlines()
 assert dockerignore_lines[0].strip() == "*", "Docker context must deny by default"
 assert (ROOT / "previous-work/SANITIZATION-MANIFEST.json").is_file()
+assert all((ROOT / relative).is_file() for relative in APPROVED_PREVIOUS_WORK)
 assert "!scripts/ci/**" in dockerignore
 assert "!tests/**" in dockerignore
 assert "!.github/workflows/ci-fleet-experimental.yml" in dockerignore
@@ -83,7 +89,7 @@ expected_volume_block = '''    volumes:
         read_only: true
     networks:'''
 assert compose.count(expected_volume_block) == 1
-assert compose.count("volumes:") == 1
+assert len(re.findall(r'''(?m)^[ \t]*(?:volumes|["']volumes["'])[ \t]*:''', compose.lower())) == 1
 
 readme = (ROOT / "README.md").read_text()
 assert "git revert <merge-commit-for-this-pr>" in readme
@@ -101,6 +107,14 @@ with tempfile.TemporaryDirectory() as tmp:
     fake_docker = tmpdir / "docker"
     fake_git = tmpdir / "git"
     log = tmpdir / "docker.log"
+    previous_work_setup = "".join(
+        f'mkdir -p "$context/{Path(relative).parent}"\n: > "$context/{relative}"\n'
+        for relative in APPROVED_PREVIOUS_WORK
+    )
+    previous_work_checks = "".join(
+        f'test -f "$CI_BUILD_CONTEXT/{relative}"\n'
+        for relative in APPROVED_PREVIOUS_WORK
+    )
     fake_git.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
@@ -109,6 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "context=${3#--prefix=}\n"
         "mkdir -p \"$context/previous-work\"\n"
         ": > \"$context/previous-work/SANITIZATION-MANIFEST.json\"\n"
+        + previous_work_setup
     )
     fake_docker.write_text(
         "#!/bin/sh\n"
@@ -118,7 +133,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "test ! -e \"$CI_BUILD_CONTEXT/.git\"\n"
         "test ! -e \"$CI_BUILD_CONTEXT/$CI_PRIVATE_FIXTURE\"\n"
         "test -f \"$CI_BUILD_CONTEXT/previous-work/SANITIZATION-MANIFEST.json\"\n"
-        "printf '%s\\n' \"$COMPOSE_PROJECT_NAME\" >> \"$CI_FAKE_DOCKER_LOG\"\n"
+        + previous_work_checks
+        + "printf '%s\\n' \"$COMPOSE_PROJECT_NAME\" >> \"$CI_FAKE_DOCKER_LOG\"\n"
     )
     fake_git.chmod(0o755)
     fake_docker.chmod(0o755)

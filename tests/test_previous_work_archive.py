@@ -369,8 +369,12 @@ def audit() -> list[tuple[str, str]]:
             assert entry["replacement_counts"].get("cli_secret") == 1, f"entry {index}: password remediation missing"
             assert 'default="<REDACTED_SECRET>"' in (ROOT / relative).read_text(), f"entry {index}: password default not sanitized"
         if relative in DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS:
-            assert replacements.get("secret_assignment") == DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS[relative], (
+            expected_secret_count = DEFAULT_CREDENTIAL_REPLACEMENT_COUNTS[relative]
+            assert replacements.get("secret_assignment") == expected_secret_count, (
                 f"entry {index}: default credential replacement count differs"
+            )
+            assert (ROOT / relative).read_text().count("<REDACTED_SECRET>") == expected_secret_count, (
+                f"entry {index}: default credential placeholder count differs"
             )
         paths.append(relative)
     assert len(paths) == len(set(paths)), "manifest paths are not unique"
