@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import csv
 import hashlib
 import ipaddress
@@ -398,51 +399,75 @@ def reject_json_constant(_: str) -> object:
     raise ValueError
 
 
-def json_has_hard_coded_secret(value: object) -> bool:
+def json_has_hard_coded_secret(
+    value: object,
+    sensitive: bool = False,
+    skip_replacement_counts: bool = False,
+) -> bool:
     if isinstance(value, dict):
         return any(
-            (
-                SENSITIVE_SECRET_NAME_RE.search(name) is not None
-                and isinstance(member, str)
-                and not safe_secret(member)
+            not (skip_replacement_counts and name == "replacement_counts")
+            and json_has_hard_coded_secret(
+                member,
+                sensitive or SENSITIVE_SECRET_NAME_RE.search(name) is not None,
+                skip_replacement_counts,
             )
-            or json_has_hard_coded_secret(member)
             for name, member in value.items()
         )
     if isinstance(value, list):
-        return any(json_has_hard_coded_secret(member) for member in value)
+        return any(
+            json_has_hard_coded_secret(
+                member, sensitive, skip_replacement_counts
+            )
+            for member in value
+        )
+    return sensitive and (
+        not isinstance(value, str) or not safe_secret(value)
+    )
+
+
+def json_string_leaves(value: object):
+    if isinstance(value, dict):
+        for member in value.values():
+            yield from json_string_leaves(member)
+    elif isinstance(value, list):
+        for member in value:
+            yield from json_string_leaves(member)
+    elif isinstance(value, str):
+        yield value
+
+
+def python_has_argparse_secret_default(text: str) -> bool:
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "add_argument"
+            and any(
+                isinstance(argument, ast.Constant)
+                and isinstance(argument.value, str)
+                and SENSITIVE_SECRET_NAME_RE.search(argument.value.lstrip("-"))
+                for argument in node.args
+            )
+        ):
+            continue
+        for keyword in node.keywords:
+            if (
+                keyword.arg == "default"
+                and isinstance(keyword.value, ast.Constant)
+                and isinstance(keyword.value.value, str)
+                and not safe_secret(keyword.value.value)
+            ):
+                return True
     return False
 
 
-def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
+def text_findings_for(relative: str, text: str) -> set[tuple[str, str]]:
     findings: set[tuple[str, str]] = set()
-    suffix = PurePosixPath(relative).suffix.lower()
-    if suffix in {".yaml", ".yml"}:
-        findings.add((relative, "unsupported structured content"))
-    if b"\0" in raw:
-        findings.add((relative, "non-text content"))
-        if suffix == ".json":
-            findings.add((relative, "invalid structured content"))
-        return findings
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        findings.add((relative, "non-text content"))
-        if suffix == ".json":
-            findings.add((relative, "invalid structured content"))
-        return findings
-    if suffix == ".json":
-        try:
-            structured = json.loads(
-                text,
-                object_pairs_hook=unique_json_object,
-                parse_constant=reject_json_constant,
-            )
-        except (json.JSONDecodeError, ValueError):
-            findings.add((relative, "invalid structured content"))
-        else:
-            if json_has_hard_coded_secret(structured):
-                findings.add((relative, "hard-coded secret"))
     if has_private_ipv4(text):
         findings.add((relative, "private IPv4 address"))
     if has_private_ipv6(text):
@@ -454,9 +479,12 @@ def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
     if any(not synthetic_hardware_identifier(match.group(0)) for match in hardware):
         findings.add((relative, "non-synthetic hardware identifier"))
     for match in URL_RE.finditer(text):
-        value = match.group(0)
-        parsed = urlsplit(value)
-        host = (parsed.hostname or "").lower()
+        try:
+            parsed = urlsplit(match.group(0))
+            host = (parsed.hostname or "").lower()
+        except ValueError:
+            findings.add((relative, "malformed URL"))
+            continue
         if parsed.scheme.lower() in {"http", "https"} and (
             parsed.username is not None
             or parsed.password is not None
@@ -486,6 +514,8 @@ def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
     for match in PASSWORD_MANAGER_RE.finditer(text):
         if not safe_secret(match.group("value")):
             findings.add((relative, "hard-coded secret"))
+    if PurePosixPath(relative).suffix.lower() == ".py" and python_has_argparse_secret_default(text):
+        findings.add((relative, "hard-coded secret"))
     for match in CLI_SECRET_RE.finditer(text):
         value = match.group("quoted") or match.group("unquoted")
         if (
@@ -519,6 +549,50 @@ def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
             )
         ):
             findings.add((relative, "hard-coded secret"))
+    return findings
+
+
+def content_findings_for(relative: str, raw: bytes) -> set[tuple[str, str]]:
+    findings: set[tuple[str, str]] = set()
+    suffix = PurePosixPath(relative).suffix.lower()
+    if suffix in {".yaml", ".yml"}:
+        findings.add((relative, "unsupported structured content"))
+    if b"\0" in raw:
+        findings.add((relative, "non-text content"))
+        if suffix == ".json":
+            findings.add((relative, "invalid structured content"))
+        return findings
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        findings.add((relative, "non-text content"))
+        if suffix == ".json":
+            findings.add((relative, "invalid structured content"))
+        return findings
+
+    decoded_strings: tuple[str, ...] = ()
+    if suffix == ".json":
+        try:
+            structured = json.loads(
+                text,
+                object_pairs_hook=unique_json_object,
+                parse_constant=reject_json_constant,
+            )
+        except (json.JSONDecodeError, ValueError):
+            findings.add((relative, "invalid structured content"))
+        else:
+            if json_has_hard_coded_secret(
+                structured,
+                skip_replacement_counts=(
+                    relative == "previous-work/SANITIZATION-MANIFEST.json"
+                ),
+            ):
+                findings.add((relative, "hard-coded secret"))
+            decoded_strings = tuple(json_string_leaves(structured))
+
+    findings.update(text_findings_for(relative, text))
+    for decoded in decoded_strings:
+        findings.update(text_findings_for(relative, decoded))
     return findings
 
 
@@ -664,6 +738,56 @@ class PreviousWorkArchiveTests(unittest.TestCase):
         self.assert_finding(
             "synthetic/nested.json",
             b'{"safe":[{"api_token":"s3cr3t"}]}',
+            "hard-coded secret",
+        )
+
+    def test_json_sensitive_values_reject_unsupported_shapes(self) -> None:
+        for raw in (b'{"password": 71}', b'{"api_token": ["s3cr3t"]}'):
+            with self.subTest(raw=raw):
+                self.assert_finding(
+                    "synthetic/config.json", raw, "hard-coded secret"
+                )
+
+    def test_json_safe_string_is_not_a_secret(self) -> None:
+        self.assertNotIn(
+            ("synthetic/config.json", "hard-coded secret"),
+            content_findings_for("synthetic/config.json", b'{"safe": "ok"}'),
+        )
+
+    def test_json_replacement_counts_does_not_bypass_scanning(self) -> None:
+        self.assert_finding(
+            "synthetic/config.json",
+            b'{"replacement_counts": {"password": 71}}',
+            "hard-coded secret",
+        )
+
+    def test_json_decoded_string_leaves_are_scanned(self) -> None:
+        self.assert_finding(
+            "synthetic/config.json",
+            b'{"address": "10\\u002e1\\u002e2\\u002e3"}',
+            "private IPv4 address",
+        )
+        self.assert_finding(
+            "synthetic/config.json",
+            b'{"url": "https:\\u002f\\u002foperator:secret@example.invalid/status"}',
+            "credential-bearing URL",
+        )
+
+    def test_malformed_url_finding_does_not_echo_input(self) -> None:
+        sentinel = "DO_NOT_REPORT_71"
+        findings = content_findings_for(
+            "synthetic/config.txt", f"https://[{sentinel}".encode()
+        )
+        self.assertEqual(findings, {("synthetic/config.txt", "malformed URL")})
+        diagnostics = "\n".join(
+            f"FAIL: {path}: {category}" for path, category in findings
+        )
+        self.assertNotIn(sentinel, diagnostics)
+
+    def test_argparse_password_default(self) -> None:
+        self.assert_finding(
+            "synthetic/tool.py",
+            b'import argparse\nparser = argparse.ArgumentParser()\nparser.add_argument("--password", default="DO_NOT_REPORT_71")\n',
             "hard-coded secret",
         )
 

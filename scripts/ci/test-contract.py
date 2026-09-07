@@ -63,8 +63,13 @@ for unsafe in [
 assert "@sha256:" in Dockerfile
 
 dockerignore = (ROOT / ".dockerignore").read_text()
-assert dockerignore.splitlines()[0].strip() == "*", "Docker context must deny by default"
-assert "previous-work" not in dockerignore, "Archived content must remain denied by the default rule"
+dockerignore_lines = dockerignore.splitlines()
+assert dockerignore_lines[0].strip() == "*", "Docker context must deny by default"
+assert [line for line in dockerignore_lines if "previous" in line] == [
+    "!previous-work/",
+    "!previous-work/**",
+], "Docker context must include only the bounded previous-work tree"
+assert (ROOT / "previous-work/SANITIZATION-MANIFEST.json").is_file()
 assert "!scripts/ci/**" in dockerignore
 assert "!tests/**" in dockerignore
 assert "!.github/workflows/ci-fleet-experimental.yml" in dockerignore

@@ -68,7 +68,7 @@ def main():
     parser.add_argument("ip")
     parser.add_argument("service", choices=["start", "stop", "enable", "disable"])
     parser.add_argument("--account", default="super")
-    parser.add_argument("--password", default="admin")
+    parser.add_argument("--password", default="<REDACTED_SECRET>")
     args = parser.parse_args()
     print(json.dumps(send_service(args.ip, args.service, args.account, args.password), indent=2))
 

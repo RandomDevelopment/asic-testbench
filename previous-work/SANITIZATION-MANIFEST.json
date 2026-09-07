@@ -44,16 +44,20 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/asic-rs-cleanup-artifact/scripts/whatsminer_v2_power_off.py",
       "logical_source_path": "openclaw-vm111/asic-rs-cleanup-artifact/scripts/whatsminer_v2_power_off.py",
       "source_sha256": "3c02bd05668ada90fa73058d000b79845df5ce730adfd8c2f92af3697a2f4a96",
-      "sanitized_sha256": "3c02bd05668ada90fa73058d000b79845df5ce730adfd8c2f92af3697a2f4a96",
-      "replacement_counts": {}
+      "sanitized_sha256": "2ee76df81b9eb9e8a17012e4f39a4c01f65a422a44d1c090e9c2e89d0f2a1156",
+      "replacement_counts": {
+        "cli_secret": 1
+      }
     },
     {
       "archive_class": "script",
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/asic-rs-cleanup-artifact/scripts/whatsminer_v3_service.py",
       "logical_source_path": "openclaw-vm111/asic-rs-cleanup-artifact/scripts/whatsminer_v3_service.py",
       "source_sha256": "e5758a564f537a1a8f2b4363d4c601d195d83404ded08027c653476c7e6fe84d",
-      "sanitized_sha256": "e5758a564f537a1a8f2b4363d4c601d195d83404ded08027c653476c7e6fe84d",
-      "replacement_counts": {}
+      "sanitized_sha256": "49c0a918b8929afb4d137995253182e4190558ce0d93f42e10583aefce1a5540",
+      "replacement_counts": {
+        "cli_secret": 1
+      }
     },
     {
       "archive_class": "script",

@@ -106,7 +106,7 @@ def privileged_command(ip, command, parameter, password):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("ip")
-    parser.add_argument("--password", default="admin")
+    parser.add_argument("--password", default="<REDACTED_SECRET>")
     args = parser.parse_args()
 
     result = {"initial": privileged_command(args.ip, "power_off", {"respbefore": "true"}, args.password)}
