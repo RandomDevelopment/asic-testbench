@@ -61,6 +61,7 @@ No production-safe release exists until these safeguards are implemented and tes
 - [Roadmap](ROADMAP.md)
 - [Project Specification](PROJECT_SPEC.md)
 - [Current Physical Workflow](docs/operations/current-workflow.md)
+- [Hardware-in-the-Loop Procedure](docs/operations/hardware-in-the-loop.md)
 - [Configuration Profiles](docs/architecture/configuration-profiles.md)
 - [Migration Architecture Decisions](docs/architecture/migration-decisions.md)
 - [Previous Work Inventory](docs/migration/previous-work-inventory.md)
@@ -69,6 +70,9 @@ No production-safe release exists until these safeguards are implemented and tes
 - [Legacy Miner-Testing Lessons](docs/migration/legacy-miner-testing-lessons.md)
 - [Previous Work Archive](previous-work/README.md)
 - [Third-Party Software](THIRD_PARTY.md)
+- [Contributing](CONTRIBUTING.md)
+- [Support](SUPPORT.md)
+- [Security Policy](SECURITY.md)
 
 ## License
 
@@ -96,7 +100,7 @@ The CI launcher uses Docker Compose:
 ./scripts/ci/run.sh repository-contract --shard 1/1
 ```
 
-All three launcher commands run the same project-owned validation image. Its `scripts/ci/check-repository.py` entrypoint runs `scripts/ci/test-contract.py`, fixture validation, and unittest discovery, so those checks are part of every workflow shard. The task plan preserves ci-fleet's five-minute job ceiling and currently declares one two-minute shard. The opt-in workflow is `workflow_dispatch` only; the plan expands on a GitHub-hosted runner and the project validation targets `ci-fleet-experimental`. Do not dispatch it until that pool is declared and authorized in `rd-delivery-config`.
+All three launcher commands run the same project-owned validation image. Its `scripts/ci/check-repository.py` entrypoint runs `scripts/ci/test-contract.py`, fixture validation, and unittest discovery, so those checks are part of every workflow shard. The task plan preserves ci-fleet's five-minute job ceiling and currently declares one two-minute shard. In `.github/workflows/ci-fleet-experimental.yml`, the exact pinned `RandomDevelopment/ci-fleet/.github/actions/plan@d0398a831126594bd305a2cce39f1ce99841a84d` action consumes `scripts/ci/plan.json`. The resulting matrix separately invokes `scripts/ci/run.sh` in the test job. The opt-in workflow is `workflow_dispatch` only and targets `ci-fleet-experimental`. Do not dispatch it until that pool is declared and authorized in `rd-delivery-config`.
 
 ### Rollback
 
