@@ -3,6 +3,8 @@ FROM python:3.12.3-slim@sha256:fd3817f3a855f6c2ada16ac9468e5ee93e361005bd226fd5a
 WORKDIR /workspace
 
 COPY .dockerignore /workspace/.dockerignore
+COPY Dockerfile.ci /workspace/Dockerfile.ci
+COPY SECURITY.md /workspace/SECURITY.md
 COPY scripts/ci/check-repository.py /workspace/scripts/ci/check-repository.py
 COPY scripts/ci/test-contract.py /workspace/scripts/ci/test-contract.py
 COPY scripts/ci/plan.json /workspace/scripts/ci/plan.json

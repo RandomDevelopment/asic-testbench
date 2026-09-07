@@ -49,6 +49,12 @@ assert "COPY .github/pull_request_template.md /workspace/.github/pull_request_te
 assert "COPY scripts/ci/test-contract.py" in Dockerfile
 assert "COPY tests /workspace/tests" in Dockerfile
 assert "COPY README.md REPORT.md" in Dockerfile
+image_contract_files = ("Dockerfile.ci", "SECURITY.md")
+missing_image_files = [
+    path for path in image_contract_files
+    if f"COPY {path} /workspace/{path}" not in Dockerfile
+]
+assert not missing_image_files, f"Dockerfile omits image contract files: {missing_image_files}"
 
 validator = (ROOT / "scripts/ci/check-repository.py").read_text()
 assert "scripts/ci/test-contract.py" in validator
@@ -77,6 +83,11 @@ assert "!.github/ISSUE_TEMPLATE/config.yml" in dockerignore
 assert "!.github/pull_request_template.md" in dockerignore
 assert "!FEATURES.md" in dockerignore
 assert "!REPORT.md" in dockerignore
+missing_context_files = [
+    path for path in image_contract_files
+    if f"!{path}" not in dockerignore.splitlines()
+]
+assert not missing_context_files, f".dockerignore omits image contract files: {missing_context_files}"
 
 readme = (ROOT / "README.md").read_text()
 assert "git revert <merge-commit-for-this-pr>" in readme
