@@ -163,9 +163,10 @@ The following surfaces constitute the public API and are subject to SemVer guara
 
 ### 2. Fixture and Result Schemas
 
-- `tests/fixtures/manifest.json` schema (version `1.0.0`)
+- [`tests/fixtures/schema.json`](tests/fixtures/schema.json) is the version `1.0.0` schema
+- `tests/fixtures/manifest.json` is a schema-valid fixture inventory instance
 - Fixture JSON files under `tests/fixtures/**/*.json`
-- Expected result values: `PASS`, `FAIL`, `BLOCKED`, `SAFETY_ATTENTION_REQUIRED`, `COMPLETED`, `UNKNOWN`
+- Expected result values are defined by the `expectedResult`, `expectedParserOutput.result`, and `normalizedResults.result` enums in [`tests/fixtures/schema.json`](tests/fixtures/schema.json)
 
 ### 3. Container / Runtime Contract
 
@@ -173,14 +174,14 @@ The following surfaces constitute the public API and are subject to SemVer guara
 - `.dockerignore` inclusion rules (deny-by-default)
 - Base image and pinned dependencies in `Dockerfile.ci`
 
-### 4. CI Fleet Task-Plan Contract (Planned)
+### 4. CI Fleet Task-Plan Contract
 
 - `scripts/ci/plan.json` consumed by ci-fleet operator
 - `scripts/ci/plan.schema.json` validation schema
 - Task groups: `fast`, `full`
 - Sharding contract: `shards`, `estimated_minutes_per_shard`
 
-These surfaces are planned and not yet present in the repository. They will be added when the ci-fleet integration is implemented.
+This checked-in planning-stage contract is present. Integration with the later application and its test suite remains unfinished.
 
 ### 5. Validator Tooling
 

@@ -76,9 +76,19 @@ ASIC Testbench's original source code is released under [The Unlicense](UNLICENS
 
 ## CI Contract (Planning Stage)
 
-The repository does not yet contain the planned Laravel application, database, or application test suite. Its initial ci-fleet contract therefore validates only the planning documents and the contract files themselves. It does not contact miners or execute archived operational scripts.
+The repository does not yet contain the planned Laravel application, database, or application test suite. Its current ci-fleet contract validates the planning documents, contract files, replay-fixture corpus, and discovered Python unit tests. It does not run an application, contact miners, or execute archived operational scripts.
 
 ### Local execution
+
+Hermes can run the Python checks directly without Docker:
+
+```bash
+python3 tests/scripts/validate-fixtures.py
+python3 -m unittest discover -s tests -v
+python3 scripts/ci/check-repository.py
+```
+
+The CI launcher uses Docker Compose:
 
 ```bash
 ./scripts/ci/run.sh fast
@@ -86,7 +96,7 @@ The repository does not yet contain the planned Laravel application, database, o
 ./scripts/ci/run.sh repository-contract --shard 1/1
 ```
 
-All three commands run the same project-owned validation image. The image entrypoint runs both `scripts/ci/test-contract.py` and `scripts/ci/check-repository.py`, so the regression and repository checks are part of every workflow shard. The task plan preserves ci-fleet's five-minute job ceiling and currently declares one two-minute shard. The opt-in workflow is `workflow_dispatch` only; the plan expands on a GitHub-hosted runner and the project validation targets `ci-fleet-experimental`. Do not dispatch it until that pool is declared and authorized in `rd-delivery-config`.
+All three launcher commands run the same project-owned validation image. Its `scripts/ci/check-repository.py` entrypoint runs `scripts/ci/test-contract.py`, fixture validation, and unittest discovery, so those checks are part of every workflow shard. The task plan preserves ci-fleet's five-minute job ceiling and currently declares one two-minute shard. The opt-in workflow is `workflow_dispatch` only; the plan expands on a GitHub-hosted runner and the project validation targets `ci-fleet-experimental`. Do not dispatch it until that pool is declared and authorized in `rd-delivery-config`.
 
 ### Rollback
 
