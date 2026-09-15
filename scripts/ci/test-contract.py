@@ -49,7 +49,7 @@ assert "COPY .github/pull_request_template.md /workspace/.github/pull_request_te
 assert "COPY scripts/ci/test-contract.py" in Dockerfile
 assert "COPY tests /workspace/tests" in Dockerfile
 assert "COPY README.md REPORT.md" in Dockerfile
-image_contract_files = ("Dockerfile.ci", "SECURITY.md")
+image_contract_files = ("CONTRIBUTING.md", "Dockerfile.ci", "SECURITY.md", "SUPPORT.md")
 missing_image_files = [
     path for path in image_contract_files
     if f"COPY {path} /workspace/{path}" not in Dockerfile
@@ -106,30 +106,50 @@ for template in (bug_template, compatibility_template, pr_template):
     assert all(
         link.startswith(repository_url) for link in re.findall(r"]\(([^)]+)\)", template)
     )
-assert "labels: bug" in bug_template.split("---", 2)[1]
-assert "labels: enhancement" in compatibility_template.split("---", 2)[1]
+bug_front_matter = bug_template.split("---", 2)[1]
+compatibility_front_matter = compatibility_template.split("---", 2)[1]
+assert "labels: bug, needs-triage" in bug_front_matter
+assert "labels: enhancement, needs-triage" in compatibility_front_matter
 
 issue_config = (ROOT / ".github/ISSUE_TEMPLATE/config.yml").read_text()
 assert (ROOT / "SECURITY.md").is_file()
-assert "blank_issues_enabled: false" in issue_config
+assert "blank_issues_enabled: true" in issue_config
 assert f"url: {repository_url}blob/main/SECURITY.md" in issue_config
 assert "Do not open a public issue" in issue_config
 assert "Do not include secrets." in issue_config
 
 for sensitive_evidence in (
     "credentials", "authentication material", "API keys", "tokens", "passwords", "secrets",
-    "connection strings", "private firmware URLs", "device identifiers", "addresses",
-    "private infrastructure details",
+    "connection strings", "private firmware URLs", "device identifiers", "customer data",
+    "pool and worker values", "addresses", "private infrastructure details",
 ):
     assert sensitive_evidence in pr_template
 assert "## Hardware-in-the-loop evidence" in pr_template
-assert "Result: <!-- PASS, FAIL, or NOT RUN. -->" in pr_template
+assert (
+    "Result: <!-- PASS, FAIL, BLOCKED, SAFETY_ATTENTION_REQUIRED, or NOT RUN. -->"
+    in pr_template
+)
 assert "Authorization scope:" in pr_template
 assert "Authorization evidence:" in pr_template
 assert "Keep this separate from local and hosted CI evidence." in pr_template
 assert "This section does not authorize hardware, host, or network access." in pr_template
 assert pr_template.index("Local evidence:") < pr_template.index("Hosted evidence:")
 assert pr_template.index("Hosted evidence:") < pr_template.index("## Hardware-in-the-loop evidence")
+
+hil = (ROOT / "docs/operations/hardware-in-the-loop.md").read_text()
+for required_hil_rule in (
+    "dedicated or sacrificial",
+    "isolated",
+    "owned, live per-miner and per-slot leases",
+    "Recheck both leases before each mutation",
+    "authorized final pause",
+    "safe-shutdown",
+    "SAFETY_ATTENTION_REQUIRED",
+):
+    assert required_hil_rule in hil
+
+contributing = (ROOT / "CONTRIBUTING.md").read_text()
+assert "--source-hash tests/fixtures/<category>/<fixture>.json" in contributing
 
 runner = (ROOT / "scripts/ci/run.sh").read_text()
 assert "python3" not in runner, "run.sh must not require a host project runtime"

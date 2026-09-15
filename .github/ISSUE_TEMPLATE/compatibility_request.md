@@ -1,7 +1,7 @@
 ---
 name: Compatibility request
 about: Request support for a known model, firmware, or tool
-labels: enhancement
+labels: enhancement, needs-triage
 ---
 
 # Compatibility request

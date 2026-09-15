@@ -23,8 +23,8 @@ Do not combine these states.
 ## Evidence
 
 Before attaching evidence, redact credentials, authentication material, API keys, tokens,
-passwords, secrets, connection strings, private firmware URLs, device identifiers, addresses,
-and private infrastructure details.
+passwords, secrets, connection strings, private firmware URLs, device identifiers, customer data,
+pool and worker values, addresses, and private infrastructure details.
 
 Local evidence:
 
@@ -34,7 +34,7 @@ Hosted evidence:
 
 ## Hardware-in-the-loop evidence
 
-Result: <!-- PASS, FAIL, or NOT RUN. -->
+Result: <!-- PASS, FAIL, BLOCKED, SAFETY_ATTENTION_REQUIRED, or NOT RUN. -->
 Authorization scope:
 Authorization evidence:
 Evidence:

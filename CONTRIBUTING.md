@@ -259,7 +259,11 @@ Follow `tests/fixtures/docs.md` and `docs/migration/replay-fixture-plan.md`.
 1. Put the fixture under the matching `tests/fixtures/<category>/` path.
 2. Use the current `tests/fixtures/schema.json` contract and update the `fixtureInventory` in `tests/fixtures/manifest.json`.
 3. Label the source as `synthetic` or `sanitized-capture`. Preserve event order, data types, relative timing, fault codes, expected normalized output, and non-sensitive provenance.
-4. Compute the canonical source hash with the repository validator. Do not hand-wave a mismatch or weaken the schema.
+4. Print the complete canonical source hash, then store that value in the fixture and manifest:
+   ```bash
+   python3 tests/scripts/validate-fixtures.py --source-hash tests/fixtures/<category>/<fixture>.json
+   ```
+   Do not hand-wave a mismatch or weaken the schema.
 5. Remove credentials, customer data, pool and worker values, serial numbers, MAC addresses, real addresses, private firmware URLs, tokens, and private infrastructure evidence.
 6. Run the fixture validator and full unittest discovery shown above.
 7. Get the required second redaction review before the pull request is ready. Record the fixture names, provenance class, and reviewer result in the pull request.

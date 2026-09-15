@@ -62,6 +62,22 @@ class TestSourceHashRule(unittest.TestCase):
                 f"{path}: sourceHash is still the empty-string placeholder",
             )
 
+    def test_cli_prints_complete_canonical_source_hash(self):
+        fixture_path = FIXTURES_DIR / "s21" / "healthy-pass.json"
+        expected = load_validator().canonical_source_hash(json.loads(fixture_path.read_text()))
+
+        completed = subprocess.run(
+            [sys.executable, str(WRAPPER_PATH), "--source-hash", str(fixture_path)],
+            cwd=REPO_ROOT,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(completed.stdout.strip(), expected)
+        self.assertRegex(completed.stdout.strip(), r"^[0-9a-f]{64}$")
+
 
 class TestReplayInputs(unittest.TestCase):
     def test_every_fixture_has_concrete_replay_events(self):

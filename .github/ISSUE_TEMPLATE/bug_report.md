@@ -1,7 +1,7 @@
 ---
 name: Bug report
 about: Report a reproducible problem with sanitized evidence
-labels: bug
+labels: bug, needs-triage
 ---
 
 # Bug report
