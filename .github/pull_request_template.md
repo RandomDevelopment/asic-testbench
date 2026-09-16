@@ -32,6 +32,19 @@ Hosted evidence:
 
 <!-- Keep local and hosted evidence separate. Do not claim hosted evidence from a local run. -->
 
+## Fixture evidence
+
+<!-- Complete only when this pull request changes or adds fixtures. Otherwise write NOT APPLICABLE. -->
+Result: <!-- PASS, FAIL, or NOT APPLICABLE. -->
+Fixture names:
+Provenance class: <!-- synthetic or sanitized-capture -->
+Canonical-hash validation command:
+Canonical-hash validation result: <!-- PASS, FAIL, or NOT APPLICABLE. -->
+Second redaction reviewer:
+Second redaction review result: <!-- PASS, FAIL, or NOT APPLICABLE. -->
+
+Use only synthetic or sanitized-capture fixtures. Never attach raw captures or private source material.
+
 ## Hardware-in-the-loop evidence
 
 Result: <!-- PASS, FAIL, BLOCKED, SAFETY_ATTENTION_REQUIRED, or NOT RUN. -->

@@ -80,6 +80,8 @@ assert "!.github/ISSUE_TEMPLATE/" in dockerignore
 assert "!.github/ISSUE_TEMPLATE/bug_report.md" in dockerignore
 assert "!.github/ISSUE_TEMPLATE/compatibility_request.md" in dockerignore
 assert "!.github/ISSUE_TEMPLATE/config.yml" in dockerignore
+assert "!.github/ISSUE_TEMPLATE/documentation_request.md" in dockerignore
+assert "!.github/ISSUE_TEMPLATE/support_request.md" in dockerignore
 assert "!.github/pull_request_template.md" in dockerignore
 assert "!FEATURES.md" in dockerignore
 assert "!REPORT.md" in dockerignore
@@ -100,20 +102,44 @@ assert "tests.test_validate_fixtures" not in report
 repository_url = "https://github.com/RandomDevelopment/asic-testbench/"
 bug_template = (ROOT / ".github/ISSUE_TEMPLATE/bug_report.md").read_text()
 compatibility_template = (ROOT / ".github/ISSUE_TEMPLATE/compatibility_request.md").read_text()
+documentation_template = (ROOT / ".github/ISSUE_TEMPLATE/documentation_request.md").read_text()
+support_template = (ROOT / ".github/ISSUE_TEMPLATE/support_request.md").read_text()
 pr_template = (ROOT / ".github/pull_request_template.md").read_text()
-for template in (bug_template, compatibility_template, pr_template):
+for template in (
+    bug_template, compatibility_template, documentation_template, support_template, pr_template
+):
     assert "../../" not in template
     assert all(
         link.startswith(repository_url) for link in re.findall(r"]\(([^)]+)\)", template)
     )
 bug_front_matter = bug_template.split("---", 2)[1]
 compatibility_front_matter = compatibility_template.split("---", 2)[1]
+documentation_front_matter = documentation_template.split("---", 2)[1]
+support_front_matter = support_template.split("---", 2)[1]
 assert "labels: bug, needs-triage" in bug_front_matter
 assert "labels: enhancement, needs-triage" in compatibility_front_matter
+assert "labels: documentation, needs-triage" in documentation_front_matter
+assert "labels: question, needs-triage" in support_front_matter
+assert "labels: support" not in support_front_matter
+for template in (documentation_template, support_template):
+    assert "reproducible, redacted evidence" in template
+    assert "private security reports" in template
+    assert f"url: {repository_url}blob/main/SECURITY.md" not in template
+    assert f"]({repository_url}blob/main/SECURITY.md)" in template
+    assert "raw captures" in template
+    assert "private source material" in template
+
+for sensitive_category in (
+    "customer data", "pool URLs or workers", "serials", "MAC/IP addresses",
+    "private firmware URLs", "authentication material", "tokens", "secrets",
+    "report identifiers", "private operational details", "raw captures",
+    "private source material",
+):
+    assert sensitive_category in compatibility_template
 
 issue_config = (ROOT / ".github/ISSUE_TEMPLATE/config.yml").read_text()
 assert (ROOT / "SECURITY.md").is_file()
-assert "blank_issues_enabled: true" in issue_config
+assert "blank_issues_enabled: false" in issue_config
 assert f"url: {repository_url}blob/main/SECURITY.md" in issue_config
 assert "Do not open a public issue" in issue_config
 assert "Do not include secrets." in issue_config
@@ -124,6 +150,15 @@ for sensitive_evidence in (
     "pool and worker values", "addresses", "private infrastructure details",
 ):
     assert sensitive_evidence in pr_template
+for fixture_field in (
+    "## Fixture evidence", "Fixture names:", "Provenance class:",
+    "Canonical-hash validation command:", "Canonical-hash validation result:",
+    "Second redaction reviewer:", "Second redaction review result:",
+):
+    assert fixture_field in pr_template
+assert "Otherwise write NOT APPLICABLE." in pr_template
+assert "synthetic or sanitized-capture" in pr_template
+assert "Never attach raw captures or private source material." in pr_template
 assert "## Hardware-in-the-loop evidence" in pr_template
 assert (
     "Result: <!-- PASS, FAIL, BLOCKED, SAFETY_ATTENTION_REQUIRED, or NOT RUN. -->"
@@ -149,6 +184,10 @@ for required_hil_rule in (
     assert required_hil_rule in hil
 
 contributing = (ROOT / "CONTRIBUTING.md").read_text()
+assert (
+    "For every mutation, require an exact target, an owned live per-miner lease and "
+    "an owned live per-slot lease, immediate identity readback, and post-operation verification."
+) in contributing
 assert "--source-hash tests/fixtures/<category>/<fixture>.json" in contributing
 
 runner = (ROOT / "scripts/ci/run.sh").read_text()

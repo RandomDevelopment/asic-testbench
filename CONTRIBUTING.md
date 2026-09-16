@@ -12,7 +12,7 @@ Do not run files under `previous-work/` as current tooling. They are migration e
 
 ## Architecture boundaries
 
-Keep Laravel responsible for product state, authorization, orchestration, and audit history. Put ASIC.rs access and vendor firmware tools behind typed internal operations. Keep the firmware worker separate from the general miner agent. Mutations require an exact target, locks or leases, immediate identity readback, and post-operation verification. Discovery ranges are read-only and never become write target lists.
+Keep Laravel responsible for product state, authorization, orchestration, and audit history. Put ASIC.rs access and vendor firmware tools behind typed internal operations. Keep the firmware worker separate from the general miner agent. For every mutation, require an exact target, an owned live per-miner lease and an owned live per-slot lease, immediate identity readback, and post-operation verification. Discovery ranges are read-only and never become write target lists.
 
 Keep raw evidence separate from normalized facts. Evaluation must remain deterministic and profile-versioned. Reports render frozen results, printing has its own state, and final pause remains independent of report or print success. Customer data, credentials, private firmware, and operational network details do not belong in the public tree.
 

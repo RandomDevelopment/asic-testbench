@@ -30,4 +30,6 @@ labels: enhancement, needs-triage
 <!-- State what was already validated in a separately authorized environment,
 or state NOT RUN. This request does not authorize hardware or network access. -->
 
-Do not provide credentials, private firmware, serial lists, or network scans.
+Do not provide customer data, pool URLs or workers, serials, MAC/IP addresses,
+private firmware URLs, authentication material, tokens, secrets, report identifiers,
+or private operational details. Do not submit raw captures or private source material.
