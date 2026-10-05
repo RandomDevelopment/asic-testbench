@@ -94,6 +94,18 @@ assert not missing_context_files, f".dockerignore omits image contract files: {m
 readme = (ROOT / "README.md").read_text()
 assert "git revert <merge-commit-for-this-pr>" in readme
 assert "git rm .dockerignore" not in readme
+ci_guidance = readme.split("### Local execution", 1)[1].split("### Rollback", 1)[0]
+for required_ci_guidance in (
+    "current `main` deployment contract",
+    "`docker-ci` alone in the `trusted-ci` pool",
+    "`rd-delivery-config` authorization",
+    "`trusted-private-ci` selected-repository access",
+    "separate operator approval",
+    "This historical branch still has the old routing",
+    "integration prerequisite",
+):
+    assert required_ci_guidance in ci_guidance, required_ci_guidance
+assert "targets `ci-fleet-experimental`" not in ci_guidance
 
 report = (ROOT / "REPORT.md").read_text()
 assert "python3 -m unittest discover -s tests -v" in report
@@ -189,6 +201,22 @@ assert (
     "an owned live per-slot lease, immediate identity readback, and post-operation verification."
 ) in contributing
 assert "--source-hash tests/fixtures/<category>/<fixture>.json" in contributing
+adr_guidance = contributing.split("## Architecture decisions", 1)[1].split(
+    "## Documentation changes", 1
+)[0]
+for required_adr_guidance in (
+    "reuse `docs/adr/template.md` and `docs/adr/index.md`",
+    "existing `ADR-NNNN` numbering and status vocabulary",
+    "integrate the existing records before adding a proposal",
+    "New concrete proposals remain `Proposed`",
+    "explicit operator approval with recorded provenance and merge",
+    "Do not infer acceptance",
+    "speculative templates",
+    "duplicate ADR set",
+):
+    assert required_adr_guidance in adr_guidance, required_adr_guidance
+assert "Add an ADR only for a concrete decision the project has accepted" not in adr_guidance
+assert "Do not create blank ADR directories, templates, numbering schemes" not in adr_guidance
 
 runner = (ROOT / "scripts/ci/run.sh").read_text()
 assert "python3" not in runner, "run.sh must not require a host project runtime"

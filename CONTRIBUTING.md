@@ -272,9 +272,9 @@ A private source hash proves provenance, not publication safety. Do not commit t
 
 ## Architecture decisions
 
-Start with `PROJECT_SPEC.md`, its "Open decisions" section, `docs/architecture/migration-decisions.md`, and `docs/architecture/configuration-profiles.md`. Check for an existing accepted ADR under `docs/adr/` only when that directory and relevant record exist.
+Start with `PROJECT_SPEC.md`, its "Open decisions" section, `docs/architecture/migration-decisions.md`, and `docs/architecture/configuration-profiles.md`. Current `main` contains the initial ADR set merged in PR #73, with operator acceptance recorded in `docs/adr/acceptance-2026-10-03.json`. That is existing approval, not a new acceptance. This historical branch predates that set; integrate the existing records before adding a proposal.
 
-For a decision that changes a binding boundary, explain the problem, options, safety effect, compatibility effect, and chosen result in the pull request. Update the existing architecture document that owns the decision. Add an ADR only for a concrete decision the project has accepted, and update conflicting planning text in the same change. Do not create blank ADR directories, templates, numbering schemes, or speculative records.
+For a concrete proposal that changes a binding boundary, explain the problem, options, safety effect, compatibility effect, and proposed result in the pull request. Check existing ADRs, then reuse `docs/adr/template.md` and `docs/adr/index.md` with the existing `ADR-NNNN` numbering and status vocabulary. New concrete proposals remain `Proposed` until explicit operator approval with recorded provenance and merge. Do not infer acceptance from writing a record, passing tests, or existing approval of a different decision. Reconcile conflicting planning text without presenting the proposal as effective. Do not add speculative templates, a new numbering scheme, or a duplicate ADR set.
 
 ## Documentation changes
 
