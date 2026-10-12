@@ -88,3 +88,5 @@ Issue #29 consumes their frozen profile and evaluator versions, raw artifact
 references, parser provenance, continuous-interval evidence and terminal
 outcomes, together with #36's exact-target mutation contract. Final pause must
 remain independent from the frozen test result, reporting and printing.
+
+Built images carry the unique Compose project in their metadata. Concurrent classic builds cannot share their final image ID. Cleanup removes owned image tags with `--no-prune` and verifies their removal, while preserving shared parent images used by other builders. Compose teardown does not remove image IDs. The same cleanup policy applies to application, container, repository and fallback cleanup.

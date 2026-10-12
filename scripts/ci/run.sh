@@ -17,8 +17,8 @@ case "$task" in
     plan_token=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
     plan_image="asic-plan-${plan_token}:local"
     plan_inventory=$(mktemp)
-    trap 'docker image rm "$plan_image" >/dev/null 2>&1 || true; rm "$plan_inventory"' EXIT
-    docker build -f Dockerfile.ci -t "$plan_image" . >&2
+    trap 'docker image rm --no-prune "$plan_image" >/dev/null 2>&1 || true; rm "$plan_inventory"' EXIT
+    docker build --label "asic.project=$plan_image" -f Dockerfile.ci -t "$plan_image" . >&2
     docker run --rm --network none --label "asic.repository=${GITHUB_REPOSITORY:-local/asic-testbench}" --label "asic.run=${GITHUB_RUN_ID:-local}-${plan_token}" --entrypoint python3 "$plan_image" -c 'import json,sys; p=json.load(open("scripts/ci/plan.json")); print("\n".join(t["id"]+" "+str(i)+"/"+str(t["shards"]) for t in p["tasks"] if sys.argv[1] in t["groups"] for i in range(1,t["shards"]+1)))' "$task" > "$plan_inventory"
     mapfile -t entries < "$plan_inventory"
     [[ ${#entries[@]} -gt 0 ]] || { echo "Plan selected no task shards" >&2; exit 1; }
