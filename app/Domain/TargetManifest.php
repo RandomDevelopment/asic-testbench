@@ -72,7 +72,7 @@ final class TargetManifest
         if (array_diff(array_keys($expected), $identityFields) || array_diff($identityFields, array_keys($expected))) {
             throw new WorkflowFailure('invalid_manifest');
         }
-        if (! is_string($expected['mac_address'] ?? null) || ! is_string($expected['model'] ?? null) || ! filter_var($expected['ip_address'] ?? null, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || ! is_string($document['payload_hash']) || ! preg_match('/^[a-f0-9]{64}$/D', $document['payload_hash']) || (! is_string($document['idempotency_key']) || ! preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D', $document['idempotency_key']))) {
+        if (! is_string($expected['mac_address'] ?? null) || ($expected['model'] !== null && ! is_string($expected['model'])) || ! filter_var($expected['ip_address'] ?? null, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || ! is_string($document['payload_hash']) || ! preg_match('/^[a-f0-9]{64}$/D', $document['payload_hash']) || (! is_string($document['idempotency_key']) || ! preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D', $document['idempotency_key']))) {
             throw new WorkflowFailure('invalid_manifest');
         }
         try {

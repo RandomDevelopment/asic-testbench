@@ -7,6 +7,7 @@ use App\Application\MinerIdentity;
 use App\Application\WorkflowLeases;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
+use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\Client;
 use App\Infrastructure\MinerAgent\ReplayMutations;
 use Illuminate\Support\Carbon;
@@ -258,5 +259,95 @@ class ExactTargetTest extends TestCase
         $this->assertSame('blocked', $adapter->otherResult['state']);
         $this->assertSame('busy', $adapter->otherResult['code']);
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_missing_model_evidence_does_not_block_a_reviewed_target(): void
+    {
+        $target = $this->workflowTarget(['model' => null]);
+        $run = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        $id = app(ExactTargets::class)->plan($target['actor'], $run, 'resume', [], (string) Str::uuid());
+        $this->assertNull(json_decode(DB::table('target_manifests')->where('id', $id)->value('document'), true)['expected']['model']);
+        $this->assertSame('verified', app(ExactTargets::class)->execute($id)['state']);
+    }
+
+    public function test_scheduler_preserves_unsupported_and_unauthorized_manifest_failures(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $destination = ['ref' => 'synthetic/firmware-1', 'version' => 'synthetic-2.0', 'sha256' => hash('sha256', 'synthetic firmware metadata'), 'model' => 'S21', 'source_class' => 'synthetic', 'control_board' => null];
+        $firmware = $service->plan($target['actor'], $target['run'], 'firmware', [], (string) Str::uuid(), $destination);
+        $resume = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'firmware', ['manifest_id' => $firmware], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('unsupported', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+        Gate::define('replay-mutation', fn () => false);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $resume], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('unauthorized', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
+
+    private function finishRun(array $target): void
+    {
+        app(Workflows::class)->abort($target['actor'], $target['run'], 1, (string) Str::uuid());
+        foreach (['final_pause', 'verifying_stopped', 'complete'] as $index => $state) {
+            app(Workflows::class)->advance($target['run'], $index + 2, $state, $state === 'complete' ? 'stop_verified' : 'stage_verified', (string) Str::uuid(), [['ref' => 'synthetic/stopped.json', 'sha256' => hash('sha256', 'synthetic stopped state')]], null, (string) Str::uuid(), $state === 'complete' ? 'verified_stopped' : null);
+        }
+    }
+
+    public function test_unknown_write_in_a_prior_run_blocks_planning_for_the_same_target(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->assertSame('unknown', $service->execute($id, fn () => DB::table('replay_mutation_effects')->where('manifest_id', $id)->exists())['state']);
+        $this->finishRun($target);
+        $run = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        $this->expectException(WorkflowFailure::class);
+        $this->expectExceptionMessage('unresolved_outcome');
+        $service->plan($target['actor'], $run, 'resume', [], (string) Str::uuid());
+    }
+
+    public function test_retained_uncertain_attempt_blocks_an_already_approved_later_run(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $old = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->finishRun($target);
+        $run = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        $new = $service->plan($target['actor'], $run, 'resume', [], (string) Str::uuid());
+        DB::table('target_attempts')->insert(['manifest_id' => $old, 'state' => 'unknown', 'code' => 'interrupted', 'job_id' => (string) Str::uuid(), 'started_at' => now()->subSeconds(11), 'deadline_at' => now()->subSecond(), 'finished_at' => now()]);
+        $this->assertSame(['state' => 'blocked', 'code' => 'unresolved_outcome', 'manifest_id' => $new], $service->execute($new));
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_identity_registry_is_locked_during_initial_and_final_guard_checks(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $leases = new class extends WorkflowLeases
+        {
+            public array $unlocked = [];
+
+            private int $calls = 0;
+
+            public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage): mixed
+            {
+                if (in_array(++$this->calls, [1, 5], true)) {
+                    $probe = new Process([PHP_BINARY, base_path('tests/Fixtures/probe-identity-lock.php')]);
+                    $probe->setTimeout(5);
+                    if ($probe->run() !== 0) {
+                        $this->unlocked[] = $this->calls;
+                    }
+                }
+
+                return parent::run($claimId, $macFence, $slotFence, $stage);
+            }
+        };
+        $this->app->instance(WorkflowLeases::class, $leases);
+        $this->assertSame('verified', $service->execute($id)['state']);
+        $this->assertSame([], $leases->unlocked);
     }
 }

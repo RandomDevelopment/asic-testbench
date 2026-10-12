@@ -12,6 +12,7 @@ use App\Infrastructure\MinerAgent\ReplayMutations;
 use App\Models\User;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -46,7 +47,7 @@ class ExactTargets
 
                 return $previous->id;
             }
-            if ($run->completed_at !== null || DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_manifests.workflow_id', $runId)->whereIn('target_attempts.state', ['running', 'unknown'])->exists()) {
+            if ($run->completed_at !== null || $this->unresolved($run)->exists()) {
                 throw new WorkflowFailure('unresolved_outcome');
             }
             $link = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
@@ -98,7 +99,9 @@ class ExactTargets
 
                 return [null, $this->result($previous)];
             }
-            $other = DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_manifests.workflow_id', $manifest->workflow_id)->whereIn('target_attempts.state', ['running', 'unknown'])->first();
+            $run = DB::table('workflow_runs')->where('id', $manifest->workflow_id)->first();
+            abort_unless($run !== null, 404);
+            $other = $this->unresolved($run)->where('target_attempts.manifest_id', '!=', $id)->first();
             if ($other !== null) {
                 $code = $other->state === 'running' ? 'busy' : 'unresolved_outcome';
                 DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'blocked', 'code' => $code, 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => now()->addSeconds(10), 'finished_at' => now()]);
@@ -163,7 +166,6 @@ class ExactTargets
             $postflight = $read();
             $this->evidence($id, 'postflight', $postflight);
             TargetManifest::assertMatches($document['expected'], $postflight['observation']['data']);
-            $this->guard($document);
             $observed = $postflight['observation']['data'];
             $runtime = $postflight['runtime_status']['data'];
             $matches = match ($document['action']) {
@@ -178,17 +180,19 @@ class ExactTargets
             }
         } catch (Throwable $failure) {
             $state = $sent ? 'unknown' : 'blocked';
-            $code = match (true) {
-                $failure instanceof WorkflowFailure => in_array($failure->getMessage(), ['invalid_manifest', 'expired', 'changed_plan', 'target_mismatch', 'unsupported', 'cancelled', 'timeout', 'readback_mismatch', 'unreachable', 'invalid_destination', 'unauthorized', 'malformed_result'], true) ? $failure->getMessage() : 'internal_error',
-                $failure instanceof LeaseFailure => 'stale_lease',
-                $failure instanceof AuthorizationException => 'unauthorized',
-                $failure instanceof Failure => in_array($failure->getMessage(), Contract::ERRORS, true) ? $failure->getMessage() : 'malformed_result',
-                default => 'internal_error',
-            };
+            $code = $this->failureCode($failure);
         }
 
-        return DB::transaction(function () use ($id, $state, $code): array {
+        return DB::transaction(function () use ($id, $manifest, $state, $code): array {
             $this->registry();
+            if ($state === 'verified') {
+                try {
+                    $this->guard($this->document($manifest));
+                } catch (Throwable $failure) {
+                    $state = 'unknown';
+                    $code = $this->failureCode($failure);
+                }
+            }
             $attempt = DB::table('target_attempts')->where('manifest_id', $id)->lockForUpdate()->first();
             if ($attempt === null) {
                 throw new WorkflowFailure('unavailable');
@@ -221,33 +225,56 @@ class ExactTargets
     /** @param array<string, mixed> $document */
     private function guard(array $document): void
     {
-        if (now()->getTimestampMs() >= $document['expires_at_ms']) {
-            throw new WorkflowFailure('expired');
-        }
-        $actor = User::query()->find($document['authorization']['actor_id']);
-        if ($actor === null) {
-            throw new WorkflowFailure('unauthorized');
-        }
-        Gate::forUser($actor)->authorize('workflow-approval');
-        Gate::forUser($actor)->authorize('replay-mutation');
-        $run = DB::table('workflow_runs')->where('id', $document['workflow_id'])->first();
-        if ($run === null || $run->completed_at !== null || $run->version !== $document['workflow_version'] || $run->miner_id !== $document['miner_id'] || $run->chassis_id !== $document['chassis_id'] || $run->slot_id !== $document['slot_id'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
-            throw new WorkflowFailure('changed_plan');
-        }
-        $slot = DB::table('bench_slots')->where('id', $run->slot_id)->first();
-        if ($slot === null || $slot->site_id !== $document['site_id']) {
-            throw new WorkflowFailure('target_mismatch');
-        }
-        $link = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
-        if ($link === null || $link->controller_id !== $document['controller_id'] || $link->chassis_id !== $document['chassis_id']) {
-            throw new WorkflowFailure('target_mismatch');
-        }
-        $observation = DB::table('miner_observations')->where('decision_id', $link->decision_id)->where('schema_version', HistoryFacts::VERSION)->first();
-        if ($observation === null) {
-            throw new WorkflowFailure('target_mismatch');
-        }
-        TargetManifest::assertMatches($document['expected'], json_decode($link->facts, true, flags: JSON_THROW_ON_ERROR) + ['ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version]);
-        app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], fn () => null);
+        DB::transaction(function () use ($document): void {
+            $this->registry();
+            if (now()->getTimestampMs() >= $document['expires_at_ms']) {
+                throw new WorkflowFailure('expired');
+            }
+            $actor = User::query()->find($document['authorization']['actor_id']);
+            if ($actor === null) {
+                throw new WorkflowFailure('unauthorized');
+            }
+            Gate::forUser($actor)->authorize('workflow-approval');
+            Gate::forUser($actor)->authorize('replay-mutation');
+            $run = DB::table('workflow_runs')->where('id', $document['workflow_id'])->first();
+            if ($run === null || $run->completed_at !== null || $run->version !== $document['workflow_version'] || $run->miner_id !== $document['miner_id'] || $run->chassis_id !== $document['chassis_id'] || $run->slot_id !== $document['slot_id'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
+                throw new WorkflowFailure('changed_plan');
+            }
+            $slot = DB::table('bench_slots')->where('id', $run->slot_id)->first();
+            if ($slot === null || $slot->site_id !== $document['site_id']) {
+                throw new WorkflowFailure('target_mismatch');
+            }
+            $link = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
+            if ($link === null || $link->controller_id !== $document['controller_id'] || $link->chassis_id !== $document['chassis_id']) {
+                throw new WorkflowFailure('target_mismatch');
+            }
+            $observation = DB::table('miner_observations')->where('decision_id', $link->decision_id)->where('schema_version', HistoryFacts::VERSION)->first();
+            if ($observation === null) {
+                throw new WorkflowFailure('target_mismatch');
+            }
+            TargetManifest::assertMatches($document['expected'], json_decode($link->facts, true, flags: JSON_THROW_ON_ERROR) + ['ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version]);
+            app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], fn () => null);
+        });
+    }
+
+    private function unresolved(\stdClass $run): Builder
+    {
+        $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
+
+        return DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->whereIn('target_attempts.state', ['running', 'unknown'])->where(function ($query) use ($run, $snapshot): void {
+            $query->where('target_manifests.document->miner_id', $run->miner_id)->orWhere('target_manifests.document->chassis_id', $run->chassis_id)->orWhere('target_manifests.document->expected->mac_address', $snapshot['identity']['mac_address']);
+        });
+    }
+
+    private function failureCode(Throwable $failure): string
+    {
+        return match (true) {
+            $failure instanceof WorkflowFailure => in_array($failure->getMessage(), WorkflowFailure::ACTION_CODES, true) ? $failure->getMessage() : 'internal_error',
+            $failure instanceof LeaseFailure => 'stale_lease',
+            $failure instanceof AuthorizationException => 'unauthorized',
+            $failure instanceof Failure => in_array($failure->getMessage(), Contract::ERRORS, true) ? $failure->getMessage() : 'malformed_result',
+            default => 'internal_error',
+        };
     }
 
     private function registry(): void

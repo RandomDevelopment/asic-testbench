@@ -27,7 +27,7 @@ class WorkflowExecutor
             }
             $result = app(ExactTargets::class)->execute($manifest->id, $cancelled);
             if ($result['state'] !== 'verified') {
-                throw new WorkflowFailure(in_array($result['state'], ['unknown', 'running'], true) ? 'unknown' : ($result['code'] === 'cancelled' ? 'cancelled' : 'identity_conflict'));
+                throw new WorkflowFailure(in_array($result['state'], ['unknown', 'running'], true) ? 'unknown' : ($result['code'] ?? 'internal_error'));
             }
 
             return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];
