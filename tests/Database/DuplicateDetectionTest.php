@@ -84,4 +84,22 @@ class DuplicateDetectionTest extends TestCase
             ->assertSee('Duplicate active observation');
         $this->assertSame(2, DB::table('workflow_runs')->count());
     }
+
+    public function test_one_matching_identifier_is_a_probable_match_and_still_blocks_start(): void
+    {
+        $target = $this->workflowTarget();
+        $decision = app(MinerIdentity::class)->match($target['actor'], $this->observation($target['actor'], ['serial_number' => null, 'controller_id' => null], '192.0.2.2'));
+        $summary = app(DuplicateDetection::class)->inspect($decision['id']);
+        $this->assertSame('probable_match', $summary['kind']);
+        $this->assertTrue($summary['blocked']);
+    }
+
+    public function test_a_placeholder_mac_can_be_recorded_but_cannot_start_an_exact_target_workflow(): void
+    {
+        $actor = $this->operator();
+        $decision = app(MinerIdentity::class)->match($actor, $this->observation($actor, ['mac_address' => 'synthetic-mac-placeholder']));
+        $summary = app(DuplicateDetection::class)->inspect($decision['id']);
+        $this->assertSame('new_equipment', $summary['kind']);
+        $this->assertTrue($summary['blocked']);
+    }
 }
