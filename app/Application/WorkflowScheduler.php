@@ -47,7 +47,7 @@ class WorkflowScheduler
                 throw new WorkflowFailure('unknown_outcome');
             }
             $id = (string) Str::ulid();
-            DB::table('workflow_actions')->insert(['id' => $id, 'workflow_id' => $runId, 'workflow_version' => $run->version, 'operation' => $request->operation, 'input' => json_encode($request->input, JSON_THROW_ON_ERROR), 'request_hash' => $hash, 'idempotency_key' => $key, 'transition_key' => (string) Str::uuid(), 'mutation' => $request->mutation, 'state' => 'pending', 'due_at' => $dueAt->format('Y-m-d H:i:s.v'), 'expires_at' => $dueAt->copy()->addSeconds(60)->format('Y-m-d H:i:s.v'), 'created_at' => now()]);
+            DB::table('workflow_actions')->insert(['id' => $id, 'workflow_id' => $runId, 'workflow_version' => $run->version, 'operation' => $request->operation, 'input' => json_encode($request->input, JSON_THROW_ON_ERROR), 'request_hash' => $hash, 'idempotency_key' => $key, 'transition_key' => (string) Str::uuid(), 'mutation' => $request->mutation, 'state' => 'pending', 'due_at' => $dueAt->format('Y-m-d H:i:s.v'), 'expires_at' => $dueAt->copy()->addSeconds(WorkflowAction::WINDOW_SECONDS)->format('Y-m-d H:i:s.v'), 'created_at' => now()]);
             DB::afterCommit(fn () => $this->enqueue($id));
 
             return $id;
@@ -71,7 +71,9 @@ class WorkflowScheduler
                 if ($queue->getDatabase() !== DB::connection()) {
                     throw new WorkflowFailure('invalid_queue');
                 }
-                if (! $queue->getDatabase()->table((string) config('queue.connections.database.table', 'jobs'))->where('payload->workflow_action_id', $actionId)->where('payload->workflow_action_attempt', $action->attempts)->whereNull('reserved_at')->exists()) {
+                if (! $queue->getDatabase()->table((string) config('queue.connections.database.table', 'jobs'))->where('payload->workflow_action_id', $actionId)->where('payload->workflow_action_attempt', $action->attempts)->where(function ($query): void {
+                    $query->whereNull('reserved_at')->orWhere('reserved_at', '>', now()->subSeconds(15)->getTimestamp());
+                })->exists()) {
                     Queue::later(Carbon::parse($action->due_at)->ceilSecond(), (new ExecuteWorkflowAction($actionId, $action->attempts))->beforeCommit());
                 }
             } else {
@@ -106,7 +108,7 @@ class WorkflowScheduler
                 } else {
                     $action = DB::table('workflow_actions')->where('workflow_id', $current->id)->where('idempotency_key', $key)->first();
                     if ($action !== null && $action->state === 'failed') {
-                        $code = DB::table('workflow_action_results')->where('action_id', $action->id)->orderByDesc('attempt')->value('code');
+                        $code = DB::table('workflow_action_expirations')->where('action_id', $action->id)->exists() ? 'timeout' : DB::table('workflow_action_results')->where('action_id', $action->id)->orderByDesc('attempt')->value('code');
                         $this->blockInitialRun($action, is_string($code) ? $code : 'internal_error');
                     }
                 }
@@ -313,28 +315,22 @@ class WorkflowScheduler
      */
     private function record(\stdClass $action, string $code, array $result): array
     {
-        $expiration = DB::table('workflow_action_expirations')->where('action_id', $action->id)->first();
-        if ($expiration !== null) {
-            return ['ref' => 'workflow-action-expirations/'.$expiration->id, 'sha256' => $expiration->content_hash];
-        }
         $existing = DB::table('workflow_action_results')->where('action_id', $action->id)->where('attempt', $action->attempts)->first();
+        $table = 'workflow_action_results';
+        $prefix = 'workflow-action-results/';
+        if ($existing !== null && $code === 'timeout' && $existing->code !== 'timeout') {
+            $table = 'workflow_action_expirations';
+            $prefix = 'workflow-action-expirations/';
+            $existing = DB::table($table)->where('action_id', $action->id)->first();
+        }
         if ($existing !== null) {
-            if ($code === 'timeout' && $existing->code !== 'timeout' && Carbon::parse($action->expires_at)->lessThanOrEqualTo(now())) {
-                $id = (string) Str::ulid();
-                $document = json_encode(['schema_version' => 'workflow-action-expiry-1.0', 'action_id' => $action->id, 'operation' => $action->operation, 'attempt' => $action->attempts, 'code' => 'timeout', 'expires_at' => $action->expires_at, 'recorded_at' => now()->format('Y-m-d H:i:s.v')], JSON_THROW_ON_ERROR);
-                $hash = hash('sha256', $document);
-                DB::table('workflow_action_expirations')->insert(['id' => $id, 'action_id' => $action->id, 'attempt' => $action->attempts, 'document' => $document, 'content_hash' => $hash, 'recorded_at' => now()]);
-
-                return ['ref' => 'workflow-action-expirations/'.$id, 'sha256' => $hash];
-            }
-
-            return ['ref' => 'workflow-action-results/'.$existing->id, 'sha256' => $existing->content_hash];
+            return ['ref' => $prefix.$existing->id, 'sha256' => $existing->content_hash];
         }
         $id = (string) Str::ulid();
         $document = json_encode(['operation' => $action->operation, 'attempt' => $action->attempts, 'code' => $code, 'result' => $result], JSON_THROW_ON_ERROR);
         $hash = hash('sha256', $document);
-        DB::table('workflow_action_results')->insert(['id' => $id, 'action_id' => $action->id, 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'code' => $code, 'document' => $document, 'content_hash' => $hash, 'recorded_at' => now()]);
+        DB::table($table)->insert(['id' => $id, 'action_id' => $action->id, 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'code' => $code, 'document' => $document, 'content_hash' => $hash, 'recorded_at' => now()]);
 
-        return ['ref' => 'workflow-action-results/'.$id, 'sha256' => $hash];
+        return ['ref' => $prefix.$id, 'sha256' => $hash];
     }
 }

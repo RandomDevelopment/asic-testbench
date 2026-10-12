@@ -14,6 +14,8 @@ return new class extends Migration
                 $table->ulid('id')->primary();
                 $table->foreignUlid('action_id')->unique()->constrained('workflow_actions')->restrictOnDelete();
                 $table->unsignedInteger('attempt');
+                $table->uuid('attempt_token')->nullable();
+                $table->string('code');
                 $table->json('document');
                 $table->string('content_hash', 64);
                 $table->timestamp('recorded_at', 3);
