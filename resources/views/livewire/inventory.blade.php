@@ -74,6 +74,16 @@
         @if($decision->resolution_type)<p>Physical resolution: {{ $decision->resolution_type }}</p>@endif
         @if($decision->miner_id)<p>Miner {{ $decision->miner_id }}</p>@endif
         @if($intake)
+            @if($intake['target'])
+                <section aria-label="Reviewed target">
+                    <h3>Reviewed target</h3>
+                    <dl>
+                        @foreach(['mac_address' => 'MAC address', 'serial_number' => 'Serial number', 'controller_id' => 'Control board', 'model' => 'Model'] as $field => $label)
+                            <dt>{{ $label }}</dt><dd>{{ $intake['target'][$field] ?? 'Unknown' }}</dd>
+                        @endforeach
+                    </dl>
+                </section>
+            @endif
             <section aria-label="Previous tests and intake warnings">
                 <h3>Previous tests and intake warnings</h3>
                 <p>{{ ['new_equipment' => 'New equipment', 'seen_before' => 'Seen before', 'same_device_retest' => 'Same-device retest', 'duplicate_active' => 'Duplicate active observation', 'probable_match' => 'Probable match', 'conflicting_identity' => 'Conflicting identity'][$intake['kind']] }}.</p>
@@ -95,11 +105,31 @@
                             @endforeach
                         </select>
                         <label for="intake-profile">Test configuration profile version</label>
-                        <select id="intake-profile" wire:model="workflowProfile" required>
+                        <select id="intake-profile" wire:model.live="workflowProfile" required>
                             <option value="">Select a profile version</option>
                             @foreach($profiles as $profile)<option value="{{ $profile->id }}">{{ $profile->name }} version {{ $profile->version }}</option>@endforeach
                         </select>
-                        <button type="submit" wire:loading.attr="disabled">{{ $intake['previous_count'] > 0 ? 'Start a new retest' : 'Create test attempt' }}</button>
+                        @if($profilePlanError)<p role="alert">{{ $profilePlanError }}</p>@endif
+                        @if($profilePlan)
+                            <section aria-label="Selected profile plan">
+                                <h4>Selected profile plan</h4>
+                                <p>Firmware transition is determined during firmware planning. Approved firmware catalog: {{ implode(', ', $profilePlan['firmware_catalog']) ?: 'None selected' }}.</p>
+                                <p>Pool configuration:</p>
+                                @forelse($profilePlan['pools'] as $pool)
+                                    <p>{{ $pool['url'] }}. Worker template {{ $pool['worker_template'] }}.</p>
+                                @empty
+                                    <p>No pools configured.</p>
+                                @endforelse
+                                <p>Worker template: {{ $profilePlan['worker_template'] }}</p>
+                                <p>No firmware setting changes configured.</p>
+                                <p>Test duration: {{ $profilePlan['test_policy']['duration_seconds'] }} seconds.</p>
+                                <p>Report template: {{ $profilePlan['report_template'] }}. Automatically print report: {{ $profilePlan['print_default'] ? 'Yes' : 'No' }}.</p>
+                                <p>Final state: {{ $profilePlan['final_state'] }}.</p>
+                            </section>
+                            <button type="submit" wire:loading.attr="disabled">{{ $intake['previous_count'] > 0 ? 'Start a new retest' : 'Create test attempt' }}</button>
+                        @else
+                            <p>Select a valid profile version to review its plan before starting.</p>
+                        @endif
                     </form>
                 @endif
                 @if($workflowId !== '')<p>New workflow {{ $workflowId }}. <a href="/workflows?run={{ $workflowId }}">View workflow progress</a>.</p>@endif

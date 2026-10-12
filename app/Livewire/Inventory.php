@@ -6,6 +6,7 @@ use App\Application\ChassisFacts;
 use App\Application\DuplicateDetection;
 use App\Application\MinerHistory;
 use App\Application\MinerIdentity;
+use App\Application\Profiles;
 use App\Domain\LeaseFailure;
 use App\Domain\WorkflowFailure;
 use App\Models\User;
@@ -164,7 +165,18 @@ class Inventory extends Component
             $query->selectRaw('1')->from('identity_decisions as newer')->whereColumn('newer.candidate_id', 'current.candidate_id')->whereColumn('newer.sequence', '>', 'current.sequence');
         })->select('current.candidate_id');
         $candidates = $available ? DB::table('discovery_candidates')->whereIn('id', $outstanding)->get()->merge(DB::table('discovery_candidates')->orderByDesc('id')->limit(50)->get())->unique('id')->sortByDesc('id') : collect();
+        $profiles = $available ? DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')->select('profile_versions.id', 'profile_versions.version', 'profiles.name')->orderBy('profiles.name')->orderByDesc('version')->get() : collect();
+        $selectedProfile = $profiles->firstWhere('id', $this->workflowProfile);
+        $profilePlan = null;
+        $profilePlanError = null;
+        if ($selectedProfile !== null) {
+            try {
+                $profilePlan = app(Profiles::class)->configuration($selectedProfile->id);
+            } catch (ValidationException) {
+                $profilePlanError = 'The selected profile version could not be verified. Select a valid version.';
+            }
+        }
 
-        return view('livewire.inventory', ['intake' => $available && $this->decisionId !== '' ? app(DuplicateDetection::class)->inspect($this->decisionId) : null, 'slots' => $available ? DB::table('bench_slots')->orderBy('name')->get() : [], 'profiles' => $available ? DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')->select('profile_versions.id', 'profile_versions.version', 'profiles.name')->orderBy('profiles.name')->orderByDesc('version')->get() : [], 'candidates' => $candidates, 'miners' => $available ? DB::table('miners')->orderByDesc('id')->get() : [], 'decision' => $this->decisionId === '' ? null : DB::table('identity_decisions')->where('id', $this->decisionId)->first(), 'observation' => $this->reviewedCandidate === '' ? null : DB::table('discovery_candidates')->where('id', $this->reviewedCandidate)->first(), 'history' => $available && $this->historyMiner !== '' ? app(MinerHistory::class)->timeline($this->historyMiner) : [], 'identifiers' => $available && $this->historyMiner !== '' ? app(MinerHistory::class)->identifiers($this->historyMiner) : [], 'conflicts' => $available && $this->historyMiner !== '' ? app(MinerHistory::class)->conflicts($this->historyMiner) : [], 'factHistory' => $available && $this->loadedChassis !== '' && $this->loadedFactMiner === $this->historyMiner ? app(ChassisFacts::class)->history($this->loadedChassis) : []]);
+        return view('livewire.inventory', ['intake' => $available && $this->decisionId !== '' ? app(DuplicateDetection::class)->inspect($this->decisionId) : null, 'slots' => $available ? DB::table('bench_slots')->orderBy('name')->get() : [], 'profiles' => $profiles, 'profilePlan' => $profilePlan, 'profilePlanError' => $profilePlanError, 'candidates' => $candidates, 'miners' => $available ? DB::table('miners')->orderByDesc('id')->get() : [], 'decision' => $this->decisionId === '' ? null : DB::table('identity_decisions')->where('id', $this->decisionId)->first(), 'observation' => $this->reviewedCandidate === '' ? null : DB::table('discovery_candidates')->where('id', $this->reviewedCandidate)->first(), 'history' => $available && $this->historyMiner !== '' ? app(MinerHistory::class)->timeline($this->historyMiner) : [], 'identifiers' => $available && $this->historyMiner !== '' ? app(MinerHistory::class)->identifiers($this->historyMiner) : [], 'conflicts' => $available && $this->historyMiner !== '' ? app(MinerHistory::class)->conflicts($this->historyMiner) : [], 'factHistory' => $available && $this->loadedChassis !== '' && $this->loadedFactMiner === $this->historyMiner ? app(ChassisFacts::class)->history($this->loadedChassis) : []]);
     }
 }
