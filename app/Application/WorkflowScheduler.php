@@ -194,10 +194,12 @@ class WorkflowScheduler
         [$action, $run] = $claimed;
         $code = 'success';
         $result = [];
+        $noEffect = false;
         try {
             $remainingMs = max(0, (int) now()->diffInMilliseconds(Carbon::parse($action->attempt_deadline_at), false));
             $result = app(WorkflowExecutor::class)->execute($action, $run, $remainingMs, fn () => Carbon::parse($action->attempt_deadline_at)->lessThanOrEqualTo(now()) || DB::table('workflow_actions')->where('id', $actionId)->value('attempt_token') !== $action->attempt_token || DB::table('workflow_runs')->where('id', $action->workflow_id)->value('version') !== $action->workflow_version);
         } catch (WorkflowFailure $failure) {
+            $noEffect = $failure->noEffect;
             $code = in_array($failure->getMessage(), WorkflowFailure::ACTION_CODES, true) ? $failure->getMessage() : 'internal_error';
             if ($action->mutation && $code === 'cancelled' && ! $failure->noEffect) {
                 $code = 'unknown';
@@ -205,13 +207,13 @@ class WorkflowScheduler
         } catch (Throwable) {
             $code = $action->mutation ? 'unknown' : 'internal_error';
         }
-        DB::transaction(function () use ($action, $result, &$code): void {
+        DB::transaction(function () use ($action, $result, $noEffect, &$code): void {
             $this->registry();
             $current = DB::table('workflow_actions')->where('id', $action->id)->lockForUpdate()->first();
             if ($current === null || $current->state !== 'running' || $current->attempt_token !== $action->attempt_token) {
                 return;
             }
-            if (Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
+            if (! $noEffect && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
                 $code = $current->mutation ? 'unknown' : 'timeout';
             }
             if ($code === 'success') {
@@ -237,7 +239,7 @@ class WorkflowScheduler
                 }
             }
             if ($code !== 'success') {
-                $this->record($current, $code, []);
+                $this->record($current, $code, ['no_effect' => $noEffect]);
             }
             $retry = ! $current->mutation && in_array($code, ['retryable', 'timeout'], true) && $current->attempts < 3 && Carbon::parse($current->expires_at)->greaterThan(now()->addSeconds(2));
             $state = $code === 'success' ? 'completed' : ($code === 'unknown' ? 'unknown' : ($retry ? 'pending' : ($code === 'cancelled' || $code === 'stale' ? 'cancelled' : 'failed')));
@@ -323,7 +325,7 @@ class WorkflowScheduler
         $existing = DB::table('workflow_action_results')->where('action_id', $action->id)->where('attempt', $action->attempts)->first();
         $table = 'workflow_action_results';
         $prefix = 'workflow-action-results/';
-        if ($existing !== null && $code === 'timeout' && $existing->code !== 'timeout') {
+        if ($existing !== null && $code === 'timeout' && Carbon::parse($action->expires_at)->lessThanOrEqualTo(now())) {
             $table = 'workflow_action_expirations';
             $prefix = 'workflow-action-expirations/';
             $existing = DB::table($table)->where('action_id', $action->id)->first();

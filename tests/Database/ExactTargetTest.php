@@ -495,6 +495,12 @@ class ExactTargetTest extends TestCase
             $scheduler->run($action);
             $this->assertSame(0, DB::table('replay_mutation_effects')->count());
             $this->assertSame('blocked', DB::table('target_attempts')->where('manifest_id', $manifest)->value('state'));
+            $this->assertSame('cancelled', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+            $this->assertSame('cancelled', $result->code);
+            $this->assertTrue(json_decode($result->document, true)['result']['no_effect']);
+            $pause = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+            $this->assertNotEmpty($scheduler->schedule($target['run'], 'pause', ['manifest_id' => $pause], (string) Str::uuid(), now()));
         } finally {
             Carbon::setTestNow();
         }
