@@ -25,6 +25,9 @@ class WorkflowExecutor
             if (! in_array($document['action'] ?? null, $allowed, true)) {
                 throw new WorkflowFailure('unsupported');
             }
+            if (DB::table('target_attempts')->where('manifest_id', $manifest->id)->whereIn('state', ['verified', 'blocked'])->exists()) {
+                throw new WorkflowFailure('changed_plan');
+            }
             $result = app(ExactTargets::class)->execute($manifest->id, $cancelled);
             if ($result['state'] !== 'verified') {
                 throw new WorkflowFailure(in_array($result['state'], ['unknown', 'running'], true) ? 'unknown' : ($result['code'] ?? 'internal_error'));

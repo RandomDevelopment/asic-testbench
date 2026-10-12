@@ -17,6 +17,14 @@ class ReplayMutations
     /** @param array<string, mixed> $expected */
     public function initialize(string $runId, array $expected): void
     {
+        $existing = DB::table('replay_target_states')->where('workflow_id', $runId)->lockForUpdate()->first();
+        if ($existing !== null) {
+            $state = json_decode($existing->state, true, flags: JSON_THROW_ON_ERROR);
+            $state['identity'] = $expected;
+            DB::table('replay_target_states')->where('workflow_id', $runId)->update(['state' => Contract::canonicalJson($state)]);
+
+            return;
+        }
         DB::table('replay_target_states')->insertOrIgnore(['workflow_id' => $runId, 'state' => Contract::canonicalJson(['identity' => $expected, 'runtime' => ['mining' => false, 'paused' => true], 'pools_hash' => TargetManifest::payloadHash([], (string) config('app.key')), 'settings_hash' => TargetManifest::payloadHash([], (string) config('app.key'))])]);
     }
 

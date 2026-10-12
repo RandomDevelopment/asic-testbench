@@ -183,6 +183,9 @@ final class Contract
             default => throw new Failure('unsupported_operation'),
         };
         if ($targeted && $operation === 'observation') {
+            foreach (['model', 'serial_number', 'controller_id'] as $field) {
+                $fields[$field] = 'identifier';
+            }
             $fields += ['ip_address' => 'text', 'firmware_family' => 'text', 'firmware_version' => 'text', 'pools_hash' => 'hash', 'settings_hash' => 'hash'];
         }
         self::shape($data, $fields);
@@ -197,6 +200,7 @@ final class Contract
         foreach ($fields as $field => $type) {
             $value = $data[$field];
             $valid = match ($type) {
+                'identifier' => $value === null || (is_string($value) && preg_match('/^[a-zA-Z0-9._:-]{1,80}$/D', $value) === 1),
                 'text' => $value === null || (is_string($value) && preg_match('/^[a-zA-Z0-9._-]{1,80}$/D', $value) === 1),
                 'number' => $value === null || ((is_int($value) || is_float($value)) && is_finite((float) $value) && abs($value) <= 1000000),
                 'integer' => $value === null || (is_int($value) && $value >= 0 && $value <= 1000000),

@@ -31,7 +31,7 @@ class ExactTargets
         Gate::forUser($actor)->authorize('workflow-approval');
         Gate::forUser($actor)->authorize('replay-mutation');
         TargetManifest::payload($action, $payload);
-        Validator::make(['key' => $key], ['key' => 'required|uuid'])->validate();
+        Validator::make(['key' => $key], ['key' => 'required|uuid:4|lowercase'])->validate();
 
         return DB::transaction(function () use ($actor, $runId, $action, $payload, $key, $destination): string {
             $this->registry();

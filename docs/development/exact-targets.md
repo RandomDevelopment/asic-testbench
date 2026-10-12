@@ -32,3 +32,5 @@ Tests were committed first as `f8ed6d8`. Supplemental PHP 8.4 tests failed with 
 ```
 
 All observations and effects are explicitly synthetic and use isolated disposable MariaDB. No miner, LAN, firmware tool, printer, host, or fleet administration is involved. Preserve target manifests, terminal attempts, raw read artifacts, evidence hashes, and fencing counters during recovery. Do not roll back these migrations while workers can execute.
+
+Public planning requires lowercase UUIDv4 idempotency keys, matching the signed manifest schema. Each new accepted replay plan refreshes identity while retaining runtime and configuration evidence. Scheduler callbacks enforce the original attempt deadline. A new scheduled action cannot treat a historical terminal manifest result as fresh verification. Targeted identity reads accept the domain identifier grammar, including colons, while the original read contract retains its existing schema.
