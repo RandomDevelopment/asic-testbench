@@ -73,6 +73,38 @@
         <p role="status">Identity {{ $decision->outcome }}. {{ $decision->reason }}</p>
         @if($decision->resolution_type)<p>Physical resolution: {{ $decision->resolution_type }}</p>@endif
         @if($decision->miner_id)<p>Miner {{ $decision->miner_id }}</p>@endif
+        @if($intake)
+            <section aria-label="Previous tests and intake warnings">
+                <h3>Previous tests and intake warnings</h3>
+                <p>{{ ['new_equipment' => 'New equipment', 'seen_before' => 'Seen before', 'same_device_retest' => 'Same-device retest', 'duplicate_active' => 'Duplicate active observation', 'probable_match' => 'Probable match', 'conflicting_identity' => 'Conflicting identity'][$intake['kind']] }}.</p>
+                <p>Previous test attempts: {{ $intake['previous_count'] }}. Recorded results: {{ $intake['result_count'] }}.</p>
+                @if($intake['latest'])
+                    <p>Latest outcome {{ $intake['latest']['outcome'] ?? 'Not determined' }} at {{ $intake['latest']['date'] }}. Firmware {{ $intake['latest']['firmware_family'] ?? 'Unknown' }} {{ $intake['latest']['firmware_version'] ?? 'Unknown' }}. Safety {{ $intake['latest']['safety_state'] }}.</p>
+                    <p>Historical workflow {{ $intake['latest']['id'] }}. <a href="/workflows">View workflow history</a>.</p>
+                @endif
+                @if($intake['blocked'])
+                    <p role="alert">Resolve identity uncertainty or the existing workflow's target ownership before starting another attempt.</p>
+                @else
+                    <p>A new attempt preserves every earlier result. This installation uses replay evidence.</p>
+                    <form wire:submit="startAttempt">
+                        <label for="intake-slot">Assigned bench slot</label>
+                        <select id="intake-slot" wire:model="workflowSlot" required>
+                            <option value="">Select the assigned slot</option>
+                            @foreach($slots as $slot)
+                                @if($slot->active_miner_id === $intake['miner_id'])<option value="{{ $slot->id }}">{{ $slot->name }}</option>@endif
+                            @endforeach
+                        </select>
+                        <label for="intake-profile">Test configuration profile version</label>
+                        <select id="intake-profile" wire:model="workflowProfile" required>
+                            <option value="">Select a profile version</option>
+                            @foreach($profiles as $profile)<option value="{{ $profile->id }}">{{ $profile->name }} version {{ $profile->version }}</option>@endforeach
+                        </select>
+                        <button type="submit" wire:loading.attr="disabled">{{ $intake['previous_count'] > 0 ? 'Start a new retest' : 'Create test attempt' }}</button>
+                    </form>
+                @endif
+                @if($workflowId !== '')<p>New workflow {{ $workflowId }}. <a href="/workflows">View workflow progress</a>.</p>@endif
+            </section>
+        @endif
         @if(in_array($decision->outcome, ['ambiguous', 'conflicting']))
             <p>This identity requires operator review before any miner operation.</p>
             <form wire:submit="resolve">

@@ -1,0 +1,23 @@
+# Duplicate and retest intake
+
+Issue #21 adds intake warnings derived from retained identity decisions, current component links, historical chassis workflows, and active target ownership. IP addresses never establish a match. Reused locations can be new equipment; repeated MAC observations can be the same known device. An unresolved one-candidate identity is a probable match, not verified identity.
+
+The Inventory identity review shows new equipment, seen-before equipment, same-device retest, duplicate active observation, probable match, or conflicting identity. It shows the number of prior attempts, number of frozen results, latest outcome/date, and firmware from that historical run's immutable snapshot. Pending or aborted attempts remain distinguishable from a completed hardware test. Prior attempts on the same chassis remain visible after controller replacement. An old controller observation cannot start a new workflow after replacement or transfer.
+
+An authorized operator selects the assigned slot and an immutable configuration-profile version. Starting an attempt allocates a new workflow through issue #23, never reopens an old run, and acquires the paired leases from issue #22. The identity registry serializes the warning recheck and creation. Ambiguity, stale component evidence, and incomplete ownership block a new start. A legitimate retest with known identity and free ownership proceeds. Unknown sticker rating is not an additional intake block.
+
+The browser retains a locked request UUID, so duplicate submission returns the same new workflow. A changed request cannot reuse that UUID for another target. Reviewing or resolving another candidate replaces the UUID. The UI records a replay workflow and links to its persisted progress; it does not authorize a physical miner operation.
+
+Tests were committed before implementation as `e533929`. Supplemental PHP 8.4 tests failed with exit 2 because the detection class was absent. Canonical tests cover duplicate MACs, reused IPs, prior firmware/result preservation, same-chassis controller replacements, active ownership, repeated submission, and reactive intake:
+
+```sh
+./scripts/testing/run.sh unit --filter DuplicateDetectionTest
+./scripts/testing/run.sh database --filter DuplicateDetectionTest
+./scripts/testing/run.sh test
+./scripts/testing/run.sh browser
+./scripts/testing/run.sh format
+./scripts/testing/run.sh analyse
+./scripts/ci/run.sh full
+```
+
+All evidence is synthetic. Hardware identity and compatibility remain outside this replay-only validation. This issue adds no mutation, firmware operation, printer access, or infrastructure administration.

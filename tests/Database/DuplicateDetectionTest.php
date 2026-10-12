@@ -5,10 +5,12 @@ namespace Tests\Database;
 use App\Application\DuplicateDetection;
 use App\Application\MinerIdentity;
 use App\Domain\WorkflowFailure;
+use App\Livewire\Inventory;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Tests\Support\WorkflowFixtures;
 use Tests\TestCase;
 
@@ -68,5 +70,18 @@ class DuplicateDetectionTest extends TestCase
         $this->assertSame(1, $service->inspect($decision['id'])['previous_count']);
         $this->assertSame('conflicting_identity', $service->inspect($target['decision']['id'])['kind']);
         $this->assertTrue($service->inspect($target['decision']['id'])['blocked']);
+    }
+
+    public function test_intake_shows_retest_history_and_records_an_independent_attempt(): void
+    {
+        $target = $this->workflowTarget();
+        $this->completedWorkflow($target);
+        Livewire::actingAs($target['actor'])->test(Inventory::class)
+            ->set('candidate', $target['candidate'])->call('review')
+            ->assertSee('Same-device retest')->assertSee('Previous test attempts: 1')
+            ->set('workflowSlot', $target['slot'])->set('workflowProfile', $target['profile'])
+            ->call('startAttempt')->assertHasNoErrors()->assertSee('Workflow recorded.')
+            ->assertSee('Duplicate active observation');
+        $this->assertSame(2, DB::table('workflow_runs')->count());
     }
 }
