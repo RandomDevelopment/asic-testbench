@@ -12,6 +12,13 @@ An interrupted read can retry at most three attempts within its original window.
 
 The Workflows page shows operation, status, attempts, due time, deadline, and unknown-outcome warnings. Authorized operators can cancel a selected action belonging to the loaded workflow. Workflow results, report/print state, and independent final safety remain separate.
 
+An expired pending action fails before another queue message is created. Exhausted
+intake or identity-read retries preserve their attempt evidence and freeze a
+BLOCKED result in `finalizing`, with final safety still pending. Recovery reacquires
+the paired lease before the existing guarded workflow transition. A changed
+identity or unavailable lease retains the failed action for operator recovery;
+the scheduler does not bypass fencing or infer a hardware failure.
+
 Tests were committed first as `0d375af`. The supplemental PHP 8.4 operation test failed with exit 2 because its class was absent. Canonical tests verify lost-queue recovery, concurrent separate-process delivery, restart after an interrupted read, unknown writes, cancellation, timeouts, retry evidence, and stale results after worker replacement:
 
 ```sh
