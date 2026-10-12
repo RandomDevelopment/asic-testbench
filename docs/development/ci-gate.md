@@ -63,7 +63,7 @@ The verifier and expected plan come from the immutable PR base revision.
 The bootstrap uses reviewed commit `d35ff0f` when the base predates the gate.
 PR-head scripts and plans cannot redefine the final verifier's expectations.
 Before any task executes, the workflow compares its evidence-producing scripts,
-Dockerfiles, Compose definitions and container configuration with the immutable
+Dockerfiles, Compose definitions, tool dependencies and test configuration with the immutable
 base. Changed or newly added producers fail before execution. The initial
 producer bootstrap is the reviewed revision `3902913`. Identical producer
 contents can execute from the tested checkout. Intentional producer changes

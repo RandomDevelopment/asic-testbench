@@ -54,7 +54,9 @@ jobs:
             trusted_revision=3902913964bf867db61f0b33a006950df047ba3a
           fi
           if ! git diff --quiet "$trusted_revision" "$TESTED_REVISION" -- \
-            scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore; then
+            scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
+            composer.json composer.lock phpunit.xml phpstan.neon pint.json \
+            tests/browser/package.json tests/browser/package-lock.json; then
             echo 'Evidence producers differ from the trusted revision. Separate trusted review is required.'
             exit 1
           fi

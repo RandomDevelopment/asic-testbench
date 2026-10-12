@@ -267,7 +267,9 @@ class GateTests(unittest.TestCase):
         marker = self.root / 'executed'
         self.assertTrue(marker.exists())
         for path in ('scripts/ci/run.sh', 'scripts/testing/probe.php', 'Dockerfile.test',
-                     'compose.test.yaml', 'docker/test/entrypoint.sh', '.dockerignore'):
+                     'compose.test.yaml', 'docker/test/entrypoint.sh', '.dockerignore',
+                     'composer.json', 'composer.lock', 'phpunit.xml', 'phpstan.neon',
+                     'pint.json', 'tests/browser/package.json', 'tests/browser/package-lock.json'):
             with self.subTest(path=path):
                 git('reset', '--hard', base)
                 marker.unlink(missing_ok=True)
