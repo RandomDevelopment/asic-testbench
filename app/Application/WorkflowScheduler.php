@@ -23,7 +23,7 @@ class WorkflowScheduler
     public function schedule(string $runId, string $operation, array $input, string $key, Carbon $dueAt): string
     {
         $request = new WorkflowAction($operation, $input);
-        Validator::make(['key' => $key], ['key' => 'required|string|regex:/^(?:[a-f0-9]{64}|[a-f0-9-]{36})\z/'])->validate();
+        Validator::make(['key' => $key], ['key' => ['required', 'string', 'regex:/^(?:[a-f0-9]{64}|[a-f0-9-]{36})\z/']])->validate();
 
         return DB::transaction(function () use ($runId, $request, $key, $dueAt): string {
             $this->registry();
@@ -185,10 +185,16 @@ class WorkflowScheduler
             }
             if ($code === 'success') {
                 try {
-                    app(WorkflowLeases::class)->run($action->lease_claim_id, $action->mac_fence, $action->slot_fence, function () use ($action, $current, $result): void {
+                    DB::transaction(function () use ($action, $current, $result): void {
+                        $currentRun = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+                        if ($currentRun === null || $currentRun->lease_claim_id !== $action->lease_claim_id || $currentRun->mac_fence !== $action->mac_fence || $currentRun->slot_fence !== $action->slot_fence) {
+                            throw new WorkflowFailure('stale');
+                        }
                         $artifact = $this->record($current, 'success', $result);
                         if (($result['state'] ?? null) !== null) {
                             app(Workflows::class)->advance($action->workflow_id, $action->workflow_version, $result['state'], $result['reason'], $action->transition_key, [$artifact], $result['outcome'], $action->attempt_token, $result['safety_state']);
+                        } else {
+                            app(WorkflowLeases::class)->run($action->lease_claim_id, $action->mac_fence, $action->slot_fence, fn () => null);
                         }
                     });
                 } catch (LeaseFailure|WorkflowFailure) {

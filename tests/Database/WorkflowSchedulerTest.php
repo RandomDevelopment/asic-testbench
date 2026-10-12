@@ -165,4 +165,27 @@ class WorkflowSchedulerTest extends TestCase
             Carbon::setTestNow();
         }
     }
+
+    public function test_verified_completion_can_release_its_leases_without_invalidating_the_job(): void
+    {
+        $id = $this->workflow();
+        $actor = \App\Models\User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        app(Workflows::class)->abort($actor, $id, 1, (string) Str::uuid());
+        foreach (['final_pause', 'verifying_stopped'] as $index => $state) {
+            app(Workflows::class)->advance($id, $index + 2, $state, 'stage_verified', (string) Str::uuid(), [], null, (string) Str::uuid());
+        }
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                return ['state' => 'complete', 'reason' => 'stop_verified', 'outcome' => null, 'safety_state' => 'verified_stopped'];
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'verify_stopped', [], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('complete', DB::table('workflow_runs')->where('id', $id)->value('state'));
+        $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertSame(0, DB::table('workflow_leases')->whereNotNull('claim_id')->count());
+    }
 }
