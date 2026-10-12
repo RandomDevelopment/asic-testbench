@@ -6,12 +6,16 @@ use App\Application\Profiles;
 use App\Application\WorkflowExecutor;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
+use App\Domain\WorkflowFailure;
 use App\Jobs\ExecuteWorkflowAction;
+use App\Models\User;
+use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 use Tests\Support\InventoryFixtures;
 use Tests\TestCase;
 
@@ -19,10 +23,13 @@ class WorkflowSchedulerTest extends TestCase
 {
     use InventoryFixtures;
 
+    private QueueManager $realQueue;
+
     protected function setUp(): void
     {
         parent::setUp();
         Artisan::call('migrate:fresh', ['--force' => true]);
+        $this->realQueue = app('queue');
         Queue::fake();
     }
 
@@ -43,7 +50,7 @@ class WorkflowSchedulerTest extends TestCase
     {
         $id = $this->workflow();
         config(['queue.default' => 'database']);
-        Queue::swap(app('queue'));
+        Queue::swap($this->realQueue);
         $scheduler = app(WorkflowScheduler::class);
         $scheduler->reconcile();
         $scheduler->reconcile();
@@ -52,7 +59,13 @@ class WorkflowSchedulerTest extends TestCase
         DB::table('jobs')->delete();
         $scheduler->reconcile();
         $this->assertSame(1, DB::table('jobs')->count());
-        $scheduler->run($action->id);
+        $processes = [new Process([PHP_BINARY, base_path('tests/Fixtures/run-workflow-action.php'), $action->id]), new Process([PHP_BINARY, base_path('tests/Fixtures/run-workflow-action.php'), $action->id])];
+        foreach ($processes as $process) {
+            $process->start();
+        }
+        foreach ($processes as $process) {
+            $this->assertSame(0, $process->wait(), $process->getErrorOutput());
+        }
         $scheduler->run($action->id);
         $this->assertSame('identity_review', DB::table('workflow_runs')->where('id', $id)->value('state'));
         $this->assertSame(1, DB::table('workflow_action_results')->where('action_id', $action->id)->count());
@@ -81,7 +94,7 @@ class WorkflowSchedulerTest extends TestCase
         $id = $this->workflow();
         $scheduler = app(WorkflowScheduler::class);
         $action = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), now());
-        $actor = \App\Models\User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        $actor = User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
         $scheduler->cancel($actor, $action);
         $scheduler->run($action);
         $this->assertSame('cancelled', DB::table('workflow_actions')->where('id', $action)->value('state'));
@@ -103,9 +116,9 @@ class WorkflowSchedulerTest extends TestCase
         $scheduler = app(WorkflowScheduler::class);
         $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
         {
-            public function execute(\stdClass $action, \stdClass $run, int $remainingMs): array
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
             {
-                throw new \App\Domain\WorkflowFailure('retryable');
+                throw new WorkflowFailure('retryable');
             }
         });
         $action = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), now());
@@ -118,5 +131,36 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertSame('failed', DB::table('workflow_actions')->where('id', $pause)->value('state'));
         $this->assertSame('unsupported', DB::table('workflow_action_results')->where('action_id', $pause)->value('code'));
         $this->assertSame(15, (new ExecuteWorkflowAction($pause))->timeout);
+    }
+
+    public function test_a_worker_replaced_after_its_deadline_cannot_commit_its_old_result(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $actionId = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), now());
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                Carbon::setTestNow(now()->addSeconds(11));
+                app(WorkflowScheduler::class)->reconcile();
+                app()->forgetInstance(WorkflowExecutor::class);
+                app(WorkflowScheduler::class)->run($action->id);
+
+                return ['state' => 'identity_review', 'reason' => 'stage_ready', 'outcome' => null, 'safety_state' => null];
+            }
+        });
+        try {
+            $scheduler->run($actionId);
+            $this->assertSame(2, DB::table('workflow_actions')->where('id', $actionId)->value('attempts'));
+            $this->assertSame('completed', DB::table('workflow_actions')->where('id', $actionId)->value('state'));
+            $this->assertSame(2, DB::table('workflow_action_results')->where('action_id', $actionId)->count());
+            $this->assertSame(2, DB::table('workflow_runs')->where('id', $id)->value('version'));
+            foreach (DB::table('workflow_action_results')->where('action_id', $actionId)->get() as $result) {
+                $this->assertSame($result->content_hash, hash('sha256', $result->document));
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

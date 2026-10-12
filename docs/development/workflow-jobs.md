@@ -1,0 +1,27 @@
+# Bounded workflow actions
+
+Issue #24 adds durable typed actions and immutable attempt evidence. Queue messages contain only an action ID. The application scheduler reconciles once per minute and rebuilds missing database-queue work without an open browser. It deduplicates queued and reserved jobs under the action lock on the same MariaDB connection. No job sleeps through stabilization or a timed test.
+
+`WorkflowScheduler::schedule` accepts the workflow ID, an allowlisted operation, bounded record references or sample time, an idempotency key, and a due time. It freezes the run version, request hash, transition UUID, and a sixty-second execution window after the due time. Reusing a key with changed inputs fails. Each delivery claims a new attempt token and a deadline of at most ten seconds. The job timeout is fifteen seconds, below the production worker's thirty-second timeout and the queue's ninety-second reservation interval.
+
+The executor currently implements intake and reviewed-identity validation from persisted replay evidence. Those jobs reach `ready`; later stage handlers belong to their issue owners. The typed registry names reads, firmware planning/stages, configuration, resume, sampling, evaluation, reports, print submission/checks, pause, and stop verification. Unsupported operations fail closed. No placeholder handler claims to execute them. Issue #36 must add exact-target preflight and post-operation readback before any miner write can run.
+
+Each attempt captures an immutable JSON document, content hash, code, attempt token, and time. Accepted transitions reference that exact database artifact. Completion verifies the original attempt token, deadline, workflow version, and both originally claimed fencing tokens. A replaced worker cannot commit through the new worker's leases. Successful stage effects and evidence commit atomically; a rejected commit records the actual failed or unknown outcome.
+
+An interrupted read can retry at most three attempts within its original window. Retryable read failures wait two seconds before another attempt. An interrupted or unexpected write becomes `unknown` and is never automatically replayed. Unknown write results require explicit reconciliation by the downstream operation owner. Known unsupported operations fail without external effects. Cancellation records the operator, invalidates the token, and prevents stale results from advancing the run. Cancelling an in-flight write preserves an unknown outcome. Aborting a run changes its version and invalidates its existing action callbacks.
+
+The Workflows page shows operation, status, attempts, due time, deadline, and unknown-outcome warnings. Authorized operators can cancel a selected action belonging to the loaded workflow. Workflow results, report/print state, and independent final safety remain separate.
+
+Tests were committed first as `0d375af`. The supplemental PHP 8.4 operation test failed with exit 2 because its class was absent. Canonical tests verify lost-queue recovery, concurrent separate-process delivery, restart after an interrupted read, unknown writes, cancellation, timeouts, retry evidence, and stale results after worker replacement:
+
+```sh
+./scripts/testing/run.sh unit --filter WorkflowActionTest
+./scripts/testing/run.sh database --filter WorkflowSchedulerTest
+./scripts/testing/run.sh test
+./scripts/testing/run.sh browser
+./scripts/testing/run.sh format
+./scripts/testing/run.sh analyse
+./scripts/ci/run.sh full
+```
+
+No miner, printer, firmware tool, LAN, production database, or fleet infrastructure is contacted. Preserve action history, result hashes, and lease fencing counters during application recovery. This issue does not implement timed profiles, telemetry, evaluation, firmware, reporting, printing, or terminal pause.

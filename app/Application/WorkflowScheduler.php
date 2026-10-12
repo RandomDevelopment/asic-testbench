@@ -1,0 +1,218 @@
+<?php
+
+namespace App\Application;
+
+use App\Domain\LeaseFailure;
+use App\Domain\WorkflowAction;
+use App\Domain\WorkflowFailure;
+use App\Domain\WorkflowState;
+use App\Jobs\ExecuteWorkflowAction;
+use App\Models\User;
+use Illuminate\Queue\DatabaseQueue;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Throwable;
+
+class WorkflowScheduler
+{
+    /** @param array<string, mixed> $input */
+    public function schedule(string $runId, string $operation, array $input, string $key, Carbon $dueAt): string
+    {
+        $request = new WorkflowAction($operation, $input);
+        Validator::make(['key' => $key], ['key' => 'required|string|regex:/^(?:[a-f0-9]{64}|[a-f0-9-]{36})\z/'])->validate();
+
+        return DB::transaction(function () use ($runId, $request, $key, $dueAt): string {
+            $this->registry();
+            $run = DB::table('workflow_runs')->where('id', $runId)->lockForUpdate()->first();
+            abort_unless($run !== null, 404);
+            if ($run->completed_at !== null || $run->schema_version !== WorkflowState::VERSION) {
+                throw new WorkflowFailure('inactive_workflow');
+            }
+            $hash = hash('sha256', json_encode([$run->version, $request->operation, $request->input, $dueAt->format('Y-m-d H:i:s.v')], JSON_THROW_ON_ERROR));
+            $previous = DB::table('workflow_actions')->where('workflow_id', $runId)->where('idempotency_key', $key)->first();
+            if ($previous !== null) {
+                if (! hash_equals($previous->request_hash, $hash)) {
+                    throw new WorkflowFailure('idempotency_conflict');
+                }
+
+                return $previous->id;
+            }
+            $id = (string) Str::ulid();
+            DB::table('workflow_actions')->insert(['id' => $id, 'workflow_id' => $runId, 'workflow_version' => $run->version, 'operation' => $request->operation, 'input' => json_encode($request->input, JSON_THROW_ON_ERROR), 'request_hash' => $hash, 'idempotency_key' => $key, 'transition_key' => (string) Str::uuid(), 'mutation' => $request->mutation, 'state' => 'pending', 'due_at' => $dueAt->format('Y-m-d H:i:s.v'), 'expires_at' => $dueAt->copy()->addSeconds(60)->format('Y-m-d H:i:s.v'), 'created_at' => now()]);
+            DB::afterCommit(fn () => $this->enqueue($id));
+
+            return $id;
+        });
+    }
+
+    public function enqueue(string $actionId): void
+    {
+        DB::transaction(function () use ($actionId): void {
+            $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
+            if ($action === null || $action->state !== 'pending' || Carbon::parse($action->due_at)->greaterThan(now())) {
+                return;
+            }
+            $queue = Queue::connection();
+            if ($queue instanceof DatabaseQueue) {
+                if ($queue->getDatabase() !== DB::connection()) {
+                    throw new WorkflowFailure('invalid_queue');
+                }
+                if (! $queue->getDatabase()->table((string) config('queue.connections.database.table', 'jobs'))->where('payload->workflow_action_id', $actionId)->exists()) {
+                    Queue::push((new ExecuteWorkflowAction($actionId))->beforeCommit());
+                }
+            } else {
+                ExecuteWorkflowAction::dispatch($actionId)->afterCommit();
+            }
+        });
+    }
+
+    public function reconcile(): void
+    {
+        foreach (DB::table('workflow_actions')->whereIn('state', ['pending', 'running'])->orderBy('id')->cursor() as $action) {
+            DB::transaction(function () use ($action): void {
+                $this->registry();
+                $current = DB::table('workflow_actions')->where('id', $action->id)->lockForUpdate()->first();
+                if ($current !== null && $current->state === 'running' && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
+                    $this->record($current, 'interrupted', []);
+                    $state = $current->mutation ? 'unknown' : ($current->attempts >= 3 || Carbon::parse($current->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
+                    DB::table('workflow_actions')->where('id', $current->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
+                }
+            });
+            $this->enqueue($action->id);
+        }
+        foreach (DB::table('workflow_runs')->whereNull('completed_at')->whereNull('outcome')->whereIn('state', ['draft', 'identity_review'])->orderBy('id')->cursor() as $run) {
+            $operation = $run->state === 'draft' ? 'intake' : 'review_identity';
+            $key = hash('sha256', $run->id.':'.$run->version.':'.$operation);
+            $previous = DB::table('workflow_actions')->where('workflow_id', $run->id)->where('idempotency_key', $key)->first();
+            if ($previous === null) {
+                $this->schedule($run->id, $operation, [], $key, Carbon::parse($run->updated_at));
+            }
+        }
+    }
+
+    public function cancel(User $actor, string $actionId): void
+    {
+        Gate::forUser($actor)->authorize('workflow-approval');
+        DB::transaction(function () use ($actionId, $actor): void {
+            $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
+            abort_unless($action !== null, 404);
+            if (in_array($action->state, ['pending', 'running'], true)) {
+                $this->record($action, 'cancelled', ['actor_id' => $actor->getKey()]);
+                DB::table('workflow_actions')->where('id', $actionId)->update(['state' => $action->mutation && $action->state === 'running' ? 'unknown' : 'cancelled', 'attempt_token' => null]);
+            }
+        });
+    }
+
+    public function run(string $actionId): void
+    {
+        $claimed = DB::transaction(function () use ($actionId): ?array {
+            $this->registry();
+            $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
+            if ($action === null || $action->state !== 'pending' || Carbon::parse($action->due_at)->greaterThan(now())) {
+                return null;
+            }
+            $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+            if ($run === null || $run->completed_at !== null || $run->schema_version !== WorkflowState::VERSION || $run->version !== $action->workflow_version) {
+                $this->record($action, 'stale', []);
+                DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'cancelled']);
+
+                return null;
+            }
+            if (Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) || $action->attempts >= 3) {
+                $this->record($action, 'timeout', []);
+                DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
+
+                return null;
+            }
+            try {
+                $actor = User::findOrFail($run->actor_id);
+                $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
+                $lease = app(WorkflowLeases::class)->acquire($actor, $run->miner_id, $run->slot_id, $snapshot['identity']['mac_address'], $run->id, 60);
+                app(WorkflowLeases::class)->renew($lease['id'], $lease['mac_fence'], $lease['slot_fence'], 60);
+                DB::table('workflow_runs')->where('id', $run->id)->update(['lease_claim_id' => $lease['id'], 'mac_fence' => $lease['mac_fence'], 'slot_fence' => $lease['slot_fence']]);
+                $run->lease_claim_id = $lease['id'];
+                $run->mac_fence = $lease['mac_fence'];
+                $run->slot_fence = $lease['slot_fence'];
+            } catch (LeaseFailure) {
+                $this->record($action, 'identity_conflict', []);
+                DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
+
+                return null;
+            }
+            $deadline = min(Carbon::parse($action->expires_at), now()->addSeconds(WorkflowAction::ATTEMPT_SECONDS));
+            DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'running', 'attempts' => $action->attempts + 1, 'attempt_token' => (string) Str::uuid(), 'attempt_deadline_at' => $deadline->format('Y-m-d H:i:s.v'), 'lease_claim_id' => $run->lease_claim_id, 'mac_fence' => $run->mac_fence, 'slot_fence' => $run->slot_fence]);
+
+            return [DB::table('workflow_actions')->where('id', $actionId)->first(), $run];
+        });
+        if ($claimed === null) {
+            return;
+        }
+        [$action, $run] = $claimed;
+        $code = 'success';
+        $result = [];
+        try {
+            $remainingMs = max(0, (int) now()->diffInMilliseconds(Carbon::parse($action->attempt_deadline_at), false));
+            $result = app(WorkflowExecutor::class)->execute($action, $run, $remainingMs, fn () => DB::table('workflow_actions')->where('id', $actionId)->value('attempt_token') !== $action->attempt_token || DB::table('workflow_runs')->where('id', $action->workflow_id)->value('version') !== $action->workflow_version);
+        } catch (WorkflowFailure $failure) {
+            $code = in_array($failure->getMessage(), ['retryable', 'unsupported', 'cancelled', 'identity_conflict', 'unknown'], true) ? $failure->getMessage() : 'internal_error';
+        } catch (Throwable) {
+            $code = $action->mutation ? 'unknown' : 'internal_error';
+        }
+        DB::transaction(function () use ($action, $result, &$code): void {
+            $this->registry();
+            $current = DB::table('workflow_actions')->where('id', $action->id)->lockForUpdate()->first();
+            if ($current === null || $current->state !== 'running' || $current->attempt_token !== $action->attempt_token) {
+                return;
+            }
+            if (Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
+                $code = $current->mutation ? 'unknown' : 'timeout';
+            }
+            if ($code === 'success') {
+                try {
+                    app(WorkflowLeases::class)->run($action->lease_claim_id, $action->mac_fence, $action->slot_fence, function () use ($action, $current, $result): void {
+                        $artifact = $this->record($current, 'success', $result);
+                        if (($result['state'] ?? null) !== null) {
+                            app(Workflows::class)->advance($action->workflow_id, $action->workflow_version, $result['state'], $result['reason'], $action->transition_key, [$artifact], $result['outcome'], $action->attempt_token, $result['safety_state']);
+                        }
+                    });
+                } catch (LeaseFailure|WorkflowFailure) {
+                    $code = $current->mutation ? 'unknown' : 'stale';
+                }
+            }
+            if ($code !== 'success') {
+                $this->record($current, $code, []);
+            }
+            $retry = ! $current->mutation && in_array($code, ['retryable', 'timeout'], true) && $current->attempts < 3 && Carbon::parse($current->expires_at)->greaterThan(now()->addSeconds(2));
+            $state = $code === 'success' ? 'completed' : ($code === 'unknown' ? 'unknown' : ($retry ? 'pending' : ($code === 'cancelled' || $code === 'stale' ? 'cancelled' : 'failed')));
+            DB::table('workflow_actions')->where('id', $current->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => $retry ? now()->addSeconds(2) : $current->due_at]);
+        });
+    }
+
+    private function registry(): void
+    {
+        if (DB::table('identity_registry')->where('id', 1)->lockForUpdate()->first() === null) {
+            throw new WorkflowFailure('registry_unavailable');
+        }
+    }
+
+    /** @param array<string, mixed> $result
+     * @return array{ref: string, sha256: string}
+     */
+    private function record(\stdClass $action, string $code, array $result): array
+    {
+        $existing = DB::table('workflow_action_results')->where('action_id', $action->id)->where('attempt', $action->attempts)->first();
+        if ($existing !== null) {
+            return ['ref' => 'workflow-action-results/'.$existing->id, 'sha256' => $existing->content_hash];
+        }
+        $id = (string) Str::ulid();
+        $document = json_encode(['operation' => $action->operation, 'attempt' => $action->attempts, 'code' => $code, 'result' => $result], JSON_THROW_ON_ERROR);
+        $hash = hash('sha256', $document);
+        DB::table('workflow_action_results')->insert(['id' => $id, 'action_id' => $action->id, 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'code' => $code, 'document' => $document, 'content_hash' => $hash, 'recorded_at' => now()]);
+
+        return ['ref' => 'workflow-action-results/'.$id, 'sha256' => $hash];
+    }
+}

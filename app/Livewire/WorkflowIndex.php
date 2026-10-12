@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Application\Workflows;
+use App\Application\WorkflowScheduler;
 use App\Domain\WorkflowFailure;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -19,6 +20,8 @@ use Livewire\Component;
 class WorkflowIndex extends Component
 {
     public string $selectedRun = '';
+
+    public string $selectedAction = '';
 
     #[Locked]
     public string $runId = '';
@@ -44,6 +47,12 @@ class WorkflowIndex extends Component
         $this->version = (int) DB::table('workflow_runs')->where('id', $this->runId)->value('version');
     }
 
+    public function cancelAction(WorkflowScheduler $scheduler): void
+    {
+        abort_unless(DB::table('workflow_actions')->where('id', $this->selectedAction)->where('workflow_id', $this->runId)->exists(), 404);
+        $scheduler->cancel($this->actor(), $this->selectedAction);
+    }
+
     private function actor(): User
     {
         $actor = auth()->guard()->user();
@@ -56,6 +65,6 @@ class WorkflowIndex extends Component
     {
         $this->actor();
 
-        return view('livewire.workflows', ['runs' => DB::table('workflow_runs')->orderByDesc('created_at')->limit(50)->get(), 'run' => $this->runId === '' ? null : DB::table('workflow_runs')->where('id', $this->runId)->first(), 'events' => $this->runId === '' ? [] : DB::table('workflow_events')->where('workflow_id', $this->runId)->orderBy('sequence')->get()]);
+        return view('livewire.workflows', ['runs' => DB::table('workflow_runs')->orderByDesc('created_at')->limit(50)->get(), 'run' => $this->runId === '' ? null : DB::table('workflow_runs')->where('id', $this->runId)->first(), 'events' => $this->runId === '' ? [] : DB::table('workflow_events')->where('workflow_id', $this->runId)->orderBy('sequence')->get(), 'actions' => $this->runId === '' ? [] : DB::table('workflow_actions')->where('workflow_id', $this->runId)->orderBy('created_at')->get()]);
     }
 }
