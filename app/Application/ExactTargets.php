@@ -143,6 +143,9 @@ class ExactTargets
                 }
                 $sent = true;
                 $receipt = app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
+                if (array_diff(array_keys($receipt), ['acknowledged', 'manifest_id', 'action']) || ($receipt['acknowledged'] ?? null) !== true || ($receipt['manifest_id'] ?? null) !== $manifest->id || ($receipt['action'] ?? null) !== $document['action']) {
+                    throw new WorkflowFailure('malformed_result');
+                }
                 $this->evidence($manifest->id, 'mutation', $receipt);
             });
             $postflight = $read();
@@ -164,7 +167,7 @@ class ExactTargets
         } catch (Throwable $failure) {
             $state = $sent ? 'unknown' : 'blocked';
             $code = match (true) {
-                $failure instanceof WorkflowFailure => in_array($failure->getMessage(), ['invalid_manifest', 'expired', 'changed_plan', 'target_mismatch', 'unsupported', 'cancelled', 'timeout', 'readback_mismatch', 'unreachable', 'invalid_destination'], true) ? $failure->getMessage() : 'internal_error',
+                $failure instanceof WorkflowFailure => in_array($failure->getMessage(), ['invalid_manifest', 'expired', 'changed_plan', 'target_mismatch', 'unsupported', 'cancelled', 'timeout', 'readback_mismatch', 'unreachable', 'invalid_destination', 'unauthorized', 'malformed_result'], true) ? $failure->getMessage() : 'internal_error',
                 $failure instanceof LeaseFailure => 'stale_lease',
                 $failure instanceof AuthorizationException => 'unauthorized',
                 $failure instanceof Failure => in_array($failure->getMessage(), Contract::ERRORS, true) ? $failure->getMessage() : 'malformed_result',
@@ -219,6 +222,15 @@ class ExactTargets
         if ($run === null || $run->completed_at !== null || $run->version !== $document['workflow_version'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
             throw new WorkflowFailure('changed_plan');
         }
+        $link = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
+        if ($link === null || $link->controller_id !== $document['controller_id'] || $link->chassis_id !== $document['chassis_id']) {
+            throw new WorkflowFailure('target_mismatch');
+        }
+        $observation = DB::table('miner_observations')->where('decision_id', $link->decision_id)->where('schema_version', HistoryFacts::VERSION)->first();
+        if ($observation === null) {
+            throw new WorkflowFailure('target_mismatch');
+        }
+        TargetManifest::assertMatches($document['expected'], json_decode($link->facts, true, flags: JSON_THROW_ON_ERROR) + ['ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version]);
         app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], fn () => null);
     }
 

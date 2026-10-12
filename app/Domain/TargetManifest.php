@@ -70,6 +70,10 @@ final class TargetManifest
             }
         }
         $expected = $document['expected'];
+        $identityFields = ['model', 'mac_address', 'serial_number', 'controller_id', 'ip_address', 'firmware_family', 'firmware_version'];
+        if (array_diff(array_keys($expected), $identityFields) || array_diff($identityFields, array_keys($expected))) {
+            throw new WorkflowFailure('invalid_manifest');
+        }
         if (! is_string($expected['mac_address'] ?? null) || ! is_string($expected['model'] ?? null) || ! filter_var($expected['ip_address'] ?? null, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || ! is_string($document['payload_hash']) || ! preg_match('/^[a-f0-9]{64}$/D', $document['payload_hash']) || ! Contract::correlation($document['idempotency_key'])) {
             throw new WorkflowFailure('invalid_manifest');
         }
@@ -85,7 +89,7 @@ final class TargetManifest
         }
         if ($document['action'] === 'firmware') {
             $destination = $document['destination'];
-            if (! is_array($destination) || ! is_string($destination['ref'] ?? null) || ! preg_match('#^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$#D', $destination['ref']) || ! is_string($destination['sha256'] ?? null) || ! preg_match('/^[a-f0-9]{64}$/D', $destination['sha256']) || ! is_string($destination['version'] ?? null) || ! preg_match('/^[a-zA-Z0-9._-]{1,80}$/D', $destination['version']) || ! in_array($destination['source_class'] ?? null, ['synthetic', 'sanitized-capture'], true) || ($destination['model'] ?? null) !== $expected['model'] || array_diff(array_keys($destination), ['ref', 'sha256', 'version', 'source_class', 'model', 'control_board'])) {
+            if (! is_array($destination) || ! is_string($destination['ref'] ?? null) || ! preg_match('#^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$#D', $destination['ref']) || str_contains($destination['ref'], '..') || ! is_string($destination['sha256'] ?? null) || ! preg_match('/^[a-f0-9]{64}$/D', $destination['sha256']) || ! is_string($destination['version'] ?? null) || ! preg_match('/^[a-zA-Z0-9._-]{1,80}$/D', $destination['version']) || ! in_array($destination['source_class'] ?? null, ['synthetic', 'sanitized-capture'], true) || ($destination['model'] ?? null) !== $expected['model'] || (($destination['control_board'] ?? null) !== null && (! is_string($destination['control_board']) || ! preg_match('/^[a-zA-Z0-9._-]{1,80}$/D', $destination['control_board']))) || array_diff(array_keys($destination), ['ref', 'sha256', 'version', 'source_class', 'model', 'control_board'])) {
                 throw new WorkflowFailure('invalid_destination');
             }
         } elseif ($document['destination'] !== null) {

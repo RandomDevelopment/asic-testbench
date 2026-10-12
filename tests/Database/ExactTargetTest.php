@@ -4,7 +4,9 @@ namespace Tests\Database;
 
 use App\Application\ExactTargets;
 use App\Application\MinerIdentity;
+use App\Application\WorkflowLeases;
 use App\Application\Workflows;
+use App\Application\WorkflowScheduler;
 use App\Infrastructure\MinerAgent\ReplayMutations;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -99,7 +101,9 @@ class ExactTargetTest extends TestCase
         {
             public function mutate(\stdClass $manifest, array $payload, \Closure $cancelled, int $deadlineMs): array
             {
-                return ['acknowledged' => true];
+                $document = json_decode($manifest->document, true);
+
+                return ['acknowledged' => true, 'manifest_id' => $manifest->id, 'action' => $document['action']];
             }
         });
         $result = $service->execute($id);
@@ -119,5 +123,80 @@ class ExactTargetTest extends TestCase
         $this->assertStringNotContainsString('synthetic-sensitive-worker', json_encode(DB::table('target_evidence')->get()));
         $this->assertStringNotContainsString('synthetic-sensitive-worker', json_encode(DB::table('target_manifests')->get()));
         $this->assertSame(2, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_expired_ownership_and_revoked_authorization_block_before_mutation(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        Gate::define('replay-mutation', fn () => false);
+        $this->assertSame('unauthorized', $service->execute($id)['code']);
+        Gate::define('replay-mutation', fn () => true);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $run = DB::table('workflow_runs')->where('id', $target['run'])->first();
+        app(WorkflowLeases::class)->release($run->lease_claim_id, $run->mac_fence, $run->slot_fence);
+        $this->assertSame('stale_lease', $service->execute($id)['code']);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_controller_replacement_invalidates_a_previous_signed_plan(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $identity = app(MinerIdentity::class);
+        $decision = $identity->match($target['actor'], $this->observation($target['actor'], ['serial_number' => 'synthetic-replacement', 'controller_id' => 'synthetic-replacement-controller']));
+        $identity->resolve($target['actor'], $decision['id'], $target['miner'], 'Synthetic controller replacement', 'replacement');
+        $this->assertSame('target_mismatch', $service->execute($id)['code']);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_identity_mismatch_after_a_mutation_is_unknown_and_not_repeated(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(ReplayMutations::class, new class extends ReplayMutations
+        {
+            public function mutate(\stdClass $manifest, array $payload, \Closure $cancelled, int $deadlineMs): array
+            {
+                $receipt = parent::mutate($manifest, $payload, $cancelled, $deadlineMs);
+                $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $manifest->workflow_id)->value('state'), true);
+                $state['identity']['serial_number'] = 'synthetic-swapped';
+                DB::table('replay_target_states')->where('workflow_id', $manifest->workflow_id)->update(['state' => json_encode($state)]);
+
+                return $receipt;
+            }
+        });
+        $result = $service->execute($id);
+        $this->assertSame('unknown', $result['state']);
+        $this->assertSame('target_mismatch', $result['code']);
+        $this->assertSame($result, $service->execute($id));
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_cancellation_after_a_command_retains_its_effect_and_blocks_a_retry(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $result = $service->execute($id, fn () => DB::table('replay_mutation_effects')->where('manifest_id', $id)->exists());
+        $this->assertSame('unknown', $result['state']);
+        $this->assertSame('cancelled', $result['code']);
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+        $this->assertSame($result, $service->execute($id));
+    }
+
+    public function test_scheduler_executes_only_the_manifest_action_for_its_own_workflow(): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertSame('draft', DB::table('workflow_runs')->where('id', $target['run'])->value('state'));
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
     }
 }

@@ -4,6 +4,7 @@ namespace App\Application;
 
 use App\Domain\WorkflowFailure;
 use Closure;
+use Illuminate\Support\Facades\DB;
 
 class WorkflowExecutor
 {
@@ -12,6 +13,24 @@ class WorkflowExecutor
     {
         if ($remainingMs < 1 || $cancelled()) {
             throw new WorkflowFailure('cancelled');
+        }
+        if (in_array($action->operation, ['configuration', 'resume', 'pause', 'firmware'], true)) {
+            $input = json_decode($action->input, true, flags: JSON_THROW_ON_ERROR);
+            $manifest = isset($input['manifest_id']) ? DB::table('target_manifests')->where('id', $input['manifest_id'])->first() : null;
+            if ($manifest === null || $manifest->workflow_id !== $run->id) {
+                throw new WorkflowFailure('unsupported');
+            }
+            $document = json_decode($manifest->document, true, flags: JSON_THROW_ON_ERROR);
+            $allowed = $action->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$action->operation];
+            if (! in_array($document['action'] ?? null, $allowed, true)) {
+                throw new WorkflowFailure('unsupported');
+            }
+            $result = app(ExactTargets::class)->execute($manifest->id, $cancelled);
+            if ($result['state'] !== 'verified') {
+                throw new WorkflowFailure(in_array($result['state'], ['unknown', 'running'], true) ? 'unknown' : ($result['code'] === 'cancelled' ? 'cancelled' : 'identity_conflict'));
+            }
+
+            return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];
         }
         if ($action->operation === 'intake' && $run->state === 'draft') {
             return ['state' => 'identity_review', 'reason' => 'stage_ready', 'outcome' => null, 'safety_state' => null];
