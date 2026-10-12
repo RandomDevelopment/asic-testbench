@@ -8,7 +8,6 @@ use App\Domain\WorkflowFailure;
 use App\Domain\WorkflowState;
 use App\Jobs\ExecuteWorkflowAction;
 use App\Models\User;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Support\Carbon;
@@ -37,6 +36,7 @@ class WorkflowScheduler
                 if (! hash_equals($previous->request_hash, $hash)) {
                     throw new WorkflowFailure('idempotency_conflict');
                 }
+                DB::afterCommit(fn () => $this->enqueue($previous->id));
 
                 return $previous->id;
             }
@@ -59,6 +59,11 @@ class WorkflowScheduler
         DB::transaction(function () use ($actionId): void {
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
             if ($action === null || $action->state !== 'pending') {
+                return;
+            }
+            if (Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) || $action->attempts >= 3) {
+                DB::afterCommit(fn () => $this->run($actionId, $action->attempts));
+
                 return;
             }
             $queue = Queue::connection();
@@ -113,12 +118,22 @@ class WorkflowScheduler
     {
         Gate::forUser($actor)->authorize('workflow-approval');
         DB::transaction(function () use ($actionId, $actor): void {
+            $this->registry();
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
             abort_unless($action !== null, 404);
             if (in_array($action->state, ['pending', 'running'], true)) {
                 DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
                 $this->record($action, 'cancelled', ['actor_id' => $actor->getKey()]);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => $action->mutation && $action->state === 'running' ? 'unknown' : 'cancelled', 'attempt_token' => null]);
+                $stage = match ($action->operation) {
+                    'intake' => 'draft',
+                    'review_identity' => 'identity_review',
+                    default => null,
+                };
+                $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+                if ($stage !== null && $run !== null && $run->state === $stage && $run->version === $action->workflow_version && $run->outcome === null) {
+                    app(Workflows::class)->abort($actor, $run->id, $run->version, $action->transition_key);
+                }
             }
         });
     }
@@ -271,11 +286,14 @@ class WorkflowScheduler
 
     private function blockInitialRun(\stdClass $action, string $code): void
     {
-        if (! in_array($action->operation, ['intake', 'review_identity'], true)) {
+        $stage = match ($action->operation) {
+            'intake' => 'draft', 'review_identity' => 'identity_review', default => null
+        };
+        if ($action->mutation || $stage === null) {
             return;
         }
         $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
-        if ($run === null || $run->completed_at !== null || $run->outcome !== null || $run->schema_version !== WorkflowState::VERSION || $run->version !== $action->workflow_version || ! in_array($run->state, ['draft', 'identity_review'], true)) {
+        if ($run === null || $run->completed_at !== null || $run->outcome !== null || $run->schema_version !== WorkflowState::VERSION || $run->version !== $action->workflow_version || $run->state !== $stage) {
             return;
         }
         try {
@@ -285,7 +303,7 @@ class WorkflowScheduler
                 $reason = in_array($code, ['retryable', 'timeout', 'interrupted'], true) ? 'timeout' : ($code === 'identity_conflict' ? 'identity_conflict' : 'internal_error');
                 app(Workflows::class)->advance($run->id, $action->workflow_version, 'finalizing', $reason, $action->transition_key, [$artifact], 'BLOCKED', $action->attempt_token ?? (string) Str::uuid());
             });
-        } catch (LeaseFailure|WorkflowFailure|AuthorizationException|ModelNotFoundException) {
+        } catch (LeaseFailure|WorkflowFailure|ModelNotFoundException) {
             // Retain the failure until reviewed target ownership permits finalization.
         }
     }
