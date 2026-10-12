@@ -98,7 +98,8 @@ final class Contract
         $targeted = ($request['api_version'] ?? self::VERSION) === self::TARGET_VERSION;
         self::keys($response, ['api_version', 'agent_version', 'correlation_id', 'operation', 'replayed', 'data', 'artifact', 'observed_at_ms', 'error']);
         $authenticationDenied = is_array($response['error']) && ($response['error']['code'] ?? null) === 'unauthenticated' && ($response['error']['retryable'] ?? null) === false && $response['correlation_id'] === null && $response['operation'] === null;
-        if ($response['api_version'] !== ($targeted ? self::TARGET_VERSION : self::VERSION) || $response['agent_version'] !== ($targeted ? self::TARGET_AGENT_VERSION : self::AGENT_VERSION) || (! $authenticationDenied && ($response['correlation_id'] !== $request['correlation_id'] || $response['operation'] !== $request['operation'])) || $response['replayed'] !== true) {
+        $legacyVersionRejection = $targeted && $response['api_version'] === self::VERSION && $response['agent_version'] === self::AGENT_VERSION && is_array($response['error']) && ($response['error']['code'] ?? null) === 'unsupported_version' && ($response['error']['retryable'] ?? null) === false;
+        if ((! $legacyVersionRejection && ($response['api_version'] !== ($targeted ? self::TARGET_VERSION : self::VERSION) || $response['agent_version'] !== ($targeted ? self::TARGET_AGENT_VERSION : self::AGENT_VERSION))) || (! $authenticationDenied && ($response['correlation_id'] !== $request['correlation_id'] || $response['operation'] !== $request['operation'])) || $response['replayed'] !== true) {
             throw new Failure('malformed_result');
         }
         if ($response['error'] !== null) {

@@ -383,6 +383,25 @@ class ExactTargetTest extends TestCase
         $this->assertSame('verified', app(ExactTargets::class)->execute($id)['state']);
     }
 
+    public function test_fresh_location_review_preserves_independent_observed_mismatch(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
+        $state['identity']['mac_address'] = '020000000002';
+        $state['identity']['serial_number'] = null;
+        DB::table('replay_target_states')->where('workflow_id', $target['run'])->update(['state' => json_encode($state)]);
+        app(MinerIdentity::class)->match($target['actor'], $this->observation($target['actor'], ['firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0'], '192.0.2.2'));
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $after = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
+        $this->assertSame('192.0.2.2', $after['identity']['ip_address']);
+        $this->assertSame('020000000002', $after['identity']['mac_address']);
+        $this->assertNull($after['identity']['serial_number']);
+        $this->assertSame('target_mismatch', $service->execute($id)['code']);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
+
     public function test_replanning_unchanged_review_does_not_erase_observed_identity_mismatch(): void
     {
         $target = $this->workflow();

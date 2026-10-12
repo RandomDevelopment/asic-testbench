@@ -23,7 +23,13 @@ class ReplayMutations
         } else {
             $state = json_decode($row->state, true, flags: JSON_THROW_ON_ERROR);
             if (Contract::canonicalJson($state['reviewed_identity'] ?? $state['identity']) !== Contract::canonicalJson($expected)) {
-                $state['identity'] = $state['reviewed_identity'] = $expected;
+                $reviewed = $state['reviewed_identity'] ?? $state['identity'];
+                foreach ($expected as $field => $value) {
+                    if (array_key_exists($field, $state['identity']) && array_key_exists($field, $reviewed) && $state['identity'][$field] === $reviewed[$field]) {
+                        $state['identity'][$field] = $value;
+                    }
+                }
+                $state['reviewed_identity'] = $expected;
                 DB::table('replay_target_states')->where('workflow_id', $runId)->update(['state' => Contract::canonicalJson($state)]);
             }
         }
