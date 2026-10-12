@@ -170,4 +170,20 @@ class DuplicateDetectionTest extends TestCase
         Livewire::actingAs($target['actor'])->withQueryParams(['run' => $id])->test(WorkflowIndex::class)
             ->assertSet('runId', $id)->assertSee('operator_abort');
     }
+
+    public function test_unresolved_candidates_do_not_share_a_singular_latest_result(): void
+    {
+        $target = $this->workflowTarget();
+        $this->completedWorkflow($target);
+        $identity = app(MinerIdentity::class);
+        $other = $identity->match($target['actor'], $this->observation($target['actor'], ['mac_address' => '020000000002', 'serial_number' => 'other-serial', 'controller_id' => 'other-controller']));
+        $second = array_replace($target, ['miner' => $other['miner_id'], 'slot' => (string) Str::ulid()]);
+        DB::table('bench_slots')->insert(['id' => $second['slot'], 'site_id' => $target['site'], 'name' => 'Other synthetic slot', 'active_miner_id' => $second['miner']]);
+        $this->completedWorkflow($second);
+        $conflict = $identity->match($target['actor'], $this->observation($target['actor'], ['serial_number' => 'other-serial', 'controller_id' => 'other-controller']));
+        $summary = app(DuplicateDetection::class)->inspect($conflict['id']);
+        $this->assertSame('conflicting_identity', $summary['kind']);
+        $this->assertSame(2, $summary['result_count']);
+        $this->assertNull($summary['latest']);
+    }
 }

@@ -72,7 +72,7 @@ class DuplicateDetection
             $query->whereIn('miner_id', $ids)->orWhereIn('mac_address', $macs)->orWhereIn('slot_id', $slots);
         })->exists();
         $kind = self::classify($decision->outcome, count($ids), $runs->count(), $active, $stale);
-        $latest = $runs->whereNotNull('result_at')->sortByDesc('result_at')->first();
+        $latest = $decision->miner_id === null ? null : $runs->whereNotNull('result_at')->sortByDesc('result_at')->first();
         $snapshot = $latest === null ? [] : json_decode($latest->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
 
         return ['kind' => $kind, 'blocked' => $unusableTarget || in_array($kind, ['conflicting_identity', 'probable_match', 'duplicate_active'], true), 'miner_id' => $decision->miner_id, 'previous_count' => $runs->count(), 'result_count' => $runs->whereNotNull('result_at')->count(), 'latest' => $latest === null ? null : ['id' => $latest->id, 'outcome' => $latest->outcome, 'date' => $latest->result_at ?? $latest->created_at, 'firmware_family' => $snapshot['firmware_family'] ?? null, 'firmware_version' => $snapshot['firmware_version'] ?? null, 'safety_state' => $latest->safety_state]];

@@ -76,7 +76,7 @@ class WorkflowIndex extends Component
     {
         $this->actor();
         $run = $this->runId === '' ? null : DB::table('workflow_runs')->where('id', $this->runId)->first();
-        $runs = DB::table('workflow_runs')->orderByDesc('created_at')->limit(50)->get();
+        $runs = DB::table('workflow_runs')->whereNull('completed_at')->get()->merge(DB::table('workflow_runs')->whereNotNull('completed_at')->orderByDesc('created_at')->limit(50)->get())->sortByDesc('created_at')->values();
         if ($run !== null && ! $runs->contains('id', $run->id)) {
             $runs->push($run);
         }
