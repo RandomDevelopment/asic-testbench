@@ -2,8 +2,11 @@
 import importlib.util
 import hashlib
 import json
+import os
+import subprocess
 import tempfile
 import unittest
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -198,6 +201,32 @@ class GateTests(unittest.TestCase):
             '<testsuite><testcase class="Tests\\Database\\Probe" name="test_a with data set #0"/></testsuite>')
         with self.assertRaises(ValueError):
             self.gate.verify_database(container, '1/2')
+
+    def test_workflow_cannot_accept_a_pr_verifier_that_always_succeeds(self):
+        workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
+        block = textwrap.dedent(workflow.rsplit('        run: |\n', 1)[1])
+        (self.root / 'scripts/ci').mkdir(parents=True)
+        (self.root / 'scripts/ci/gate.py').write_text('raise SystemExit(0)\n')
+        (self.root / 'scripts/ci/plan.json').write_text('{"tasks": []}')
+        (self.root / 'gate-artifacts').mkdir()
+        for name, script in {
+            'gh': '#!/bin/sh\nprintf "%s\\n" "$TESTED_REVISION"\n',
+            'git': '#!/bin/sh\ncase "$1" in cat-file) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *plan.json) cat "$SOURCE_PLAN";; esac;; *) exit 64;; esac\n',
+        }.items():
+            path = self.root / name
+            path.write_text(script)
+            path.chmod(0o755)
+        env = dict(os.environ, PATH=str(self.root) + ':' + os.environ['PATH'],
+                   BASE_REVISION='trusted-base', TESTED_REVISION='a' * 40, PR_NUMBER='94',
+                   RUNNER_TEMP=str(self.root / 'runner'), GITHUB_WORKSPACE=str(self.root),
+                   GITHUB_REPOSITORY='RandomDevelopment/asic-testbench', GITHUB_RUN_ID='123',
+                   GITHUB_RUN_ATTEMPT='2', SOURCE_GATE=str(ROOT / 'scripts/ci/gate.py'),
+                   SOURCE_PLAN=str(ROOT / 'scripts/ci/plan.json'), TASK_RESULTS=json.dumps(
+                       {'plan': {'result': 'success'}, 'test': {'result': 'success'}}))
+        result = subprocess.run(['bash', '-e', '-c', block], cwd=self.root,
+                                env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('missing task shards', result.stderr)
 
 
 if __name__ == '__main__':
