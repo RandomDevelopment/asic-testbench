@@ -98,6 +98,14 @@ class ExactTargets
 
                 return [null, $this->result($previous)];
             }
+            $other = DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_manifests.workflow_id', $manifest->workflow_id)->whereIn('target_attempts.state', ['running', 'unknown'])->first();
+            if ($other !== null) {
+                $code = $other->state === 'running' ? 'busy' : 'unresolved_outcome';
+                DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'blocked', 'code' => $code, 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => now()->addSeconds(10), 'finished_at' => now()]);
+                $this->evidence($id, 'result', ['state' => 'blocked', 'code' => $code]);
+
+                return [null, ['state' => 'blocked', 'code' => $code, 'manifest_id' => $id]];
+            }
             DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'running', 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => now()->addSeconds(10)]);
 
             return [$manifest, null];
