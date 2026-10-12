@@ -23,3 +23,5 @@ Tests were committed before implementation as `e533929`. Supplemental PHP 8.4 te
 All evidence is synthetic. Hardware identity and compatibility remain outside this replay-only validation. This issue adds no mutation, firmware operation, printer access, or infrastructure administration.
 
 Intake shows the canonical reviewed identity used by the workflow, including retained MAC, serial, controller, and model facts, alongside the unmodified raw observation. Selecting an immutable profile version previews its validated firmware catalog, pool and worker configuration, duration, report/print policy, and final state before Start is available. Unsupported or unverifiable profiles cannot enable Start. Firmware transition selection remains part of firmware planning; the catalog preview does not claim a transition has already been planned or executed.
+
+The reviewed target also displays the current verified sticker rating and owner/customer from its matched chassis. These values are independent of the miner selected in the history editor. Missing facts appear as Unknown, and zero values remain visible. Unknown sticker rating does not block an otherwise valid retest.

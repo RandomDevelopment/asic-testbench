@@ -13,7 +13,7 @@ class WorkflowExecutor
     {
         $deadlineMs = now()->getTimestampMs() + $remainingMs;
         if ($remainingMs < 1 || $cancelled()) {
-            throw new WorkflowFailure('cancelled');
+            throw new WorkflowFailure('cancelled', noEffect: true);
         }
         if (in_array($action->operation, ['configuration', 'resume', 'pause', 'firmware'], true)) {
             $input = json_decode($action->input, true, flags: JSON_THROW_ON_ERROR);

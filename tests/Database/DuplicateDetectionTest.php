@@ -2,6 +2,7 @@
 
 namespace Tests\Database;
 
+use App\Application\ChassisFacts;
 use App\Application\DuplicateDetection;
 use App\Application\MinerIdentity;
 use App\Application\Profiles;
@@ -105,6 +106,26 @@ class DuplicateDetectionTest extends TestCase
         $this->assertSame('02:00:00:00:00:01', $snapshot['identity']['mac_address']);
         $this->assertSame('192.0.2.2', $snapshot['ip_address']);
         $this->assertNull(json_decode(DB::table('discovery_candidates')->where('id', $candidate)->value('observation'), true)['mac_address']);
+    }
+
+    public function test_intake_shows_the_matched_chassis_facts_independently_of_history_selection(): void
+    {
+        $target = $this->workflowTarget();
+        $service = app(ChassisFacts::class);
+        $chassis = $service->chassisForMiner($target['miner']);
+        $facts = ['sticker_model' => 'S21', 'sticker_hashrate_ths' => 188, 'owner' => 'Synthetic target owner', 'visual_condition' => null];
+        $previous = $service->record($target['actor'], $chassis, $facts, 'Synthetic verified chassis label.', null);
+        $other = app(MinerIdentity::class)->match($target['actor'], $this->observation($target['actor'], ['mac_address' => '020000000002', 'serial_number' => 'synthetic-other', 'controller_id' => 'synthetic-other-controller']));
+        $service->record($target['actor'], $service->chassisForMiner($other['miner_id']), array_replace($facts, ['owner' => 'Synthetic other owner', 'sticker_hashrate_ths' => 190]), 'Synthetic other chassis label.', null);
+        $component = Livewire::actingAs($target['actor'])->test(Inventory::class)
+            ->set('historyMiner', $other['miner_id'])->call('loadFacts')
+            ->set('candidate', $target['candidate'])->call('review')
+            ->assertViewHas('intake', fn ($intake) => $intake['chassis_facts'] === $facts)
+            ->assertSeeInOrder(['Reviewed target', 'Verified sticker rating', '188 TH/s', 'Owner or customer', 'Synthetic target owner']);
+        $zero = array_replace($facts, ['sticker_hashrate_ths' => 0, 'owner' => '0']);
+        $service->record($target['actor'], $chassis, $zero, 'Synthetic zero-valued label.', $previous);
+        $component->call('$refresh')->assertViewHas('intake', fn ($intake) => $intake['chassis_facts'] === $zero)
+            ->assertSeeInOrder(['Reviewed target', 'Verified sticker rating', '0 TH/s', 'Owner or customer', '0']);
     }
 
     public function test_intake_reviews_the_selected_immutable_profile_before_start(): void
