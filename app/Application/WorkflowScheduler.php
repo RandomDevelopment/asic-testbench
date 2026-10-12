@@ -273,7 +273,7 @@ class WorkflowScheduler
         $state = $action->mutation ? 'unknown' : ($action->attempts >= 3 || Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
         DB::table('workflow_actions')->where('id', $action->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
         if ($state === 'failed') {
-            $this->blockInitialRun($action, 'timeout');
+            $this->blockInitialRun($action, Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'timeout' : 'interrupted');
         }
 
         return true;
