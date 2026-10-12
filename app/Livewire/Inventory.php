@@ -107,6 +107,8 @@ class Inventory extends Component
         $decision = $identity->match($this->actor(), $this->candidate);
         $this->decisionId = $decision['id'];
         $this->reviewedCandidate = $this->candidate;
+        $this->workflowSlot = '';
+        $this->workflowProfile = '';
         $this->miner = '';
         $this->resolutionType = '';
         $this->reason = '';

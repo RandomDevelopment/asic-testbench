@@ -8,6 +8,8 @@ final readonly class WorkflowAction
 {
     public const ATTEMPT_SECONDS = 10;
 
+    public const WINDOW_SECONDS = 120;
+
     public const OPERATIONS = ['intake', 'review_identity', 'read', 'plan_firmware', 'firmware', 'configuration', 'resume', 'sample', 'evaluate', 'report', 'print_submit', 'print_check', 'pause', 'verify_stopped'];
 
     public bool $mutation;
