@@ -87,6 +87,8 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertSame('pending', DB::table('workflow_actions')->where('operation', 'intake')->value('state'));
         $this->assertSame('unknown', DB::table('workflow_actions')->where('operation', 'pause')->value('state'));
         $this->assertSame(2, DB::table('workflow_action_results')->where('code', 'interrupted')->count());
+        $this->expectException(\App\Domain\WorkflowFailure::class);
+        $scheduler->schedule($id, 'resume', [], (string) Str::uuid(), now());
     }
 
     public function test_cancellation_and_global_timeout_prevent_execution(): void

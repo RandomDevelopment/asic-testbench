@@ -32,6 +32,9 @@ class WorkflowScheduler
             if ($run->completed_at !== null || $run->schema_version !== WorkflowState::VERSION) {
                 throw new WorkflowFailure('inactive_workflow');
             }
+            if ($request->mutation && DB::table('workflow_actions')->where('workflow_id', $runId)->where('state', 'unknown')->exists()) {
+                throw new WorkflowFailure('unknown_outcome');
+            }
             $hash = hash('sha256', json_encode([$run->version, $request->operation, $request->input, $dueAt->format('Y-m-d H:i:s.v')], JSON_THROW_ON_ERROR));
             $previous = DB::table('workflow_actions')->where('workflow_id', $runId)->where('idempotency_key', $key)->first();
             if ($previous !== null) {
@@ -124,6 +127,15 @@ class WorkflowScheduler
             }
             if (Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) || $action->attempts >= 3) {
                 $this->record($action, 'timeout', []);
+                DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
+
+                return null;
+            }
+            if (DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'running')->where('id', '!=', $actionId)->exists()) {
+                return null;
+            }
+            if ($action->mutation && DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'unknown')->exists()) {
+                $this->record($action, 'unknown_outcome', []);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
 
                 return null;
