@@ -218,4 +218,16 @@ class ExactTargetTest extends TestCase
             $this->assertSame($artifact->content_hash, hash('sha256', $artifact->document));
         }
     }
+
+    public function test_firmware_metadata_is_idempotent_without_authorizing_a_firmware_operation(): void
+    {
+        $target = $this->workflow();
+        $destination = ['ref' => 'synthetic/firmware-1', 'version' => 'synthetic-2.0', 'sha256' => hash('sha256', 'synthetic firmware metadata'), 'model' => 'S21', 'source_class' => 'synthetic', 'control_board' => null];
+        $service = app(ExactTargets::class);
+        $key = (string) Str::uuid();
+        $id = $service->plan($target['actor'], $target['run'], 'firmware', [], $key, $destination);
+        $this->assertSame($id, $service->plan($target['actor'], $target['run'], 'firmware', [], $key, $destination));
+        $this->assertSame('unsupported', $service->execute($id)['code']);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
 }
