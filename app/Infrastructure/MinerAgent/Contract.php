@@ -2,6 +2,8 @@
 
 namespace App\Infrastructure\MinerAgent;
 
+use App\Domain\CanonicalJson;
+
 final class Contract
 {
     public const VERSION = '1.0';
@@ -236,20 +238,6 @@ final class Contract
 
     public static function canonicalJson(mixed $value): string
     {
-        return json_encode(self::canonicalValue($value), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    }
-
-    private static function canonicalValue(mixed $value): mixed
-    {
-        if (is_array($value)) {
-            if (! array_is_list($value)) {
-                ksort($value, SORT_STRING);
-            }
-            foreach ($value as &$child) {
-                $child = self::canonicalValue($child);
-            }
-        }
-
-        return $value;
+        return CanonicalJson::encode($value);
     }
 }
