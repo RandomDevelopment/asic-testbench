@@ -450,6 +450,27 @@ class WorkflowSchedulerTest extends TestCase
         }
     }
 
+    public function test_third_interrupted_read_keeps_attempt_evidence_without_fabricating_expiration(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->first();
+        DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'running', 'attempts' => 3, 'attempt_token' => (string) Str::uuid(), 'attempt_deadline_at' => now()->subSecond()]);
+        $scheduler->reconcile();
+        $scheduler->reconcile();
+        $this->assertTrue(Carbon::parse($action->expires_at)->greaterThan(now()));
+        $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+        $this->assertSame(0, DB::table('workflow_action_expirations')->where('action_id', $action->id)->count());
+        $result = DB::table('workflow_action_results')->where('action_id', $action->id)->first();
+        $this->assertSame('interrupted', $result->code);
+        $this->assertSame('interrupted', json_decode($result->document, true)['code']);
+        $this->assertSame(hash('sha256', $result->document), $result->content_hash);
+        $event = DB::table('workflow_events')->where('workflow_id', $id)->where('reason', 'timeout')->first();
+        $this->assertSame([['ref' => 'workflow-action-results/'.$result->id, 'sha256' => $result->content_hash]], json_decode($event->evidence, true));
+        $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+    }
+
     public function test_cancellation_after_a_retry_retains_the_actor_and_prior_attempt(): void
     {
         $id = $this->workflow();
