@@ -175,7 +175,7 @@ class WorkflowScheduler
         $result = [];
         try {
             $remainingMs = max(0, (int) now()->diffInMilliseconds(Carbon::parse($action->attempt_deadline_at), false));
-            $result = app(WorkflowExecutor::class)->execute($action, $run, $remainingMs, fn () => DB::table('workflow_actions')->where('id', $actionId)->value('attempt_token') !== $action->attempt_token || DB::table('workflow_runs')->where('id', $action->workflow_id)->value('version') !== $action->workflow_version);
+            $result = app(WorkflowExecutor::class)->execute($action, $run, $remainingMs, fn () => Carbon::parse($action->attempt_deadline_at)->lessThanOrEqualTo(now()) || DB::table('workflow_actions')->where('id', $actionId)->value('attempt_token') !== $action->attempt_token || DB::table('workflow_runs')->where('id', $action->workflow_id)->value('version') !== $action->workflow_version);
         } catch (WorkflowFailure $failure) {
             $code = in_array($failure->getMessage(), WorkflowFailure::ACTION_CODES, true) ? $failure->getMessage() : 'internal_error';
         } catch (Throwable) {

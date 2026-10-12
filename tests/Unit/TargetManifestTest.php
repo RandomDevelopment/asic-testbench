@@ -10,6 +10,15 @@ use PHPUnit\Framework\TestCase;
 
 class TargetManifestTest extends TestCase
 {
+    public function test_targeted_observations_accept_the_domain_identifier_grammar(): void
+    {
+        $data = ['model' => 'S21:synthetic', 'mac_address' => '020000000001', 'serial_number' => 'synthetic:serial', 'controller_id' => 'synthetic:controller', 'ip_address' => '192.0.2.1', 'firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0', 'pools_hash' => str_repeat('0', 64), 'settings_hash' => str_repeat('1', 64)];
+        Contract::data('observation', $data, true);
+        $this->addToAssertionCount(1);
+        $this->expectException(Failure::class);
+        Contract::data('observation', array_replace($data, ['serial_number' => 'synthetic;command']), true);
+    }
+
     public function test_every_known_identity_field_must_match_and_unknown_sticker_rating_is_irrelevant(): void
     {
         $identity = ['model' => 'S21', 'mac_address' => '02:00:00:00:00:01', 'serial_number' => 'synthetic-serial', 'controller_id' => 'synthetic-controller', 'ip_address' => '192.0.2.1', 'firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0'];
