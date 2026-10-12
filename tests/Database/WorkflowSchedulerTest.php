@@ -107,7 +107,8 @@ class WorkflowSchedulerTest extends TestCase
             $scheduler->run($expired);
             $this->assertSame('failed', DB::table('workflow_actions')->where('id', $expired)->value('state'));
             $this->assertSame('timeout', DB::table('workflow_action_results')->where('action_id', $expired)->value('code'));
-            $this->assertSame('draft', DB::table('workflow_runs')->where('id', $id)->value('state'));
+            $this->assertSame('finalizing', DB::table('workflow_runs')->where('id', $id)->value('state'));
+            $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
         } finally {
             Carbon::setTestNow();
         }
@@ -402,5 +403,54 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
         $this->assertSame('finalizing', DB::table('workflow_runs')->where('id', $id)->value('state'));
         $this->assertSame('pending', DB::table('workflow_runs')->where('id', $id)->value('safety_state'));
+    }
+
+    public function test_an_expired_pending_delivery_records_timeout_once_and_does_not_redispatch(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->first();
+        Queue::fake();
+        Carbon::setTestNow(now()->addSeconds(61));
+        try {
+            $scheduler->reconcile();
+            $scheduler->reconcile();
+            $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+            $this->assertSame(1, DB::table('workflow_action_results')->where('action_id', $action->id)->count());
+            $this->assertSame('timeout', DB::table('workflow_action_results')->where('action_id', $action->id)->value('code'));
+            $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+            Queue::assertNothingPushed();
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_exhausted_initial_reads_finalize_blocked_without_extending_the_original_window(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('retryable');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), Carbon::now());
+        $expires = DB::table('workflow_actions')->where('id', $action)->value('expires_at');
+        try {
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $scheduler->run($action);
+                Carbon::setTestNow(now()->addSeconds(3));
+            }
+            $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $this->assertSame(3, DB::table('workflow_action_results')->where('action_id', $action)->count());
+            $this->assertSame($expires, DB::table('workflow_actions')->where('id', $action)->value('expires_at'));
+            $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+            $this->assertSame('pending', DB::table('workflow_runs')->where('id', $id)->value('safety_state'));
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }
