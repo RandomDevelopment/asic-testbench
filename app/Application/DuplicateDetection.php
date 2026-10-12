@@ -74,8 +74,9 @@ class DuplicateDetection
         $kind = self::classify($decision->outcome, count($ids), $runs->count(), $active, $stale);
         $latest = $decision->miner_id === null ? null : $runs->whereNotNull('result_at')->sortByDesc('result_at')->first();
         $snapshot = $latest === null ? [] : json_decode($latest->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
+        $chassisFacts = $current === null ? null : app(ChassisFacts::class)->current($current->chassis_id);
 
-        return ['kind' => $kind, 'blocked' => $unusableTarget || in_array($kind, ['conflicting_identity', 'probable_match', 'duplicate_active'], true), 'miner_id' => $decision->miner_id, 'target' => $current === null ? null : json_decode($current->facts, true, flags: JSON_THROW_ON_ERROR), 'previous_count' => $runs->count(), 'result_count' => $runs->whereNotNull('result_at')->count(), 'latest' => $latest === null ? null : ['id' => $latest->id, 'outcome' => $latest->outcome, 'date' => $latest->result_at ?? $latest->created_at, 'firmware_family' => $snapshot['firmware_family'] ?? null, 'firmware_version' => $snapshot['firmware_version'] ?? null, 'safety_state' => $latest->safety_state]];
+        return ['kind' => $kind, 'blocked' => $unusableTarget || in_array($kind, ['conflicting_identity', 'probable_match', 'duplicate_active'], true), 'miner_id' => $decision->miner_id, 'target' => $current === null ? null : json_decode($current->facts, true, flags: JSON_THROW_ON_ERROR), 'chassis_facts' => $chassisFacts === null ? [] : json_decode($chassisFacts->facts, true, flags: JSON_THROW_ON_ERROR), 'previous_count' => $runs->count(), 'result_count' => $runs->whereNotNull('result_at')->count(), 'latest' => $latest === null ? null : ['id' => $latest->id, 'outcome' => $latest->outcome, 'date' => $latest->result_at ?? $latest->created_at, 'firmware_family' => $snapshot['firmware_family'] ?? null, 'firmware_version' => $snapshot['firmware_version'] ?? null, 'safety_state' => $latest->safety_state]];
     }
 
     public function start(User $actor, string $decisionId, string $slotId, string $profileVersionId, string $key): string
