@@ -17,11 +17,11 @@ class ExecuteWorkflowAction implements ShouldQueue
 
     public bool $failOnTimeout = true;
 
-    public function __construct(public string $actionId) {}
+    public function __construct(public string $actionId, public int $expectedAttempt = 0) {}
 
     public function handle(WorkflowScheduler $scheduler): void
     {
-        $scheduler->run($this->actionId);
+        $scheduler->run($this->actionId, $this->expectedAttempt);
     }
 
     public function failed(?Throwable $exception): void
