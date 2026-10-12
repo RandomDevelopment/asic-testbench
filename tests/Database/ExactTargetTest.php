@@ -3,10 +3,12 @@
 namespace Tests\Database;
 
 use App\Application\ExactTargets;
+use App\Application\MinerHistory;
 use App\Application\MinerIdentity;
 use App\Application\WorkflowLeases;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
+use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\Client;
 use App\Infrastructure\MinerAgent\ReplayMutations;
@@ -400,7 +402,7 @@ class ExactTargetTest extends TestCase
         $retained['decision_id'] = $decision['id'];
         $retained['facts'] = json_encode($facts);
         DB::table('miner_identity_links')->insert($retained);
-        app(\App\Application\MinerHistory::class)->capture($decision['id']);
+        app(MinerHistory::class)->capture($decision['id']);
         DB::table('miners')->where('id', $target['miner'])->update(['model' => $facts['model']]);
         $run = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
         $id = app(ExactTargets::class)->plan($target['actor'], $run, 'resume', [], (string) Str::uuid());
@@ -488,7 +490,7 @@ class ExactTargetTest extends TestCase
             }
         });
         $scheduler = app(WorkflowScheduler::class);
-        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now()->subSeconds(55));
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now()->subSeconds(WorkflowAction::WINDOW_SECONDS - 5));
         try {
             $scheduler->run($action);
             $this->assertSame(0, DB::table('replay_mutation_effects')->count());
