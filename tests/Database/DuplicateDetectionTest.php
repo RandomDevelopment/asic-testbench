@@ -1,0 +1,72 @@
+<?php
+
+namespace Tests\Database;
+
+use App\Application\DuplicateDetection;
+use App\Application\MinerIdentity;
+use App\Domain\WorkflowFailure;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Tests\Support\WorkflowFixtures;
+use Tests\TestCase;
+
+class DuplicateDetectionTest extends TestCase
+{
+    use WorkflowFixtures;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Artisan::call('migrate:fresh', ['--force' => true]);
+        Queue::fake();
+    }
+
+    public function test_authorized_retest_creates_a_new_run_and_preserves_previous_firmware_and_result(): void
+    {
+        $target = $this->workflowTarget();
+        $previous = $this->completedWorkflow($target);
+        $service = app(DuplicateDetection::class);
+        $summary = $service->inspect($target['decision']['id']);
+        $this->assertSame('same_device_retest', $summary['kind']);
+        $this->assertSame(1, $summary['previous_count']);
+        $this->assertSame('ABORTED', $summary['latest']['outcome']);
+        $this->assertSame('synthetic-1.0', $summary['latest']['firmware_version']);
+        $key = (string) Str::uuid();
+        $retest = $service->start($target['actor'], $target['decision']['id'], $target['slot'], $target['profile'], $key);
+        $this->assertNotSame($previous, $retest);
+        $this->assertSame($retest, $service->start($target['actor'], $target['decision']['id'], $target['slot'], $target['profile'], $key));
+        $this->assertSame(2, DB::table('workflow_runs')->count());
+        $this->assertSame('complete', DB::table('workflow_runs')->where('id', $previous)->value('state'));
+        $this->assertSame('ABORTED', DB::table('workflow_runs')->where('id', $previous)->value('outcome'));
+        $this->assertSame('duplicate_active', $service->inspect($target['decision']['id'])['kind']);
+        $this->expectException(WorkflowFailure::class);
+        $service->start($target['actor'], $target['decision']['id'], $target['slot'], $target['profile'], (string) Str::uuid());
+    }
+
+    public function test_reused_ip_is_new_equipment_and_duplicate_mac_is_a_known_device(): void
+    {
+        $target = $this->workflowTarget();
+        $duplicate = app(MinerIdentity::class)->match($target['actor'], $this->observation($target['actor'], [], '192.0.2.2'));
+        $this->assertSame('seen_before', app(DuplicateDetection::class)->inspect($duplicate['id'])['kind']);
+        $different = app(MinerIdentity::class)->match($target['actor'], $this->observation($target['actor'], ['mac_address' => '020000000002', 'serial_number' => 'synthetic-other', 'controller_id' => 'synthetic-other-controller'], '192.0.2.1'));
+        $this->assertNotSame($target['miner'], $different['miner_id']);
+        $this->assertSame('new_equipment', app(DuplicateDetection::class)->inspect($different['id'])['kind']);
+    }
+
+    public function test_controller_replacement_keeps_chassis_test_history_and_blocks_old_controller_intake(): void
+    {
+        $target = $this->workflowTarget();
+        $this->completedWorkflow($target);
+        $candidate = $this->observation($target['actor'], ['serial_number' => 'synthetic-replacement', 'controller_id' => 'synthetic-replacement-controller']);
+        $identity = app(MinerIdentity::class);
+        $decision = $identity->match($target['actor'], $candidate);
+        $decision = $identity->resolve($target['actor'], $decision['id'], $target['miner'], 'Synthetic physical controller replacement', 'replacement');
+        $service = app(DuplicateDetection::class);
+        $this->assertSame('same_device_retest', $service->inspect($decision['id'])['kind']);
+        $this->assertSame(1, $service->inspect($decision['id'])['previous_count']);
+        $this->assertSame('conflicting_identity', $service->inspect($target['decision']['id'])['kind']);
+        $this->assertTrue($service->inspect($target['decision']['id'])['blocked']);
+    }
+}
