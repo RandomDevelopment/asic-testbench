@@ -50,7 +50,12 @@ class WorkflowIndex extends Component
     public function cancelAction(WorkflowScheduler $scheduler): void
     {
         abort_unless(DB::table('workflow_actions')->where('id', $this->selectedAction)->where('workflow_id', $this->runId)->exists(), 404);
-        $scheduler->cancel($this->actor(), $this->selectedAction);
+        try {
+            $scheduler->cancel($this->actor(), $this->selectedAction);
+        } catch (WorkflowFailure) {
+            throw ValidationException::withMessages(['selectedAction' => 'The workflow changed or cannot be cancelled safely. Reload its current state.']);
+        }
+        $this->version = (int) DB::table('workflow_runs')->where('id', $this->runId)->value('version');
     }
 
     private function actor(): User
