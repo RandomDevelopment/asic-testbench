@@ -35,6 +35,7 @@ class WorkflowScheduler
                 if (! hash_equals($previous->request_hash, $hash)) {
                     throw new WorkflowFailure('idempotency_conflict');
                 }
+                DB::afterCommit(fn () => $this->enqueue($previous->id));
 
                 return $previous->id;
             }
@@ -110,12 +111,22 @@ class WorkflowScheduler
     {
         Gate::forUser($actor)->authorize('workflow-approval');
         DB::transaction(function () use ($actionId, $actor): void {
+            $this->registry();
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
             abort_unless($action !== null, 404);
             if (in_array($action->state, ['pending', 'running'], true)) {
                 DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
                 $this->record($action, 'cancelled', ['actor_id' => $actor->getKey()]);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => $action->mutation && $action->state === 'running' ? 'unknown' : 'cancelled', 'attempt_token' => null]);
+                $stage = match ($action->operation) {
+                    'intake' => 'draft',
+                    'review_identity' => 'identity_review',
+                    default => null,
+                };
+                $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+                if ($stage !== null && $run !== null && $run->state === $stage && $run->version === $action->workflow_version && $run->outcome === null) {
+                    app(Workflows::class)->abort($actor, $run->id, $run->version, $action->transition_key);
+                }
             }
         });
     }

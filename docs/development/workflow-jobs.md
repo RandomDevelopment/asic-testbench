@@ -18,6 +18,12 @@ BLOCKED result in `finalizing`, with final safety still pending. Recovery reacqu
 the paired lease before the existing guarded workflow transition. A changed
 identity or unavailable lease retains the failed action for operator recovery;
 the scheduler does not bypass fencing or infer a hardware failure.
+An idempotent scheduling retry repairs a lost queue hint. Cancelling required
+intake or identity-review work aborts the safely owned workflow and leaves final
+safety pending, rather than silently stranding or restarting the cancelled stage.
+Report, print and terminal-safety handlers remain separate issue work. They must
+not advance the main stage version for independent effects or suppress final
+pause when reporting fails. Keep abort and stale-worker invalidation intact.
 
 Tests were committed first as `0d375af`. The supplemental PHP 8.4 operation test failed with exit 2 because its class was absent. Canonical tests verify lost-queue recovery, concurrent separate-process delivery, restart after an interrupted read, unknown writes, cancellation, timeouts, retry evidence, and stale results after worker replacement:
 
