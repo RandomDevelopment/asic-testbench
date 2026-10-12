@@ -1,0 +1,48 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Domain\TargetManifest;
+use App\Domain\WorkflowFailure;
+use App\Infrastructure\MinerAgent\Contract;
+use PHPUnit\Framework\TestCase;
+
+class TargetManifestTest extends TestCase
+{
+    public function test_every_known_identity_field_must_match_and_unknown_sticker_rating_is_irrelevant(): void
+    {
+        $identity = ['model' => 'S21', 'mac_address' => '02:00:00:00:00:01', 'serial_number' => 'synthetic-serial', 'controller_id' => 'synthetic-controller', 'ip_address' => '192.0.2.1', 'firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0'];
+        TargetManifest::assertMatches($identity, array_replace($identity, ['mac_address' => '020000000001']));
+        foreach (array_keys($identity) as $field) {
+            try {
+                TargetManifest::assertMatches($identity, array_replace($identity, [$field => null]));
+                $this->fail('An unknown required field matched.');
+            } catch (WorkflowFailure) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_typed_payloads_preserve_false_and_reject_commands_secrets_and_broad_targets(): void
+    {
+        TargetManifest::payload('settings_apply', ['ignore_broken_sensors' => false]);
+        TargetManifest::payload('pool_replace', []);
+        foreach ([['shell', []], ['resume', ['command' => 'private-input']], ['pool_replace', [['url' => 'stratum+tcp://synthetic-pool.invalid:3333', 'worker' => 'synthetic', 'password' => 'prohibited']]], ['settings_apply', ['ignore_broken_sensors' => 'false']]] as [$action, $payload]) {
+            try {
+                TargetManifest::payload($action, $payload);
+                $this->fail('An unsafe mutation payload was accepted.');
+            } catch (WorkflowFailure) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_targeted_reads_use_an_explicit_contract_version_and_one_record_reference(): void
+    {
+        $request = ['api_version' => '1.1', 'correlation_id' => '123e4567-e89b-42d3-a456-426614174000', 'operation' => 'observation', 'target' => '01ARZ3NDEKTSV4RRFFQ69G5FAV', 'deadline_ms' => 2000, 'timeout_ms' => 1000, 'cancelled' => false, 'replay_time_ms' => 1000, 'max_age_ms' => 1000];
+        Contract::request($request, 1000);
+        $this->addToAssertionCount(1);
+        $this->expectException(\App\Infrastructure\MinerAgent\Failure::class);
+        Contract::request(array_replace($request, ['target' => '192.0.2.0/24']), 1000);
+    }
+}
