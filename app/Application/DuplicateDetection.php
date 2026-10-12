@@ -2,6 +2,7 @@
 
 namespace App\Application;
 
+use App\Domain\LeaseTarget;
 use App\Domain\WorkflowFailure;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,16 @@ class DuplicateDetection
             }
         }
         foreach ($ids as $minerId) {
-            $stale = $stale || app(MinerHistory::class)->conflicts($minerId)->isNotEmpty();
+            $stale = $stale || app(MinerHistory::class)->conflicts($minerId)->where('id', '!=', $decisionId)->isNotEmpty();
+        }
+        $unusableTarget = false;
+        if ($current !== null) {
+            $currentFacts = json_decode($current->facts, true, flags: JSON_THROW_ON_ERROR);
+            try {
+                new LeaseTarget(is_string($currentFacts['mac_address'] ?? null) ? $currentFacts['mac_address'] : '', $decisionId, 60);
+            } catch (InvalidArgumentException) {
+                $unusableTarget = true;
+            }
         }
         $chassis = $links->pluck('chassis_id')->all();
         $runs = DB::table('workflow_runs')->where(function ($query) use ($ids, $chassis): void {
@@ -61,7 +71,7 @@ class DuplicateDetection
         $latest = $runs->first();
         $snapshot = $latest === null ? [] : json_decode($latest->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
 
-        return ['kind' => $kind, 'blocked' => in_array($kind, ['conflicting_identity', 'probable_match', 'duplicate_active'], true), 'miner_id' => $decision->miner_id, 'previous_count' => $runs->count(), 'result_count' => $runs->whereNotNull('result_at')->count(), 'latest' => $latest === null ? null : ['id' => $latest->id, 'outcome' => $latest->outcome, 'date' => $latest->result_at ?? $latest->created_at, 'firmware_family' => $snapshot['firmware_family'] ?? null, 'firmware_version' => $snapshot['firmware_version'] ?? null, 'safety_state' => $latest->safety_state]];
+        return ['kind' => $kind, 'blocked' => $unusableTarget || in_array($kind, ['conflicting_identity', 'probable_match', 'duplicate_active'], true), 'miner_id' => $decision->miner_id, 'previous_count' => $runs->count(), 'result_count' => $runs->whereNotNull('result_at')->count(), 'latest' => $latest === null ? null : ['id' => $latest->id, 'outcome' => $latest->outcome, 'date' => $latest->result_at ?? $latest->created_at, 'firmware_family' => $snapshot['firmware_family'] ?? null, 'firmware_version' => $snapshot['firmware_version'] ?? null, 'safety_state' => $latest->safety_state]];
     }
 
     public function start(User $actor, string $decisionId, string $slotId, string $profileVersionId, string $key): string
