@@ -42,7 +42,7 @@ class DuplicateDetection
         $previousLink = DB::table('miner_identity_links')->where('decision_id', $decisionId)->first();
         $current = $decision->miner_id === null ? null : $links->firstWhere('miner_id', $decision->miner_id);
         $latestDecision = DB::table('identity_decisions')->where('candidate_id', $decision->candidate_id)->orderByDesc('sequence')->value('id');
-        $stale = $latestDecision !== $decisionId || ($decision->miner_id !== null && ($current === null || $previousLink === null || $previousLink->chassis_id !== $current->chassis_id || $previousLink->controller_id !== $current->controller_id));
+        $stale = $latestDecision !== $decisionId || ($decision->miner_id !== null && ($current === null || $current->decision_id !== $decisionId || $previousLink === null || $previousLink->chassis_id !== $current->chassis_id || $previousLink->controller_id !== $current->controller_id));
         if ($previousLink !== null && $current !== null) {
             $old = json_decode($previousLink->facts, true, flags: JSON_THROW_ON_ERROR);
             $now = json_decode($current->facts, true, flags: JSON_THROW_ON_ERROR);
