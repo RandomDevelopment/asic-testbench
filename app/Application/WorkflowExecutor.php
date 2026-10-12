@@ -11,7 +11,7 @@ class WorkflowExecutor
     public function execute(\stdClass $action, \stdClass $run, int $remainingMs, Closure $cancelled): array
     {
         if ($remainingMs < 1 || $cancelled()) {
-            throw new WorkflowFailure('cancelled');
+            throw new WorkflowFailure('cancelled', noEffect: true);
         }
         if ($action->operation === 'intake' && $run->state === 'draft') {
             return ['state' => 'identity_review', 'reason' => 'stage_ready', 'outcome' => null, 'safety_state' => null];
