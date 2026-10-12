@@ -510,6 +510,61 @@ class WorkflowSchedulerTest extends TestCase
         }
     }
 
+    public function test_global_expiry_retains_separate_evidence_after_a_retryable_attempt(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('retryable');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->value('id');
+        $scheduler->run($action);
+        $before = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        Carbon::setTestNow(now()->addSeconds(61));
+        try {
+            $scheduler->reconcile();
+            $scheduler->reconcile();
+            $expiration = DB::table('workflow_action_expirations')->where('action_id', $action)->first();
+            $this->assertSame(1, DB::table('workflow_action_expirations')->count());
+            $this->assertSame('timeout', json_decode($expiration->document, true)['code']);
+            $this->assertSame(hash('sha256', $expiration->document), $expiration->content_hash);
+            $this->assertSame($before->document, DB::table('workflow_action_results')->where('id', $before->id)->value('document'));
+            $this->assertSame('retryable', $before->code);
+            $event = DB::table('workflow_events')->where('workflow_id', $id)->where('reason', 'timeout')->first();
+            $this->assertSame('workflow-action-expirations/'.$expiration->id, json_decode($event->evidence, true)[0]['ref']);
+            $this->expectException(\Illuminate\Database\QueryException::class);
+            DB::table('workflow_action_expirations')->where('id', $expiration->id)->update(['attempt' => 99]);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_an_unclaimed_reserved_delivery_does_not_suppress_recovery(): void
+    {
+        $id = $this->workflow();
+        config(['queue.default' => 'database']);
+        Queue::swap($this->realQueue);
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->value('id');
+        $expires = DB::table('workflow_actions')->where('id', $action)->value('expires_at');
+        DB::table('jobs')->update(['reserved_at' => now()->getTimestamp()]);
+        $scheduler->reconcile();
+        $scheduler->reconcile();
+        $this->assertSame(2, DB::table('jobs')->count());
+        $this->assertSame(1, DB::table('jobs')->whereNull('reserved_at')->count());
+        $this->assertSame($expires, DB::table('workflow_actions')->where('id', $action)->value('expires_at'));
+        $scheduler->run($action, 0);
+        $scheduler->run($action, 0);
+        $this->assertSame(1, DB::table('workflow_action_results')->where('action_id', $action)->count());
+        $this->assertSame('identity_review', DB::table('workflow_runs')->where('id', $id)->value('state'));
+    }
+
     public function test_exhausted_initial_reads_finalize_blocked_without_extending_the_original_window(): void
     {
         $id = $this->workflow();

@@ -1,6 +1,6 @@
 # Bounded workflow actions
 
-Issue #24 adds durable typed actions and immutable attempt evidence. Queue messages contain an action ID and the expected attempt number. The application scheduler reconciles once per minute and rebuilds missing database-queue work without an open browser. It deduplicates queued and reserved jobs for each attempt under the action lock on the same MariaDB connection. Future actions receive delayed queue messages immediately. Retry messages use a new attempt number, so the reserved earlier message cannot suppress or execute the next attempt. No job sleeps through stabilization or a timed test.
+Issue #24 adds durable typed actions and immutable attempt evidence. Queue messages contain an action ID and the expected attempt number. The application scheduler reconciles once per minute and rebuilds missing database-queue work without an open browser. It deduplicates unreserved jobs for each pending attempt under the action lock on the same MariaDB connection. A reserved delivery that has not claimed the durable action cannot suppress a replacement hint. The durable action token prevents either delivery from repeating the effect. Running actions receive no replacement. Future actions receive delayed queue messages immediately. Retry messages use a new attempt number, so the reserved earlier message cannot suppress or execute the next attempt. No job sleeps through stabilization or a timed test.
 
 `WorkflowScheduler::schedule` accepts the workflow ID, an allowlisted operation, bounded record references or sample time, an idempotency key, and a due time. It freezes the run version, request hash, transition UUID, and a sixty-second execution window after the due time. Reusing a key with changed inputs fails. Each delivery claims a new attempt token and a deadline of at most ten seconds. The job timeout is fifteen seconds, below the production worker's thirty-second timeout and the queue's ninety-second reservation interval.
 
@@ -38,3 +38,5 @@ Tests were committed first as `0d375af`. The supplemental PHP 8.4 operation test
 ```
 
 No miner, printer, firmware tool, LAN, production database, or fleet infrastructure is contacted. Preserve action history, result hashes, and lease fencing counters during application recovery. This issue does not implement timed profiles, telemetry, evaluation, firmware, reporting, printing, or terminal pause.
+
+Global expiry after an already recorded retry or interruption retains a separate immutable `workflow_action_expirations` document and hash. The terminal workflow references that expiry artifact without rewriting the earlier attempt result or inventing another external attempt. Its schema version is `workflow-action-expiry-1.0`; retain it with the action history.
