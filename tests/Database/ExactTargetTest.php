@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\Process\Process;
 use Tests\Support\WorkflowFixtures;
 use Tests\TestCase;
@@ -349,5 +350,90 @@ class ExactTargetTest extends TestCase
         $this->app->instance(WorkflowLeases::class, $leases);
         $this->assertSame('verified', $service->execute($id)['state']);
         $this->assertSame([], $leases->unlocked);
+    }
+
+    public function test_scheduler_budget_prevents_a_command_after_its_original_deadline(): void
+    {
+        $target = $this->workflow();
+        $id = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(ReplayMutations::class, new class extends ReplayMutations
+        {
+            public function client(string $runId, \Closure $cancelled): Client
+            {
+                Carbon::setTestNow(now()->addSeconds(2));
+
+                return parent::client($runId, $cancelled);
+            }
+        });
+        try {
+            $result = app(ExactTargets::class)->execute($id, null, now()->getTimestampMs() + 1000);
+            $this->assertSame('blocked', $result['state']);
+            $this->assertSame('timeout', $result['code']);
+            $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_a_new_plan_refreshes_identity_without_erasing_prior_configuration(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $first = $service->plan($target['actor'], $target['run'], 'settings_apply', ['ignore_broken_sensors' => false], (string) Str::uuid());
+        $this->assertSame('verified', $service->execute($first)['state']);
+        $hash = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true)['settings_hash'];
+        app(MinerIdentity::class)->match($target['actor'], $this->observation($target['actor'], ['firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0'], '192.0.2.2'));
+        $second = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->assertSame('verified', $service->execute($second)['state']);
+        $this->assertSame($hash, json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true)['settings_hash']);
+    }
+
+    public function test_targeted_reads_accept_the_domain_identifier_grammar(): void
+    {
+        $target = $this->workflowTarget(['model' => 'S21:test', 'serial_number' => 'synthetic:serial', 'controller_id' => 'synthetic:controller']);
+        $run = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        $id = app(ExactTargets::class)->plan($target['actor'], $run, 'resume', [], (string) Str::uuid());
+        $this->assertSame('verified', app(ExactTargets::class)->execute($id)['state']);
+    }
+
+    public function test_new_actions_cannot_consume_a_historical_verified_manifest(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $resume = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->assertSame('verified', $service->execute($resume)['state']);
+        $pause = $service->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+        $this->assertSame('verified', $service->execute($pause)['state']);
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $resume], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertSame('changed_plan', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+        $this->assertSame(2, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_public_manifest_keys_normalize_uppercase_uuid4_and_reject_other_versions(): void
+    {
+        $target = $this->workflow();
+        $key = strtoupper((string) Str::uuid());
+        $service = app(ExactTargets::class);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], $key);
+        $this->assertSame(strtolower($key), DB::table('target_manifests')->where('id', $id)->value('idempotency_key'));
+        $this->assertSame($id, $service->plan($target['actor'], $target['run'], 'resume', [], strtolower($key)));
+        $this->expectException(ValidationException::class);
+        $service->plan($target['actor'], $target['run'], 'resume', [], '01890f3e-6f0c-7cc2-98c4-dc0c0c07398f');
+    }
+
+    public function test_replanning_unchanged_review_does_not_erase_observed_identity_mismatch(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
+        $state['identity']['mac_address'] = '020000000002';
+        DB::table('replay_target_states')->where('workflow_id', $target['run'])->update(['state' => json_encode($state)]);
+        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->assertSame('target_mismatch', $service->execute($id)['code']);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
     }
 }

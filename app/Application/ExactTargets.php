@@ -31,7 +31,8 @@ class ExactTargets
         Gate::forUser($actor)->authorize('workflow-approval');
         Gate::forUser($actor)->authorize('replay-mutation');
         TargetManifest::payload($action, $payload);
-        Validator::make(['key' => $key], ['key' => 'required|uuid'])->validate();
+        Validator::make(['key' => $key], ['key' => 'required|uuid:4'])->validate();
+        $key = strtolower($key);
 
         return DB::transaction(function () use ($actor, $runId, $action, $payload, $key, $destination): string {
             $this->registry();
@@ -81,10 +82,11 @@ class ExactTargets
     }
 
     /** @return array{state: string, code: string|null, manifest_id: string} */
-    public function execute(string $id, ?Closure $cancelled = null): array
+    public function execute(string $id, ?Closure $cancelled = null, ?int $deadlineMs = null): array
     {
         $cancelled ??= fn () => false;
-        $claimed = DB::transaction(function () use ($id): array {
+        $deadlineMs = min($deadlineMs ?? PHP_INT_MAX, now()->getTimestampMs() + 10000);
+        $claimed = DB::transaction(function () use ($id, $deadlineMs): array {
             $this->registry();
             $manifest = DB::table('target_manifests')->where('id', $id)->first();
             abort_unless($manifest !== null, 404);
@@ -109,7 +111,7 @@ class ExactTargets
 
                 return [null, ['state' => 'blocked', 'code' => $code, 'manifest_id' => $id]];
             }
-            DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'running', 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => now()->addSeconds(10)]);
+            DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'running', 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => Carbon::createFromTimestampMs($deadlineMs, now()->getTimezone())]);
 
             return [$manifest, null];
         });
@@ -123,11 +125,14 @@ class ExactTargets
         try {
             $document = $this->document($manifest);
             $this->guard($document);
-            $deadline = min(now()->getTimestampMs() + 10000, $document['expires_at_ms']);
+            $deadline = min($deadlineMs, $document['expires_at_ms']);
             $client = app(ReplayMutations::class)->client($document['workflow_id'], $cancelled);
             $read = function () use ($client, $document, $deadline, $cancelled): array {
-                if ($cancelled() || now()->getTimestampMs() >= $deadline) {
+                if ($cancelled()) {
                     throw new WorkflowFailure('cancelled');
+                }
+                if (now()->getTimestampMs() >= $deadline) {
+                    throw new WorkflowFailure('timeout');
                 }
                 $observations = [];
                 foreach (['observation', 'runtime_status'] as $operation) {
@@ -183,11 +188,14 @@ class ExactTargets
             $code = $this->failureCode($failure);
         }
 
-        return DB::transaction(function () use ($id, $manifest, $state, $code): array {
+        return DB::transaction(function () use ($id, $manifest, $state, $code, $deadlineMs): array {
             $this->registry();
             if ($state === 'verified') {
                 try {
                     $this->guard($this->document($manifest));
+                    if (now()->getTimestampMs() >= $deadlineMs) {
+                        throw new WorkflowFailure('timeout');
+                    }
                 } catch (Throwable $failure) {
                     $state = 'unknown';
                     $code = $this->failureCode($failure);

@@ -11,6 +11,7 @@ class WorkflowExecutor
     /** @return array{state: string|null, reason: string, outcome: string|null, safety_state: string|null} */
     public function execute(\stdClass $action, \stdClass $run, int $remainingMs, Closure $cancelled): array
     {
+        $deadlineMs = now()->getTimestampMs() + $remainingMs;
         if ($remainingMs < 1 || $cancelled()) {
             throw new WorkflowFailure('cancelled');
         }
@@ -25,7 +26,10 @@ class WorkflowExecutor
             if (! in_array($document['action'] ?? null, $allowed, true)) {
                 throw new WorkflowFailure('unsupported');
             }
-            $result = app(ExactTargets::class)->execute($manifest->id, $cancelled);
+            if (DB::table('target_attempts')->where('manifest_id', $manifest->id)->exists()) {
+                throw new WorkflowFailure('changed_plan');
+            }
+            $result = app(ExactTargets::class)->execute($manifest->id, $cancelled, $deadlineMs);
             if ($result['state'] !== 'verified') {
                 throw new WorkflowFailure(in_array($result['state'], ['unknown', 'running'], true) ? 'unknown' : ($result['code'] ?? 'internal_error'));
             }

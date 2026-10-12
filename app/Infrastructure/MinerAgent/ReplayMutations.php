@@ -17,7 +17,16 @@ class ReplayMutations
     /** @param array<string, mixed> $expected */
     public function initialize(string $runId, array $expected): void
     {
-        DB::table('replay_target_states')->insertOrIgnore(['workflow_id' => $runId, 'state' => Contract::canonicalJson(['identity' => $expected, 'runtime' => ['mining' => false, 'paused' => true], 'pools_hash' => TargetManifest::payloadHash([], (string) config('app.key')), 'settings_hash' => TargetManifest::payloadHash([], (string) config('app.key'))])]);
+        $row = DB::table('replay_target_states')->where('workflow_id', $runId)->lockForUpdate()->first();
+        if ($row === null) {
+            DB::table('replay_target_states')->insert(['workflow_id' => $runId, 'state' => Contract::canonicalJson(['identity' => $expected, 'reviewed_identity' => $expected, 'runtime' => ['mining' => false, 'paused' => true], 'pools_hash' => TargetManifest::payloadHash([], (string) config('app.key')), 'settings_hash' => TargetManifest::payloadHash([], (string) config('app.key'))])]);
+        } else {
+            $state = json_decode($row->state, true, flags: JSON_THROW_ON_ERROR);
+            if (Contract::canonicalJson($state['reviewed_identity'] ?? $state['identity']) !== Contract::canonicalJson($expected)) {
+                $state['identity'] = $state['reviewed_identity'] = $expected;
+                DB::table('replay_target_states')->where('workflow_id', $runId)->update(['state' => Contract::canonicalJson($state)]);
+            }
+        }
     }
 
     public function client(string $runId, Closure $cancelled): Client
