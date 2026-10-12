@@ -38,3 +38,5 @@ Tests were committed first as `0d375af`. The supplemental PHP 8.4 operation test
 ```
 
 No miner, printer, firmware tool, LAN, production database, or fleet infrastructure is contacted. Preserve action history, result hashes, and lease fencing counters during application recovery. This issue does not implement timed profiles, telemetry, evaluation, firmware, reporting, printing, or terminal pause.
+
+Identity review repeats its frozen-decision and conflict checks in the completion transaction under the registry lock. Rejected initial identity/lease conflicts remain failed and recoverable after reviewed resolution. Cancelling an aged required stage reacquires safe ownership before the existing abort transition.
