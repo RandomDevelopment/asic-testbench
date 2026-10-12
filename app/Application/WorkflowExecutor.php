@@ -21,7 +21,7 @@ class WorkflowExecutor
             $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
             $current = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
             if ($current === null || $current->decision_id !== $snapshot['decision_id'] || app(MinerHistory::class)->conflicts($run->miner_id)->isNotEmpty()) {
-                throw new WorkflowFailure('identity_conflict');
+                return ['state' => 'finalizing', 'reason' => 'identity_conflict', 'outcome' => 'BLOCKED', 'safety_state' => null];
             }
 
             return ['state' => 'ready', 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];

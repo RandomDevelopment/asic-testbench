@@ -2,6 +2,7 @@
 
 namespace Tests\Database;
 
+use App\Application\MinerIdentity;
 use App\Application\Profiles;
 use App\Application\WorkflowExecutor;
 use App\Application\Workflows;
@@ -313,5 +314,93 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertTrue(DB::getSchemaBuilder()->hasTable('workflow_action_cancellations'));
         $this->assertSame($actor->getKey(), DB::table('workflow_action_cancellations')->where('action_id', $action)->value('actor_id'));
         $this->assertSame('retryable', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+    }
+
+    public function test_serialized_pending_delivery_releases_within_its_original_window(): void
+    {
+        $id = $this->workflow();
+        config(['queue.default' => 'database']);
+        Queue::swap($this->realQueue);
+        $scheduler = app(WorkflowScheduler::class);
+        $sibling = $scheduler->schedule($id, 'read', [], (string) Str::uuid(), Carbon::now());
+        DB::table('workflow_actions')->where('id', $sibling)->update(['state' => 'running', 'attempts' => 1, 'attempt_token' => (string) Str::uuid(), 'attempt_deadline_at' => now()->addSeconds(10)]);
+        DB::table('jobs')->where('payload->workflow_action_id', $sibling)->update(['reserved_at' => now()->getTimestamp()]);
+        $pending = $scheduler->schedule($id, 'read', [], (string) Str::uuid(), Carbon::now());
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];
+            }
+        });
+        Carbon::setTestNow(now()->addSecond());
+        try {
+            $job = Queue::connection()->pop();
+            $this->assertNotNull($job);
+            $this->assertSame(Carbon::parse(DB::table('workflow_actions')->where('id', $pending)->value('expires_at'))->getTimestamp(), $job->retryUntil());
+            (new ExecuteWorkflowAction($pending))->setJob($job)->handle($scheduler);
+            $this->assertTrue($job->isReleased());
+            $this->assertSame(0, DB::table('workflow_actions')->where('id', $pending)->value('attempts'));
+            DB::table('workflow_actions')->where('id', $sibling)->update(['state' => 'completed', 'attempt_token' => null]);
+            Carbon::setTestNow(now()->addSeconds(3));
+            $next = Queue::connection()->pop();
+            $this->assertNotNull($next);
+            (new ExecuteWorkflowAction($pending))->setJob($next)->handle($scheduler);
+            $this->assertSame('completed', DB::table('workflow_actions')->where('id', $pending)->value('state'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_a_version_stale_stateless_result_cannot_record_success(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                app(Workflows::class)->abort(User::findOrFail($run->actor_id), $run->id, $run->version, (string) Str::uuid());
+
+                return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'read', [], (string) Str::uuid(), Carbon::now());
+        $scheduler->run($action);
+        $this->assertSame('cancelled', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertSame('stale', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+    }
+
+    public function test_an_unproven_cancelled_mutation_retains_uncertainty(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('cancelled');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'resume', [], (string) Str::uuid(), Carbon::now());
+        $scheduler->run($action);
+        $this->assertSame('unknown', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->expectException(WorkflowFailure::class);
+        $scheduler->schedule($id, 'resume', [], (string) Str::uuid(), Carbon::now());
+    }
+
+    public function test_identity_review_records_blocked_when_the_frozen_decision_changes(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $intake = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), Carbon::now());
+        $scheduler->run($intake);
+        $actor = User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        app(MinerIdentity::class)->match($actor, $this->observation($actor, [], '192.0.2.2'));
+        $review = $scheduler->schedule($id, 'review_identity', [], (string) Str::uuid(), Carbon::now());
+        $scheduler->run($review);
+        $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+        $this->assertSame('finalizing', DB::table('workflow_runs')->where('id', $id)->value('state'));
+        $this->assertSame('pending', DB::table('workflow_runs')->where('id', $id)->value('safety_state'));
     }
 }
