@@ -65,7 +65,7 @@ PR-head scripts and plans cannot redefine the final verifier's expectations.
 Before any task executes, the workflow compares its evidence-producing scripts,
 Dockerfiles, Compose definitions, tool dependencies and test configuration with the immutable
 base. Changed or newly added producers fail before execution. The initial
-producer bootstrap is the reviewed revision `3902913`. Identical producer
+producer bootstrap is the reviewed revision `8f73d26`. Identical producer
 contents can execute from the tested checkout. Intentional producer changes
 require a separate review and an immutable trusted revision update before they
 can pass; the workflow accepts no caller-supplied trust override.

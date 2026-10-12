@@ -51,7 +51,7 @@ jobs:
           trusted_revision="$BASE_REVISION"
           if ! git cat-file -e "$trusted_revision:scripts/ci/gate.py" 2>/dev/null; then
             # Bootstrap only: immutable producer revision reviewed for this rollout.
-            trusted_revision=3902913964bf867db61f0b33a006950df047ba3a
+            trusted_revision=8f73d266fbe7d089927c97c327c6a61c571693d8
           fi
           if ! git diff --quiet "$trusted_revision" "$TESTED_REVISION" -- \
             scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
