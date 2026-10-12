@@ -1,0 +1,175 @@
+"""The final gate rejects incomplete, stale and unsuccessful task evidence."""
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('ci_gate', ROOT / 'scripts/ci/gate.py')
+        self.gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.gate)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.plan = {'tasks': [{'id': 'application', 'shards': 1, 'groups': ['full']}]}
+        self.result = self.root / 'results-application-1-2/ci/application-1-token/result.json'
+        self.result.parent.mkdir(parents=True)
+        (self.result.parent / 'output.log').write_text('tests passed\n')
+        self.data = dict(revision='a' * 40, task='application', shard='1/1', exit_code=0,
+                         cleanup_exit_code=0, source_dirty=False, duration_seconds=100,
+                         run_id='123', run_attempt='2')
+        self.write()
+        (self.result.parent / 'cleanup.log').write_text('owned project cleanup verified\n')
+        self.nested = self.root / 'results-application-1-2/testing/test-probe/result.json'
+        self.nested.parent.mkdir(parents=True)
+        self.nested_data = dict(revision='a' * 40, task='test', exit_code=0,
+                                cleanup_exit_code=0, source_dirty=False)
+        self.nested.write_text(json.dumps(self.nested_data))
+        junit = self.nested.parent / 'container/junit.xml'
+        junit.parent.mkdir()
+        junit.write_text('<testsuite><testcase name="healthy"/></testsuite>')
+
+    def write(self):
+        self.result.write_text(json.dumps(self.data))
+
+    def verify(self, **kwargs):
+        return self.gate.verify(self.plan, self.root, 'a' * 40, '123', '2',
+                                kwargs.get('needs', {'plan': {'result': 'success'},
+                                                     'test': {'result': 'success'}}))
+
+    def test_complete_current_head_passes(self):
+        self.assertEqual(self.verify(), 1)
+
+    def test_unsuccessful_or_missing_dependency_fails(self):
+        for status in ('failure', 'pending', 'cancelled', 'skipped', None):
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                self.verify(needs={'plan': {'result': 'success'}, 'test': {'result': status}})
+        with self.assertRaises(ValueError):
+            self.verify(needs={})
+
+    def test_bad_result_fails_closed(self):
+        for field, value in [('revision', 'b' * 40), ('run_id', '122'),
+                             ('run_attempt', '1'), ('exit_code', 1),
+                             ('exit_code', False), ('cleanup_exit_code', 1),
+                             ('source_dirty', None), ('source_dirty', True),
+                             ('duration_seconds', 300), ('shard', '1/2')]:
+            with self.subTest(field=field, value=value):
+                original = self.data.copy()
+                self.data[field] = value
+                self.write()
+                with self.assertRaises(ValueError):
+                    self.verify()
+                self.data = original
+                self.write()
+
+    def test_missing_duplicate_and_unexpected_coverage_fails(self):
+        self.result.unlink()
+        with self.assertRaises(ValueError):
+            self.verify()
+        self.write()
+        extra = self.result.parent.parent / 'extra/result.json'
+        extra.parent.mkdir()
+        extra.write_text(json.dumps(self.data))
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_missing_cleanup_or_output_fails(self):
+        del self.data['cleanup_exit_code']
+        self.write()
+        with self.assertRaises(ValueError):
+            self.verify()
+        self.data['cleanup_exit_code'] = 0
+        self.write()
+        (self.result.parent / 'output.log').unlink()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_nested_failure_and_cleanup_are_checked(self):
+        for field, value in [('revision', 'b' * 40), ('exit_code', 1),
+                             ('cleanup_exit_code', 1), ('source_dirty', None)]:
+            with self.subTest(field=field):
+                self.nested.write_text(json.dumps({**self.nested_data, field: value}))
+                with self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_missing_nested_result_or_cleanup_log_fails(self):
+        self.nested.unlink()
+        with self.assertRaises(ValueError):
+            self.verify()
+        self.nested.write_text(json.dumps(self.nested_data))
+        (self.result.parent / 'cleanup.log').unlink()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def lifecycle(self, shard, code):
+        bundle = self.root / f'results-lifecycle-{shard}-2'
+        self.result.parents[2].rename(bundle)
+        self.result = bundle / 'ci/application-1-token/result.json'
+        self.nested = bundle / 'testing/test-probe/result.json'
+        self.plan['tasks'][0].update(id='lifecycle', shards=3)
+        self.data.update(task='lifecycle', shard=f'{shard}/3')
+        self.write()
+        self.nested_data.update(task='unit', exit_code=code)
+        self.nested.write_text(json.dumps(self.nested_data))
+
+    def test_failure_probe_requires_expected_junit_failure(self):
+        self.lifecycle(1, 1)
+        junit = self.nested.parent / 'container/junit.xml'
+        junit.write_text('<testsuite><testcase name="test_controlled_failure">'
+                         '<failure>Expected lifecycle failure probe.</failure>'
+                         '</testcase></testsuite>')
+        # This valid fixture reaches the remaining-shard coverage check.
+        with self.assertRaisesRegex(ValueError, 'missing task shards'):
+            self.verify()
+        junit.write_text('<testsuite><testcase name="test_controlled_failure"/></testsuite>')
+        with self.assertRaisesRegex(ValueError, 'expected fixture failure is missing'):
+            self.verify()
+
+    def test_cancellation_requires_readiness_and_cleanup_proof(self):
+        self.lifecycle(3, 143)
+        with self.assertRaisesRegex(ValueError, 'cancellation and cleanup proof'):
+            self.verify()
+        (self.result.parent / 'output.log').write_text(
+            'Cancellation probe ready\n'
+            'Cancellation returned exit 143 and removed all project resources.\n')
+        with self.assertRaisesRegex(ValueError, 'missing task shards'):
+            self.verify()
+
+    def test_skipped_or_failed_junit_is_rejected(self):
+        junit = self.nested.parent / 'container/junit.xml'
+        for body in ('<skipped/>', '<failure/>', '<error/>'):
+            with self.subTest(body=body):
+                junit.write_text(f'<testsuite><testcase name="probe">{body}</testcase></testsuite>')
+                with self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_repository_inventory_must_execute_exactly_once(self):
+        bundle = self.root / 'results-repository-contract-1-2'
+        self.result.parents[2].rename(bundle)
+        self.result = bundle / 'ci/application-1-token/result.json'
+        self.plan['tasks'][0]['id'] = 'repository-contract'
+        self.data['task'] = 'repository-contract'
+        self.write()
+        import shutil
+        shutil.rmtree(bundle / 'testing')
+        output = self.result.parent / 'output.log'
+        inventory = dict(shard='1/1', discovered=1, selected=['test_a'])
+        output.write_text('test-inventory: ' + json.dumps(inventory) + '\ntest-start: test_a\n')
+        self.assertEqual(self.verify(), 1)
+        for count, selected, starts in ((2, ['test_a'], ['test_a']),
+                                        (2, ['test_a', 'test_a'], ['test_a', 'test_a']),
+                                        (1, ['test_a'], [])):
+            inventory.update(discovered=count, selected=selected)
+            output.write_text('test-inventory: ' + json.dumps(inventory) + '\n' +
+                              ''.join('test-start: ' + item + '\n' for item in starts))
+            with self.assertRaises(ValueError):
+                self.verify()
+
+
+if __name__ == '__main__':
+    unittest.main()

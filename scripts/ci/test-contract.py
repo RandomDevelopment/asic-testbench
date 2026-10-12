@@ -22,13 +22,17 @@ assert f"actions/checkout@{CHECKOUT}" in workflow
 assert "runs-on: ubuntu-latest" in workflow
 assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in workflow
 assert [line.strip() for line in workflow.splitlines() if line.strip().startswith("runs-on:")] == [
-    "runs-on: ubuntu-latest", "runs-on: docker-ci",
+    "runs-on: ubuntu-latest", "runs-on: docker-ci", "runs-on: ubuntu-latest",
 ], "scale-set routing must request docker-ci alone"
 assert "runs-on: [self-hosted, linux, x64, ci-fleet-experimental]" not in workflow
 assert "nickfost/ci-fleet-plan-action" not in workflow
 assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
-assert "download-artifact" not in workflow
-assert "pull_request:" not in workflow and "push:" not in workflow
+assert "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" in workflow
+assert "pull_request:" in workflow and "push:" not in workflow
+assert "name: Full CI gate" in workflow
+assert "needs: [plan, test]" in workflow
+assert "if: always()" in workflow
+assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") == 3
 
 plan = json.loads((ROOT / "scripts/ci/plan.json").read_text())
 assert plan["target_wall_clock_minutes"] == 5

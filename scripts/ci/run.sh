@@ -62,12 +62,7 @@ cleanup() {
   local cleanup_status=0
   trap - EXIT INT TERM
   if [[ "$task" == repository-contract ]]; then
-    "${compose[@]}" down --remove-orphans --volumes --rmi local --timeout 10 || cleanup_status=1
-    for kind in container network volume; do
-      options=(-q); [[ "$kind" != container ]] || options=(-a -q)
-      remaining=$(docker "$kind" ls "${options[@]}" --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME") || cleanup_status=1
-      [[ -z "$remaining" ]] || { echo "Cleanup retained $kind resources" >&2; cleanup_status=1; }
-    done
+    timeout --signal=TERM --kill-after=5s 35s ./scripts/ci/cleanup-repository.sh > "$artifact/cleanup.log" 2>&1 || cleanup_status=1
   fi
   if [[ -s "$CI_RESOURCE_REGISTRY" ]]; then
     if ! SOURCE_REVISION="$revision" timeout --signal=TERM --kill-after=5s 35s ./scripts/testing/reap.sh "$CI_RESOURCE_REGISTRY" > "$artifact/cleanup.log" 2>&1; then
@@ -82,12 +77,12 @@ cleanup() {
       if [[ -n "$source_status$source_ignored" || "$final_revision" != "$revision" ]]; then source_dirty=true; fi
     else source_dirty=null; fi
   fi
-  printf '{"revision":"%s","task":"%s","shard":"%s/%s","exit_code":%s,"cleanup_exit_code":%s,"duration_seconds":%s,"source_dirty":%s}\n' "$revision" "$task" "$index" "$total" "$status" "$cleanup_status" "$(($(date +%s)-started))" "$source_dirty" > "$artifact/result.json"
+  printf '{"revision":"%s","task":"%s","shard":"%s/%s","exit_code":%s,"cleanup_exit_code":%s,"duration_seconds":%s,"source_dirty":%s,"run_id":"%s","run_attempt":"%s"}\n' "$revision" "$task" "$index" "$total" "$status" "$cleanup_status" "$(($(date +%s)-started))" "$source_dirty" "$run_component" "$attempt_component" > "$artifact/result.json"
   exit "$status"
 }
 run_bounded() {
-  local remaining=$((240 - ($(date +%s) - started)))
-  (( remaining > 0 )) || { echo 'Task exceeded its four-minute payload budget' >&2; return 124; }
+  local remaining=$((210 - ($(date +%s) - started)))
+  (( remaining > 0 )) || { echo 'Task exceeded its 210-second payload budget' >&2; return 124; }
   timeout --signal=TERM --kill-after=5s "${remaining}s" "$@"
 }
 trap cleanup EXIT

@@ -1,0 +1,67 @@
+# Automatic CI and merge enforcement
+
+Related issue: [#93](https://github.com/RandomDevelopment/asic-testbench/issues/93).
+
+Every same-repository pull request runs the full `scripts/ci/plan.json` inventory,
+including drafts, without path filters. Fork pull requests cannot execute on
+the private `docker-ci` pool. Their final gate fails because trusted full
+validation is unavailable. A maintainer must move reviewed fork work onto an
+eligible repository branch before it can satisfy this check.
+
+The required application check name is `Full CI gate`, published by the
+GitHub Actions app. Bind the requirement to that app, GitHub.com app ID `15368`,
+after verifying the actual check-run publisher. Keep the separate existing
+`Validate commit messages and PR title` requirement and any approval rules.
+Individual matrix check names are diagnostics; the stable gate aggregates them.
+
+The gate requires successful plan and matrix jobs and exactly one successful
+artifact for each of the 18 expected full-plan shards. It verifies the source
+revision, run ID, run attempt, source cleanliness, task exit code, cleanup exit
+code, duration and output. It verifies exactly-once repository test inventories and
+rejects missing, failed or skipped required JUnit tests. It also checks nested
+application results. Lifecycle
+shard 1 must retain the expected PHPUnit failure and exit 1; shard 3 must retain
+the cancellation readiness and exit 143 proof. Both require successful cleanup.
+A failed, pending, cancelled, missing, duplicate, stale or skipped prerequisite
+cannot produce a successful gate. PR validation checks out the exact head SHA,
+and the gate reads the current PR head again before accepting its evidence.
+Artifacts are retained for seven days. Download evidence before expiry when it
+must accompany a longer-lived review or handoff.
+
+Each job has a five-minute limit. The task payload deadline is 210 seconds,
+followed by up to five seconds of termination grace. Owned-resource cleanup
+has a 35-second deadline and five seconds of termination grace. The remaining
+45 seconds cover checkout, startup, result writing and artifact upload. A slow
+runner may still exceed the job limit; timeout or missing evidence fails the
+gate. No timeout is increased to conceal incomplete cleanup.
+
+## Outstanding owner prerequisite
+
+Read-only inspection on 2026-10-12 returned HTTP 403 from both
+`repos/RandomDevelopment/asic-testbench/branches/main/protection` and
+`repos/RandomDevelopment/asic-testbench/rulesets`. GitHub stated that the private
+repository needs a plan upgrade or public visibility for those capabilities.
+The repository is private and `allow_auto_merge` is false. The owner must
+separately authorize and provide a native enforcement capability. This work
+does not change billing or visibility.
+
+When that capability is available, an authorized maintainer must configure
+active protection on `main` that requires pull requests, an up-to-date branch,
+the app-bound gate and existing approvals, with no administrator, maintainer
+or bot bypass. Record the before and after settings. Prove that a pending or
+intentionally failing check blocks merging, a new commit invalidates older
+success, and current-head successful validation satisfies the requirement.
+Only then enable auto-merge. Keep #93 open until those proofs exist.
+
+A workflow check alone does not enforce merging. Until native protection is
+active, users with merge access can still merge despite a failed gate.
+
+## Integration handoff
+
+Issues #25, #26, #28 and #27 consume the other thread's #23 workflow and #24
+scheduler contracts in that order. They cannot start from the planning base
+`5b74129`, which contains neither contract. Do not create substitute APIs.
+Issue #29 consumes their frozen profile and evaluator versions, raw artifact
+references, parser provenance, continuous-interval evidence and terminal
+outcomes, together with #36's exact-target mutation contract. Final pause must
+remain independent from the frozen test result, reporting and printing.

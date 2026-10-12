@@ -21,7 +21,7 @@ REQUIRED = [
     "docs/migration/legacy-script-catalog.md",
     "docs/migration/legacy-miner-testing-lessons.md",
     "scripts/ci/plan.json", "scripts/ci/plan.schema.json", "scripts/ci/run.sh",
-    "scripts/ci/test-contract.py",
+    "scripts/ci/test-contract.py", "scripts/ci/gate.py", "scripts/ci/cleanup-repository.sh",
     "tests/scripts/validate-fixtures.py",
     "tests/fixtures/scripts/validate-fixtures.py",
     "tests/fixtures/schema.json",
@@ -87,11 +87,11 @@ for required in [
 
 workflow = (ROOT / ".github/workflows/ci-fleet-experimental.yml").read_text()
 if [line.strip() for line in workflow.splitlines() if line.strip().startswith("runs-on:")] != [
-    "runs-on: ubuntu-latest", "runs-on: docker-ci",
+    "runs-on: ubuntu-latest", "runs-on: docker-ci", "runs-on: ubuntu-latest",
 ]:
     errors.append("workflow runners must be exactly ubuntu-latest and docker-ci")
-if top_level_block(workflow, "on:") != ["on:", "  workflow_dispatch:"]:
-    errors.append("workflow triggers must be exactly workflow_dispatch")
+if top_level_block(workflow, "on:") != ["on:", "  workflow_dispatch:", "  pull_request:", "    types: [opened, reopened, synchronize, ready_for_review]"]:
+    errors.append("workflow must validate dispatched runs and every eligible PR head")
 if top_level_block(workflow, "permissions:") != ["permissions:", "  contents: read"]:
     errors.append("workflow permissions must be exactly contents: read")
 for required in [
@@ -102,8 +102,8 @@ for required in [
     if required not in workflow:
         errors.append(f"workflow missing: {required}")
 for forbidden in [
-    "nickfost/ci-fleet-plan-action", "download-artifact", "max-parallel",
-    "pull_request:", "pull_request_target:", "push:", "schedule:", "repository_dispatch:", "workflow_call:",
+    "nickfost/ci-fleet-plan-action", "max-parallel",
+    "pull_request_target:", "push:", "schedule:", "repository_dispatch:", "workflow_call:",
     "runs-on: [self-hosted, linux, x64, ci-fleet-experimental]",
 ]:
     if forbidden in workflow:
@@ -131,7 +131,7 @@ for required in [
         errors.append(f"Dockerfile missing: {required}")
 
 runner = (ROOT / "scripts/ci/run.sh").read_text()
-for required in ["fast|full", "COMPOSE_PROJECT_NAME", "trap cleanup EXIT", "down --remove-orphans --volumes", "cut -c1-63", "tr '[:upper:]' '[:lower:]'"]:
+for required in ["fast|full", "COMPOSE_PROJECT_NAME", "trap cleanup EXIT", "./scripts/ci/cleanup-repository.sh", "cut -c1-63", "tr '[:upper:]' '[:lower:]'"]:
     if required not in runner:
         errors.append(f"run.sh missing: {required}")
 for forbidden in ["docker system prune", "container_name", "network_mode: host"]:

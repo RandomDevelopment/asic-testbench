@@ -1,13 +1,16 @@
-name: CI Fleet Experimental
+name: Full CI
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
   plan:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -17,6 +20,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - id: plan
         name: Validate and expand project task plan
         uses: RandomDevelopment/ci-fleet/.github/actions/plan@02b7f53cf2197c6162aa29cc2eed13677d12b459
@@ -35,6 +39,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Run isolated task shard
         run: >-
           ./scripts/ci/run.sh
@@ -48,3 +53,39 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 7
+
+  gate:
+    name: Full CI gate
+    if: always()
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Download this attempt's evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: results-*-${{ github.run_attempt }}
+          path: gate-artifacts
+      - name: Verify current PR head and complete task evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TESTED_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+          TASK_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          if [[ -n "$PR_NUMBER" ]]; then
+            current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
+            [[ "$current" == "$TESTED_REVISION" ]] || { echo 'PR head changed during validation'; exit 1; }
+          fi
+          python3 scripts/ci/gate.py --artifacts gate-artifacts \
+            --revision "$TESTED_REVISION" --run-id "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" --needs "$TASK_RESULTS"
