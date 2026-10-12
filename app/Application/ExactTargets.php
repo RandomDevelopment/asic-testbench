@@ -61,6 +61,9 @@ class ExactTargets
             $expected = json_decode($link->facts, true, flags: JSON_THROW_ON_ERROR) + ['ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version];
             $slot = DB::table('bench_slots')->where('id', $run->slot_id)->first();
             abort_unless($slot !== null, 404);
+            if ($slot->site_id !== $frozen['site_id']) {
+                throw new WorkflowFailure('target_mismatch');
+            }
             app(WorkflowLeases::class)->run($run->lease_claim_id, $run->mac_fence, $run->slot_fence, fn () => null);
             $id = (string) Str::ulid();
             $now = now()->getTimestampMs();
@@ -220,8 +223,12 @@ class ExactTargets
         Gate::forUser($actor)->authorize('workflow-approval');
         Gate::forUser($actor)->authorize('replay-mutation');
         $run = DB::table('workflow_runs')->where('id', $document['workflow_id'])->first();
-        if ($run === null || $run->completed_at !== null || $run->version !== $document['workflow_version'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
+        if ($run === null || $run->completed_at !== null || $run->version !== $document['workflow_version'] || $run->miner_id !== $document['miner_id'] || $run->chassis_id !== $document['chassis_id'] || $run->slot_id !== $document['slot_id'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
             throw new WorkflowFailure('changed_plan');
+        }
+        $slot = DB::table('bench_slots')->where('id', $run->slot_id)->first();
+        if ($slot === null || $slot->site_id !== $document['site_id']) {
+            throw new WorkflowFailure('target_mismatch');
         }
         $link = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
         if ($link === null || $link->controller_id !== $document['controller_id'] || $link->chassis_id !== $document['chassis_id']) {
