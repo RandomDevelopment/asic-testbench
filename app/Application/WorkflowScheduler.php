@@ -79,10 +79,8 @@ class WorkflowScheduler
             DB::transaction(function () use ($action): void {
                 $this->registry();
                 $current = DB::table('workflow_actions')->where('id', $action->id)->lockForUpdate()->first();
-                if ($current !== null && $current->state === 'running' && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
-                    $this->record($current, 'interrupted', []);
-                    $state = $current->mutation ? 'unknown' : ($current->attempts >= 3 || Carbon::parse($current->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
-                    DB::table('workflow_actions')->where('id', $current->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
+                if ($current !== null) {
+                    $this->recoverAttempt($current);
                 }
             });
             $this->enqueue($action->id);
@@ -138,8 +136,11 @@ class WorkflowScheduler
 
                 return null;
             }
-            if (DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'running')->where('id', '!=', $actionId)->exists()) {
-                return null;
+            foreach (DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'running')->where('id', '!=', $actionId)->lockForUpdate()->get() as $sibling) {
+                if (! $this->recoverAttempt($sibling)) {
+                    return null;
+                }
+                DB::afterCommit(fn () => $this->enqueue($sibling->id));
             }
             if ($action->mutation && DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'unknown')->where('operation', $action->operation === 'print_submit' ? '=' : '!=', 'print_submit')->exists()) {
                 $this->record($action, 'unknown_outcome', []);
@@ -178,6 +179,9 @@ class WorkflowScheduler
             $result = app(WorkflowExecutor::class)->execute($action, $run, $remainingMs, fn () => Carbon::parse($action->attempt_deadline_at)->lessThanOrEqualTo(now()) || DB::table('workflow_actions')->where('id', $actionId)->value('attempt_token') !== $action->attempt_token || DB::table('workflow_runs')->where('id', $action->workflow_id)->value('version') !== $action->workflow_version);
         } catch (WorkflowFailure $failure) {
             $code = in_array($failure->getMessage(), WorkflowFailure::ACTION_CODES, true) ? $failure->getMessage() : 'internal_error';
+            if ($action->mutation && $code === 'cancelled' && ! $failure->noEffect) {
+                $code = 'unknown';
+            }
         } catch (Throwable) {
             $code = $action->mutation ? 'unknown' : 'internal_error';
         }
@@ -194,7 +198,7 @@ class WorkflowScheduler
                 try {
                     DB::transaction(function () use ($action, $current, $result): void {
                         $currentRun = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
-                        if ($currentRun === null || $currentRun->lease_claim_id !== $action->lease_claim_id || $currentRun->mac_fence !== $action->mac_fence || $currentRun->slot_fence !== $action->slot_fence) {
+                        if ($currentRun === null || $currentRun->completed_at !== null || $currentRun->version !== $action->workflow_version || $currentRun->lease_claim_id !== $action->lease_claim_id || $currentRun->mac_fence !== $action->mac_fence || $currentRun->slot_fence !== $action->slot_fence) {
                             throw new WorkflowFailure('stale');
                         }
                         $artifact = $this->record($current, 'success', $result);
@@ -225,6 +229,18 @@ class WorkflowScheduler
         if (DB::table('identity_registry')->where('id', 1)->lockForUpdate()->first() === null) {
             throw new WorkflowFailure('registry_unavailable');
         }
+    }
+
+    private function recoverAttempt(\stdClass $action): bool
+    {
+        if ($action->state !== 'running' || Carbon::parse($action->attempt_deadline_at)->greaterThan(now())) {
+            return false;
+        }
+        $this->record($action, 'interrupted', []);
+        $state = $action->mutation ? 'unknown' : ($action->attempts >= 3 || Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
+        DB::table('workflow_actions')->where('id', $action->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
+
+        return true;
     }
 
     /** @param array<string, mixed> $result
