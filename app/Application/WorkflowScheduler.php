@@ -56,7 +56,7 @@ class WorkflowScheduler
     {
         DB::transaction(function () use ($actionId): void {
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
-            if ($action === null || $action->state !== 'pending' || Carbon::parse($action->due_at)->greaterThan(now())) {
+            if ($action === null || $action->state !== 'pending') {
                 return;
             }
             $queue = Queue::connection();
@@ -64,11 +64,11 @@ class WorkflowScheduler
                 if ($queue->getDatabase() !== DB::connection()) {
                     throw new WorkflowFailure('invalid_queue');
                 }
-                if (! $queue->getDatabase()->table((string) config('queue.connections.database.table', 'jobs'))->where('payload->workflow_action_id', $actionId)->exists()) {
-                    Queue::push((new ExecuteWorkflowAction($actionId))->beforeCommit());
+                if (! $queue->getDatabase()->table((string) config('queue.connections.database.table', 'jobs'))->where('payload->workflow_action_id', $actionId)->where('payload->workflow_action_attempt', $action->attempts)->exists()) {
+                    Queue::later(Carbon::parse($action->due_at)->ceilSecond(), (new ExecuteWorkflowAction($actionId, $action->attempts))->beforeCommit());
                 }
             } else {
-                ExecuteWorkflowAction::dispatch($actionId)->afterCommit();
+                ExecuteWorkflowAction::dispatch($actionId, $action->attempts)->delay(Carbon::parse($action->due_at)->ceilSecond())->afterCommit();
             }
         });
     }
@@ -97,7 +97,7 @@ class WorkflowScheduler
                 $operation = $current->state === 'draft' ? 'intake' : 'review_identity';
                 $key = hash('sha256', $current->id.':'.$current->version.':'.$operation);
                 if (! DB::table('workflow_actions')->where('workflow_id', $current->id)->where('idempotency_key', $key)->exists()) {
-                    $this->schedule($current->id, $operation, [], $key, now());
+                    $this->schedule($current->id, $operation, [], $key, Carbon::now());
                 }
             });
         }
@@ -110,18 +110,19 @@ class WorkflowScheduler
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
             abort_unless($action !== null, 404);
             if (in_array($action->state, ['pending', 'running'], true)) {
+                DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
                 $this->record($action, 'cancelled', ['actor_id' => $actor->getKey()]);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => $action->mutation && $action->state === 'running' ? 'unknown' : 'cancelled', 'attempt_token' => null]);
             }
         });
     }
 
-    public function run(string $actionId): void
+    public function run(string $actionId, ?int $expectedAttempt = null): void
     {
-        $claimed = DB::transaction(function () use ($actionId): ?array {
+        $claimed = DB::transaction(function () use ($actionId, $expectedAttempt): ?array {
             $this->registry();
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
-            if ($action === null || $action->state !== 'pending' || Carbon::parse($action->due_at)->greaterThan(now())) {
+            if ($action === null || $action->state !== 'pending' || ($expectedAttempt !== null && $action->attempts !== $expectedAttempt) || Carbon::parse($action->due_at)->greaterThan(now())) {
                 return null;
             }
             $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
@@ -213,6 +214,9 @@ class WorkflowScheduler
             $retry = ! $current->mutation && in_array($code, ['retryable', 'timeout'], true) && $current->attempts < 3 && Carbon::parse($current->expires_at)->greaterThan(now()->addSeconds(2));
             $state = $code === 'success' ? 'completed' : ($code === 'unknown' ? 'unknown' : ($retry ? 'pending' : ($code === 'cancelled' || $code === 'stale' ? 'cancelled' : 'failed')));
             DB::table('workflow_actions')->where('id', $current->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => $retry ? now()->addSeconds(2) : $current->due_at]);
+            if ($retry) {
+                DB::afterCommit(fn () => $this->enqueue($current->id));
+            }
         });
     }
 

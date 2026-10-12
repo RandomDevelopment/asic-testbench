@@ -7,6 +7,8 @@ use App\Application\MinerIdentity;
 use App\Application\WorkflowLeases;
 use App\Domain\WorkflowFailure;
 use App\Livewire\Inventory;
+use App\Livewire\WorkflowIndex;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -117,5 +119,55 @@ class DuplicateDetectionTest extends TestCase
         $this->assertSame(0, $summary['previous_count']);
         $leases->release($claim['id'], $claim['mac_fence'], $claim['slot_fence']);
         $this->assertFalse(app(DuplicateDetection::class)->inspect($target['decision']['id'])['blocked']);
+    }
+
+    public function test_acknowledged_start_rotates_the_request_key(): void
+    {
+        $target = $this->workflowTarget();
+        $component = Livewire::actingAs($target['actor'])->test(Inventory::class)
+            ->set('candidate', $target['candidate'])->call('review')
+            ->set('workflowSlot', $target['slot'])->set('workflowProfile', $target['profile']);
+        $key = $component->get('workflowKey');
+        $component->call('startAttempt')->assertHasNoErrors();
+        $this->assertNotSame($key, $component->get('workflowKey'));
+    }
+
+    public function test_transferred_mac_keeps_its_live_ownership_warning(): void
+    {
+        $source = $this->workflowTarget();
+        app(WorkflowLeases::class)->acquire($source['actor'], $source['miner'], $source['slot'], '02:00:00:00:00:01', (string) Str::ulid(), 60);
+        $identity = app(MinerIdentity::class);
+        $target = $identity->match($source['actor'], $this->observation($source['actor'], ['mac_address' => '020000000002', 'serial_number' => 'target-serial', 'controller_id' => 'target-controller']))['miner_id'];
+        $decision = $identity->match($source['actor'], $this->observation($source['actor'], ['model' => 'S19']));
+        $resolved = $identity->resolve($source['actor'], $decision['id'], $target, 'Synthetic controller transfer.', 'transfer');
+        $this->assertTrue(app(DuplicateDetection::class)->inspect($resolved['id'])['blocked']);
+    }
+
+    public function test_reassigned_slot_keeps_an_unfinished_workflow_warning_without_copying_history(): void
+    {
+        $source = $this->workflowTarget();
+        app(DuplicateDetection::class)->start($source['actor'], $source['decision']['id'], $source['slot'], $source['profile'], (string) Str::uuid());
+        $decision = app(MinerIdentity::class)->match($source['actor'], $this->observation($source['actor'], ['mac_address' => '020000000002', 'serial_number' => 'target-serial', 'controller_id' => 'target-controller']));
+        DB::table('bench_slots')->where('id', $source['slot'])->update(['active_miner_id' => $decision['miner_id']]);
+        Carbon::setTestNow(now()->addSeconds(61));
+        try {
+            $summary = app(DuplicateDetection::class)->inspect($decision['id']);
+            $this->assertTrue($summary['blocked']);
+            $this->assertSame(0, $summary['previous_count']);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_history_links_open_a_retained_run_outside_the_latest_fifty(): void
+    {
+        $target = $this->workflowTarget();
+        $id = $this->completedWorkflow($target);
+        $row = (array) DB::table('workflow_runs')->where('id', $id)->first();
+        for ($index = 0; $index < 51; $index++) {
+            DB::table('workflow_runs')->insert(array_replace($row, ['id' => (string) Str::ulid(), 'idempotency_key' => (string) Str::uuid(), 'created_at' => now()->addSeconds($index + 1)]));
+        }
+        Livewire::actingAs($target['actor'])->withQueryParams(['run' => $id])->test(WorkflowIndex::class)
+            ->assertSet('runId', $id)->assertSee('operator_abort');
     }
 }

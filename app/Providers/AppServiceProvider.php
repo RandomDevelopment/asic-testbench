@@ -65,7 +65,7 @@ class AppServiceProvider extends ServiceProvider
 
             return match (true) {
                 $job instanceof DiscoverAddress => ['discovery_run_id' => $job->runId],
-                $job instanceof ExecuteWorkflowAction => ['workflow_action_id' => $job->actionId],
+                $job instanceof ExecuteWorkflowAction => ['workflow_action_id' => $job->actionId, 'workflow_action_attempt' => $job->expectedAttempt],
                 default => [],
             };
         });

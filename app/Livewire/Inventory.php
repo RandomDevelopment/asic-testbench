@@ -138,6 +138,7 @@ class Inventory extends Component
         } catch (WorkflowFailure|LeaseFailure) {
             throw ValidationException::withMessages(['candidate' => 'Identity or target ownership changed. Review the current intake warnings.']);
         }
+        $this->workflowKey = (string) Str::uuid();
         session()->flash('status', 'Workflow recorded. View its progress in Workflows.');
     }
 

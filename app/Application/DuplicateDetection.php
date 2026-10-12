@@ -63,11 +63,13 @@ class DuplicateDetection
             }
         }
         $chassis = $links->pluck('chassis_id')->all();
+        $macs = $links->map(fn ($link) => json_decode($link->facts, true, flags: JSON_THROW_ON_ERROR)['mac_address'])->filter()->unique()->values()->all();
+        $slots = DB::table('bench_slots')->whereIn('active_miner_id', $ids)->pluck('id')->all();
         $runs = DB::table('workflow_runs')->where(function ($query) use ($ids, $chassis): void {
             $query->whereIn('miner_id', $ids)->orWhereIn('chassis_id', $chassis);
         })->orderByDesc('created_at')->orderByDesc('id')->get();
-        $active = $runs->contains(fn ($run) => $run->completed_at === null) || DB::table('workflow_lease_claims')->where('state', 'active')->where('expires_at', '>', now())->where(function ($query) use ($ids): void {
-            $query->whereIn('miner_id', $ids)->orWhereIn('slot_id', DB::table('bench_slots')->select('id')->whereIn('active_miner_id', $ids));
+        $active = $runs->contains(fn ($run) => $run->completed_at === null) || DB::table('workflow_runs')->whereNull('completed_at')->whereIn('slot_id', $slots)->exists() || DB::table('workflow_lease_claims')->where('state', 'active')->where('expires_at', '>', now())->where(function ($query) use ($ids, $macs, $slots): void {
+            $query->whereIn('miner_id', $ids)->orWhereIn('mac_address', $macs)->orWhereIn('slot_id', $slots);
         })->exists();
         $kind = self::classify($decision->outcome, count($ids), $runs->count(), $active, $stale);
         $latest = $runs->whereNotNull('result_at')->sortByDesc('result_at')->first();

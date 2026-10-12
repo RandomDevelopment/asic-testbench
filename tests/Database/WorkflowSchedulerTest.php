@@ -251,4 +251,67 @@ class WorkflowSchedulerTest extends TestCase
         $this->expectException(WorkflowFailure::class);
         $scheduler->schedule($id, 'print_submit', [], (string) Str::uuid(), now());
     }
+
+    public function test_future_actions_are_queued_at_their_due_time(): void
+    {
+        $id = $this->workflow();
+        config(['queue.default' => 'database']);
+        Queue::swap($this->realQueue);
+        $due = Carbon::now()->addSeconds(10);
+        $action = app(WorkflowScheduler::class)->schedule($id, 'intake', [], (string) Str::uuid(), $due);
+        $job = DB::table('jobs')->where('payload->workflow_action_id', $action)->first();
+        $this->assertNotNull($job);
+        $this->assertSame($due->copy()->ceilSecond()->getTimestamp(), $job->available_at);
+    }
+
+    public function test_read_retry_queues_a_new_generation_while_the_original_job_is_reserved(): void
+    {
+        $id = $this->workflow();
+        config(['queue.default' => 'database']);
+        Queue::swap($this->realQueue);
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), Carbon::now());
+        DB::table('jobs')->update(['reserved_at' => now()->getTimestamp()]);
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('retryable');
+            }
+        });
+        $scheduler->run($action);
+        $this->assertSame(2, DB::table('jobs')->count());
+        $retry = DB::table('jobs')->whereNull('reserved_at')->first();
+        $this->assertSame(Carbon::parse(DB::table('workflow_actions')->where('id', $action)->value('due_at'))->ceilSecond()->getTimestamp(), $retry->available_at);
+        $this->app->forgetInstance(WorkflowExecutor::class);
+        Carbon::setTestNow(now()->addSeconds(3));
+        try {
+            (new ExecuteWorkflowAction($action))->handle($scheduler);
+            $this->assertSame(1, DB::table('workflow_actions')->where('id', $action)->value('attempts'));
+            (new ExecuteWorkflowAction($action, 1))->handle($scheduler);
+            $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_cancellation_after_a_retry_retains_the_actor_and_prior_attempt(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('retryable');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), Carbon::now());
+        $scheduler->run($action);
+        $actor = User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        $scheduler->cancel($actor, $action);
+        $this->assertTrue(DB::getSchemaBuilder()->hasTable('workflow_action_cancellations'));
+        $this->assertSame($actor->getKey(), DB::table('workflow_action_cancellations')->where('action_id', $action)->value('actor_id'));
+        $this->assertSame('retryable', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+    }
 }
