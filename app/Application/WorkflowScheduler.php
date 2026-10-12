@@ -8,6 +8,8 @@ use App\Domain\WorkflowFailure;
 use App\Domain\WorkflowState;
 use App\Jobs\ExecuteWorkflowAction;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -96,6 +98,12 @@ class WorkflowScheduler
                 $key = hash('sha256', $current->id.':'.$current->version.':'.$operation);
                 if (! DB::table('workflow_actions')->where('workflow_id', $current->id)->where('idempotency_key', $key)->exists()) {
                     $this->schedule($current->id, $operation, [], $key, Carbon::now());
+                } else {
+                    $action = DB::table('workflow_actions')->where('workflow_id', $current->id)->where('idempotency_key', $key)->first();
+                    if ($action !== null && $action->state === 'failed') {
+                        $code = DB::table('workflow_action_results')->where('action_id', $action->id)->orderByDesc('attempt')->value('code');
+                        $this->blockInitialRun($action, is_string($code) ? $code : 'internal_error');
+                    }
                 }
             });
         }
@@ -133,6 +141,7 @@ class WorkflowScheduler
             if (Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) || $action->attempts >= 3) {
                 $this->record($action, 'timeout', []);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
+                $this->blockInitialRun($action, 'timeout');
 
                 return null;
             }
@@ -149,14 +158,7 @@ class WorkflowScheduler
                 return null;
             }
             try {
-                $actor = User::query()->findOrFail($run->actor_id);
-                $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
-                $lease = app(WorkflowLeases::class)->acquire($actor, $run->miner_id, $run->slot_id, $snapshot['identity']['mac_address'], $run->id, 60);
-                app(WorkflowLeases::class)->renew($lease['id'], $lease['mac_fence'], $lease['slot_fence'], 60);
-                DB::table('workflow_runs')->where('id', $run->id)->update(['lease_claim_id' => $lease['id'], 'mac_fence' => $lease['mac_fence'], 'slot_fence' => $lease['slot_fence']]);
-                $run->lease_claim_id = $lease['id'];
-                $run->mac_fence = $lease['mac_fence'];
-                $run->slot_fence = $lease['slot_fence'];
+                $this->renewLease($run);
             } catch (LeaseFailure) {
                 $this->record($action, 'identity_conflict', []);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
@@ -220,6 +222,8 @@ class WorkflowScheduler
             DB::table('workflow_actions')->where('id', $current->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => $retry ? now()->addSeconds(2) : $current->due_at]);
             if ($retry) {
                 DB::afterCommit(fn () => $this->enqueue($current->id));
+            } elseif ($state === 'failed') {
+                $this->blockInitialRun($current, $code);
             }
         });
     }
@@ -233,14 +237,57 @@ class WorkflowScheduler
 
     private function recoverAttempt(\stdClass $action): bool
     {
+        if ($action->state === 'pending' && Carbon::parse($action->expires_at)->lessThanOrEqualTo(now())) {
+            $this->record($action, 'timeout', []);
+            DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'failed']);
+            $this->blockInitialRun($action, 'timeout');
+
+            return true;
+        }
         if ($action->state !== 'running' || Carbon::parse($action->attempt_deadline_at)->greaterThan(now())) {
             return false;
         }
         $this->record($action, 'interrupted', []);
         $state = $action->mutation ? 'unknown' : ($action->attempts >= 3 || Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
         DB::table('workflow_actions')->where('id', $action->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
+        if ($state === 'failed') {
+            $this->blockInitialRun($action, 'timeout');
+        }
 
         return true;
+    }
+
+    private function renewLease(\stdClass $run): void
+    {
+        $actor = User::query()->findOrFail($run->actor_id);
+        $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
+        $lease = app(WorkflowLeases::class)->acquire($actor, $run->miner_id, $run->slot_id, $snapshot['identity']['mac_address'], $run->id, 60);
+        app(WorkflowLeases::class)->renew($lease['id'], $lease['mac_fence'], $lease['slot_fence'], 60);
+        DB::table('workflow_runs')->where('id', $run->id)->update(['lease_claim_id' => $lease['id'], 'mac_fence' => $lease['mac_fence'], 'slot_fence' => $lease['slot_fence']]);
+        $run->lease_claim_id = $lease['id'];
+        $run->mac_fence = $lease['mac_fence'];
+        $run->slot_fence = $lease['slot_fence'];
+    }
+
+    private function blockInitialRun(\stdClass $action, string $code): void
+    {
+        if (! in_array($action->operation, ['intake', 'review_identity'], true)) {
+            return;
+        }
+        $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+        if ($run === null || $run->completed_at !== null || $run->outcome !== null || $run->schema_version !== WorkflowState::VERSION || $run->version !== $action->workflow_version || ! in_array($run->state, ['draft', 'identity_review'], true)) {
+            return;
+        }
+        try {
+            DB::transaction(function () use ($action, $run, $code): void {
+                $this->renewLease($run);
+                $artifact = $this->record($action, $code, []);
+                $reason = in_array($code, ['retryable', 'timeout', 'interrupted'], true) ? 'timeout' : ($code === 'identity_conflict' ? 'identity_conflict' : 'internal_error');
+                app(Workflows::class)->advance($run->id, $action->workflow_version, 'finalizing', $reason, $action->transition_key, [$artifact], 'BLOCKED', $action->attempt_token ?? (string) Str::uuid());
+            });
+        } catch (LeaseFailure|WorkflowFailure|AuthorizationException|ModelNotFoundException) {
+            // Retain the failure until reviewed target ownership permits finalization.
+        }
     }
 
     /** @param array<string, mixed> $result
