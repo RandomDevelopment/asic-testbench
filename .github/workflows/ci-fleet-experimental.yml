@@ -40,11 +40,25 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Run isolated task shard
-        run: >-
-          ./scripts/ci/run.sh
-          "${{ matrix.task }}"
-          --shard "${{ matrix.shard }}/${{ matrix.shards }}"
+        env:
+          BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}
+          TESTED_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+          TASK: ${{ matrix.task }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+        run: |
+          trusted_revision="$BASE_REVISION"
+          if ! git cat-file -e "$trusted_revision:scripts/ci/gate.py" 2>/dev/null; then
+            # Bootstrap only: immutable producer revision reviewed for this rollout.
+            trusted_revision=0a8f716d0950b5d2ebbe86a4084f7400464f614a
+          fi
+          if ! git diff --quiet "$trusted_revision" "$TESTED_REVISION" -- \
+            scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore; then
+            echo 'Evidence producers differ from the trusted revision. Separate trusted review is required.'
+            exit 1
+          fi
+          ./scripts/ci/run.sh "$TASK" --shard "$SHARD"
       - name: Upload task results and failure diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

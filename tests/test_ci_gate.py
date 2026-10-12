@@ -228,6 +228,51 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('missing task shards', result.stderr)
 
+    def test_workflow_rejects_changed_evidence_producers_before_execution(self):
+        workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
+        step = workflow.split('      - name: Run isolated task shard\n', 1)[1].split('      - name:', 1)[0]
+        self.assertIn('        run: |\n', step)
+        block = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        repo = self.root / 'producer-checkout'
+        repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
+        git('init', '-q')
+        git('config', 'user.name', 'Fixture')
+        git('config', 'user.email', 'fixture@example.invalid')
+        (repo / 'scripts/ci').mkdir(parents=True)
+        (repo / 'scripts/ci/gate.py').write_text('# Trusted gate\n')
+        runner = repo / 'scripts/ci/run.sh'
+        runner.write_text('#!/bin/sh\nprintf executed > "$RUNNER_TEMP/executed"\n')
+        runner.chmod(0o755)
+        (repo / 'compose.test.yaml').write_text('trusted configuration\n')
+        git('add', '.')
+        git('commit', '-qm', 'Trusted producer fixture')
+        base = git('rev-parse', 'HEAD')
+        env = dict(os.environ, BASE_REVISION=base, TESTED_REVISION=base,
+                   TASK='application', SHARD='1/1', RUNNER_TEMP=str(self.root))
+        result = subprocess.run(['bash', '-e', '-c', block], cwd=repo, env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        marker = self.root / 'executed'
+        self.assertTrue(marker.exists())
+        for path in ('scripts/ci/run.sh', 'scripts/testing/probe.php', 'Dockerfile.test',
+                     'compose.test.yaml', 'docker/test/entrypoint.sh', '.dockerignore'):
+            with self.subTest(path=path):
+                git('reset', '--hard', base)
+                marker.unlink(missing_ok=True)
+                changed = repo / path
+                changed.parent.mkdir(parents=True, exist_ok=True)
+                changed.write_text('untrusted producer\n')
+                git('add', '.')
+                git('commit', '-qm', 'Tampered producer fixture')
+                env['TESTED_REVISION'] = git('rev-parse', 'HEAD')
+                result = subprocess.run(['bash', '-e', '-c', block], cwd=repo, env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('Evidence producers differ', result.stdout)
+                self.assertFalse(marker.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

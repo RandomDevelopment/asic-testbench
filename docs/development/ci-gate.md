@@ -62,11 +62,22 @@ active, users with merge access can still merge despite a failed gate.
 The verifier and expected plan come from the immutable PR base revision.
 The bootstrap uses reviewed commit `d35ff0f` when the base predates the gate.
 PR-head scripts and plans cannot redefine the final verifier's expectations.
+Before any task executes, the workflow compares its evidence-producing scripts,
+Dockerfiles, Compose definitions and container configuration with the immutable
+base. Changed or newly added producers fail before execution. The initial
+producer bootstrap is the reviewed revision `0a8f716`. Identical producer
+contents can execute from the tested checkout. Intentional producer changes
+require a separate review and an immutable trusted revision update before they
+can pass; the workflow accepts no caller-supplied trust override.
 The workflow definition itself remains subject to PR review. GitHub's ordinary
 `pull_request` event permits PR changes to that definition; app-bound check names
 alone do not prove which workflow produced them. Native trusted-workflow
 enforcement or a separately owned verifier remains an outstanding enforcement
 requirement. The repository workflow does not claim that capability is active.
+Artifact consistency does not authenticate the test payload itself. Native
+enforcement must protect the trusted workflow and producer revision, and reviews
+must verify changes to tests and application code. A PR can still change its
+workflow definition until that external prerequisite is active.
 
 ## Integration handoff
 
