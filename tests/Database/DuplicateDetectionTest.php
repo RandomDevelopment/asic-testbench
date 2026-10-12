@@ -4,6 +4,7 @@ namespace Tests\Database;
 
 use App\Application\DuplicateDetection;
 use App\Application\MinerIdentity;
+use App\Application\WorkflowLeases;
 use App\Domain\WorkflowFailure;
 use App\Livewire\Inventory;
 use Illuminate\Support\Facades\Artisan;
@@ -43,6 +44,8 @@ class DuplicateDetectionTest extends TestCase
         $this->assertSame('complete', DB::table('workflow_runs')->where('id', $previous)->value('state'));
         $this->assertSame('ABORTED', DB::table('workflow_runs')->where('id', $previous)->value('outcome'));
         $this->assertSame('duplicate_active', $service->inspect($target['decision']['id'])['kind']);
+        $this->assertSame($previous, $service->inspect($target['decision']['id'])['latest']['id']);
+        $this->assertSame('ABORTED', $service->inspect($target['decision']['id'])['latest']['outcome']);
         $this->expectException(WorkflowFailure::class);
         $service->start($target['actor'], $target['decision']['id'], $target['slot'], $target['profile'], (string) Str::uuid());
     }
@@ -101,5 +104,18 @@ class DuplicateDetectionTest extends TestCase
         $summary = app(DuplicateDetection::class)->inspect($decision['id']);
         $this->assertSame('new_equipment', $summary['kind']);
         $this->assertTrue($summary['blocked']);
+    }
+
+    public function test_live_standalone_lease_blocks_intake_until_released(): void
+    {
+        $target = $this->workflowTarget();
+        $leases = app(WorkflowLeases::class);
+        $claim = $leases->acquire($target['actor'], $target['miner'], $target['slot'], '02:00:00:00:00:01', (string) Str::ulid(), 60);
+        $summary = app(DuplicateDetection::class)->inspect($target['decision']['id']);
+        $this->assertSame('duplicate_active', $summary['kind']);
+        $this->assertTrue($summary['blocked']);
+        $this->assertSame(0, $summary['previous_count']);
+        $leases->release($claim['id'], $claim['mac_fence'], $claim['slot_fence']);
+        $this->assertFalse(app(DuplicateDetection::class)->inspect($target['decision']['id'])['blocked']);
     }
 }
