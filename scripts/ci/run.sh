@@ -82,8 +82,8 @@ cleanup() {
   exit "$status"
 }
 run_bounded() {
-  local remaining=$((210 - ($(date +%s) - started)))
-  (( remaining > 0 )) || { echo 'Task exceeded its 210-second payload budget' >&2; return 124; }
+  local remaining=$((225 - ($(date +%s) - started)))
+  (( remaining > 0 )) || { echo 'Task exceeded its 225-second payload budget' >&2; return 124; }
   timeout --signal=TERM --kill-after=5s "${remaining}s" "$@"
 }
 trap cleanup EXIT

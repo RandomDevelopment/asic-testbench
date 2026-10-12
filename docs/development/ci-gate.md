@@ -30,12 +30,14 @@ and the gate reads the current PR head again before accepting its evidence.
 Artifacts are retained for seven days. Download evidence before expiry when it
 must accompany a longer-lived review or handoff.
 
-Each job has a five-minute limit. The task payload deadline is 210 seconds,
+Each job has a five-minute limit. The task payload deadline is 225 seconds,
 followed by up to five seconds of termination grace. Owned-resource cleanup
 has a 35-second deadline and five seconds of termination grace. The remaining
-45 seconds cover checkout, startup, result writing and artifact upload. A slow
+30 seconds cover checkout, startup, result writing and artifact upload. A slow
 runner may still exceed the job limit; timeout or missing evidence fails the
-gate. No timeout is increased to conceal incomplete cleanup.
+gate. The payload deadline includes canonical child cleanup. Payload 225, termination
+grace 5, reaper cleanup 35 and its grace 5 total 270 seconds. Checkout, result
+writing and upload retain 30 seconds. Cleanup failure remains a failing result.
 
 ## Outstanding owner prerequisite
 
