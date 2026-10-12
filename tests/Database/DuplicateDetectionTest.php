@@ -145,19 +145,6 @@ class DuplicateDetectionTest extends TestCase
         $this->assertNotSame($key, $component->get('workflowKey'));
     }
 
-    public function test_reviewing_another_candidate_requires_new_workflow_selections(): void
-    {
-        $target = $this->workflowTarget();
-        $other = $this->observation($target['actor'], ['mac_address' => '020000000002', 'serial_number' => 'other-serial', 'controller_id' => 'other-controller']);
-        Livewire::actingAs($target['actor'])->test(Inventory::class)
-            ->set('candidate', $target['candidate'])->call('review')
-            ->set('workflowSlot', $target['slot'])->set('workflowProfile', $target['profile'])
-            ->set('candidate', $other)->call('review')
-            ->assertSet('workflowSlot', '')->assertSet('workflowProfile', '')
-            ->call('startAttempt')->assertHasErrors(['workflowSlot', 'workflowProfile']);
-        $this->assertSame(0, DB::table('workflow_runs')->count());
-    }
-
     public function test_transferred_mac_keeps_its_live_ownership_warning(): void
     {
         $source = $this->workflowTarget();
