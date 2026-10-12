@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify full-plan artifacts from this run attempt and source revision."""
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -19,6 +20,34 @@ def clean_result(data, revision):
             'cleanup did not pass')
 
 
+def verify_database(container, shard):
+    source = (container / 'database-inventory.xml').read_bytes()
+    require(len(source) <= 1048576 and b'<!doctype' not in source.lower(),
+            'invalid database inventory')
+    ids = [node.get('id') for node in ET.fromstring(source).iter()
+           if node.tag.split('}')[-1] == 'testMethod']
+    require(bool(ids) and all(isinstance(item, str) for item in ids) and
+            len(ids) == len(set(ids)), 'database inventory must be nonempty and unique')
+    selection = json.loads((container / 'database-selection.json').read_text())
+    require(selection.get('shard') == shard and selection.get('discovered') == len(ids) and
+            selection.get('inventory_sha256') == hashlib.sha256(source).hexdigest(),
+            'database selection has stale or incomplete provenance')
+    index, total = map(int, shard.split('/'))
+    methods = sorted({item.split('#', 1)[0] for item in ids})
+    chosen = set(methods[index - 1::total])
+    expected = sorted(item for item in ids if item.split('#', 1)[0] in chosen)
+    require(bool(expected) and selection.get('selected') == expected,
+            'database selection does not match its deterministic shard')
+    executed = []
+    for case in ET.parse(container / 'junit.xml').iter('testcase'):
+        name, separator, dataset = case.get('name', '').partition(' with data set ')
+        suffix = (dataset if dataset.startswith('#') else '#' + dataset.strip('"')) if separator else ''
+        executed.append((case.get('class', '') + '::' + name + suffix).replace('\\\\', '\\'))
+    require(sorted(executed) == sorted(item.replace('\\\\', '\\') for item in expected),
+            'database tests did not execute exactly once')
+    return selection['inventory_sha256']
+
+
 def verify(plan, root, revision, run_id, attempt, needs):
     require(set(needs) == {'plan', 'test'} and
             all(job.get('result') == 'success' for job in needs.values()),
@@ -29,6 +58,7 @@ def verify(plan, root, revision, run_id, attempt, needs):
     require(bool(expected), 'full plan is empty')
     seen = set()
     inventories = []
+    database_inventories = []
     for path in root.glob('*/ci/*/result.json'):
         data = json.loads(path.read_text())
         key = (data.get('task'), data.get('shard'))
@@ -84,6 +114,8 @@ def verify(plan, root, revision, run_id, attempt, needs):
                 if not (task == 'lifecycle' and shard == '1/3'):
                     require(not list(junit.iter('failure')) and not list(junit.iter('error')),
                             'JUnit reports unsuccessful tests')
+                if task == 'database':
+                    database_inventories.append(verify_database(nested.parent / 'container', shard))
             if task == 'lifecycle' and shard == '1/3':
                 require(result.get('task') == 'unit' and code == 1,
                         'failure fixture must fail with exit 1')
@@ -101,6 +133,7 @@ def verify(plan, root, revision, run_id, attempt, needs):
             else:
                 require(code == 0, f'nested task failed: {nested}')
     require(seen == expected, f'missing task shards: {sorted(expected - seen)}')
+    require(len(set(database_inventories)) <= 1, 'database shards used conflicting inventories')
     if inventories:
         ids = [identifier for inventory in inventories for identifier in inventory['selected']]
         require(len(ids) == len(set(ids)) and all(

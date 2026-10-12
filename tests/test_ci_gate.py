@@ -1,5 +1,6 @@
 """The final gate rejects incomplete, stale and unsuccessful task evidence."""
 import importlib.util
+import hashlib
 import json
 import tempfile
 import unittest
@@ -169,6 +170,34 @@ class GateTests(unittest.TestCase):
                               ''.join('test-start: ' + item + '\n' for item in starts))
             with self.assertRaises(ValueError):
                 self.verify()
+
+    def test_database_shard_requires_its_inventory_selection_and_junit(self):
+        container = self.nested.parent / 'container'
+        ids = ['Tests\\Database\\Probe::test_a#0', 'Tests\\Database\\Probe::test_a#1',
+               'Tests\\Database\\Probe::test_b']
+        source = ('<testSuite xmlns="https://xml.phpunit.de/testSuite">' +
+                  ''.join('<testMethod id="' + item + '"/>' for item in ids) +
+                  '</testSuite>').encode()
+        (container / 'database-inventory.xml').write_bytes(source)
+        selection = dict(shard='1/2', inventory_sha256=hashlib.sha256(source).hexdigest(),
+                         discovered=3, selected=ids[:2])
+        metadata = container / 'database-selection.json'
+        metadata.write_text(json.dumps(selection))
+        (container / 'junit.xml').write_text(
+            '<testsuite><testcase class="Tests\\Database\\Probe" name="test_a with data set #0"/>'
+            '<testcase class="Tests\\Database\\Probe" name="test_a with data set #1"/></testsuite>')
+        self.gate.verify_database(container, '1/2')
+        for field, value in [('inventory_sha256', '0' * 64), ('discovered', 2),
+                             ('shard', '2/2'), ('selected', ids[2:])]:
+            with self.subTest(field=field):
+                metadata.write_text(json.dumps({**selection, field: value}))
+                with self.assertRaises(ValueError):
+                    self.gate.verify_database(container, '1/2')
+        metadata.write_text(json.dumps(selection))
+        (container / 'junit.xml').write_text(
+            '<testsuite><testcase class="Tests\\Database\\Probe" name="test_a with data set #0"/></testsuite>')
+        with self.assertRaises(ValueError):
+            self.gate.verify_database(container, '1/2')
 
 
 if __name__ == '__main__':
