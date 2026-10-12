@@ -7,6 +7,7 @@ use App\Application\MinerIdentity;
 use App\Application\WorkflowLeases;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
+use App\Infrastructure\MinerAgent\Client;
 use App\Infrastructure\MinerAgent\ReplayMutations;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -229,5 +230,33 @@ class ExactTargetTest extends TestCase
         $this->assertSame($id, $service->plan($target['actor'], $target['run'], 'firmware', [], $key, $destination));
         $this->assertSame('unsupported', $service->execute($id)['code']);
         $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_another_approved_action_cannot_run_while_target_readback_is_in_progress(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $first = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $second = $service->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+        $adapter = new class($second) extends ReplayMutations
+        {
+            public ?array $otherResult = null;
+
+            public function __construct(private string $other) {}
+
+            public function client(string $runId, \Closure $cancelled): Client
+            {
+                if ($this->otherResult === null) {
+                    $this->otherResult = app(ExactTargets::class)->execute($this->other);
+                }
+
+                return parent::client($runId, $cancelled);
+            }
+        };
+        $this->app->instance(ReplayMutations::class, $adapter);
+        $this->assertSame('verified', $service->execute($first)['state']);
+        $this->assertSame('blocked', $adapter->otherResult['state']);
+        $this->assertSame('busy', $adapter->otherResult['code']);
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
     }
 }
