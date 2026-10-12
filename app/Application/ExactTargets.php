@@ -40,7 +40,7 @@ class ExactTargets
             $previous = DB::table('target_manifests')->where('idempotency_key', $key)->first();
             if ($previous !== null) {
                 $document = $this->document($previous);
-                if ($document['workflow_id'] !== $runId || $document['action'] !== $action || $document['payload_hash'] !== $payloadHash || $document['authorization']['actor_id'] !== $actor->getKey() || $document['destination'] !== $destination) {
+                if ($document['workflow_id'] !== $runId || $document['action'] !== $action || $document['payload_hash'] !== $payloadHash || $document['authorization']['actor_id'] !== $actor->getKey() || Contract::canonicalJson($document['destination']) !== Contract::canonicalJson($destination)) {
                     throw new WorkflowFailure('changed_plan');
                 }
 

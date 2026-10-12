@@ -61,13 +61,14 @@ class ReplayMutations
         TargetManifest::validate($document);
         TargetManifest::payload($document['action'], $payload);
         $key = (string) config('app.key');
-        if (! hash_equals(TargetManifest::sign($document, $key), $manifest->signature) || ! hash_equals(TargetManifest::payloadHash($payload, $key), $document['payload_hash'])) {
+        if ($document['id'] !== $manifest->id || $document['workflow_id'] !== $manifest->workflow_id || ! hash_equals(TargetManifest::sign($document, $key), $manifest->signature) || ! hash_equals(TargetManifest::payloadHash($payload, $key), $document['payload_hash'])) {
             throw new WorkflowFailure('invalid_manifest');
         }
         if (! in_array($document['action'], ['pool_replace', 'settings_apply', 'resume', 'pause'], true)) {
             throw new WorkflowFailure('unsupported');
         }
         $actor = User::query()->findOrFail($document['authorization']['actor_id']);
+        Gate::forUser($actor)->authorize('workflow-approval');
         Gate::forUser($actor)->authorize('replay-mutation');
 
         return app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadlineMs, $key): array {
