@@ -141,7 +141,7 @@ class WorkflowScheduler
                 return null;
             }
             try {
-                $actor = User::findOrFail($run->actor_id);
+                $actor = User::query()->findOrFail($run->actor_id);
                 $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
                 $lease = app(WorkflowLeases::class)->acquire($actor, $run->miner_id, $run->slot_id, $snapshot['identity']['mac_address'], $run->id, 60);
                 app(WorkflowLeases::class)->renew($lease['id'], $lease['mac_fence'], $lease['slot_fence'], 60);
