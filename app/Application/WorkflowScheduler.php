@@ -29,20 +29,20 @@ class WorkflowScheduler
             $this->registry();
             $run = DB::table('workflow_runs')->where('id', $runId)->lockForUpdate()->first();
             abort_unless($run !== null, 404);
-            if ($run->completed_at !== null || $run->schema_version !== WorkflowState::VERSION) {
-                throw new WorkflowFailure('inactive_workflow');
-            }
-            if ($request->mutation && DB::table('workflow_actions')->where('workflow_id', $runId)->where('state', 'unknown')->exists()) {
-                throw new WorkflowFailure('unknown_outcome');
-            }
-            $hash = hash('sha256', json_encode([$run->version, $request->operation, $request->input, $dueAt->format('Y-m-d H:i:s.v')], JSON_THROW_ON_ERROR));
             $previous = DB::table('workflow_actions')->where('workflow_id', $runId)->where('idempotency_key', $key)->first();
+            $hash = hash('sha256', json_encode([$previous->workflow_version ?? $run->version, $request->operation, $request->input, $dueAt->format('Y-m-d H:i:s.v')], JSON_THROW_ON_ERROR));
             if ($previous !== null) {
                 if (! hash_equals($previous->request_hash, $hash)) {
                     throw new WorkflowFailure('idempotency_conflict');
                 }
 
                 return $previous->id;
+            }
+            if ($run->completed_at !== null || $run->schema_version !== WorkflowState::VERSION) {
+                throw new WorkflowFailure('inactive_workflow');
+            }
+            if ($request->mutation && DB::table('workflow_actions')->where('workflow_id', $runId)->where('state', 'unknown')->where('operation', $request->operation === 'print_submit' ? '=' : '!=', 'print_submit')->exists()) {
+                throw new WorkflowFailure('unknown_outcome');
             }
             $id = (string) Str::ulid();
             DB::table('workflow_actions')->insert(['id' => $id, 'workflow_id' => $runId, 'workflow_version' => $run->version, 'operation' => $request->operation, 'input' => json_encode($request->input, JSON_THROW_ON_ERROR), 'request_hash' => $hash, 'idempotency_key' => $key, 'transition_key' => (string) Str::uuid(), 'mutation' => $request->mutation, 'state' => 'pending', 'due_at' => $dueAt->format('Y-m-d H:i:s.v'), 'expires_at' => $dueAt->copy()->addSeconds(60)->format('Y-m-d H:i:s.v'), 'created_at' => now()]);
@@ -88,12 +88,18 @@ class WorkflowScheduler
             $this->enqueue($action->id);
         }
         foreach (DB::table('workflow_runs')->whereNull('completed_at')->whereNull('outcome')->whereIn('state', ['draft', 'identity_review'])->orderBy('id')->cursor() as $run) {
-            $operation = $run->state === 'draft' ? 'intake' : 'review_identity';
-            $key = hash('sha256', $run->id.':'.$run->version.':'.$operation);
-            $previous = DB::table('workflow_actions')->where('workflow_id', $run->id)->where('idempotency_key', $key)->first();
-            if ($previous === null) {
-                $this->schedule($run->id, $operation, [], $key, Carbon::parse($run->updated_at));
-            }
+            DB::transaction(function () use ($run): void {
+                $this->registry();
+                $current = DB::table('workflow_runs')->where('id', $run->id)->lockForUpdate()->first();
+                if ($current === null || $current->completed_at !== null || $current->outcome !== null || ! in_array($current->state, ['draft', 'identity_review'], true)) {
+                    return;
+                }
+                $operation = $current->state === 'draft' ? 'intake' : 'review_identity';
+                $key = hash('sha256', $current->id.':'.$current->version.':'.$operation);
+                if (! DB::table('workflow_actions')->where('workflow_id', $current->id)->where('idempotency_key', $key)->exists()) {
+                    $this->schedule($current->id, $operation, [], $key, now());
+                }
+            });
         }
     }
 
@@ -134,7 +140,7 @@ class WorkflowScheduler
             if (DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'running')->where('id', '!=', $actionId)->exists()) {
                 return null;
             }
-            if ($action->mutation && DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'unknown')->exists()) {
+            if ($action->mutation && DB::table('workflow_actions')->where('workflow_id', $run->id)->where('state', 'unknown')->where('operation', $action->operation === 'print_submit' ? '=' : '!=', 'print_submit')->exists()) {
                 $this->record($action, 'unknown_outcome', []);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
 

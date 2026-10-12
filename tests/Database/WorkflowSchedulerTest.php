@@ -188,4 +188,67 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
         $this->assertSame(0, DB::table('workflow_leases')->whereNotNull('claim_id')->count());
     }
+
+    public function test_restart_reconciliation_gives_new_actions_a_fresh_original_window(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        try {
+            foreach (['intake', 'review_identity'] as $operation) {
+                Carbon::setTestNow(now()->addSeconds(61));
+                $scheduler->reconcile();
+                $action = DB::table('workflow_actions')->where('workflow_id', $id)->where('operation', $operation)->first();
+                $this->assertTrue(Carbon::parse($action->expires_at)->greaterThan(now()));
+                $scheduler->run($action->id);
+                $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+            }
+            $this->assertSame('ready', DB::table('workflow_runs')->where('id', $id)->value('state'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_scheduling_retry_returns_the_original_action_after_its_transition(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $key = (string) Str::uuid();
+        $due = now();
+        $action = $scheduler->schedule($id, 'intake', [], $key, $due);
+        $scheduler->run($action);
+        $this->assertSame($action, $scheduler->schedule($id, 'intake', [], $key, $due));
+        $this->assertSame(1, DB::table('workflow_actions')->count());
+        foreach ([['review_identity', $due], ['intake', $due->copy()->addSecond()]] as [$operation, $changedDue]) {
+            try {
+                $scheduler->schedule($id, $operation, [], $key, $changedDue);
+                $this->fail('A changed request reused an action key.');
+            } catch (WorkflowFailure $failure) {
+                $this->assertSame('idempotency_conflict', $failure->getMessage());
+            }
+        }
+    }
+
+    public function test_unknown_print_submission_does_not_block_new_or_queued_final_pause(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $queued = $scheduler->schedule($id, 'pause', [], (string) Str::uuid(), now());
+        $print = $scheduler->schedule($id, 'print_submit', [], (string) Str::uuid(), now());
+        DB::table('workflow_actions')->where('id', $print)->update(['state' => 'unknown']);
+        $new = $scheduler->schedule($id, 'pause', [], (string) Str::uuid(), now());
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];
+            }
+        });
+        foreach ([$queued, $new] as $action) {
+            $scheduler->run($action);
+            $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        }
+        $this->assertSame('unknown', DB::table('workflow_actions')->where('id', $print)->value('state'));
+        $this->expectException(WorkflowFailure::class);
+        $scheduler->schedule($id, 'print_submit', [], (string) Str::uuid(), now());
+    }
 }
