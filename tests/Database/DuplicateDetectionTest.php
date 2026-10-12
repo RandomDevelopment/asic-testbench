@@ -186,4 +186,15 @@ class DuplicateDetectionTest extends TestCase
         $this->assertSame(2, $summary['result_count']);
         $this->assertNull($summary['latest']);
     }
+
+    public function test_a_new_current_observation_requires_review_before_a_new_start(): void
+    {
+        $target = $this->workflowTarget();
+        $current = app(MinerIdentity::class)->match($target['actor'], $this->observation($target['actor'], [], '192.0.2.2'));
+        $service = app(DuplicateDetection::class);
+        $this->assertTrue($service->inspect($target['decision']['id'])['blocked']);
+        $this->assertFalse($service->inspect($current['id'])['blocked']);
+        $this->expectException(WorkflowFailure::class);
+        $service->start($target['actor'], $target['decision']['id'], $target['slot'], $target['profile'], (string) Str::uuid());
+    }
 }
