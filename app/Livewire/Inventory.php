@@ -114,6 +114,8 @@ class Inventory extends Component
         $this->reason = '';
         $this->workflowKey = (string) Str::uuid();
         $this->workflowId = '';
+        $this->workflowSlot = '';
+        $this->workflowProfile = '';
     }
 
     public function resolve(MinerIdentity $identity): void
@@ -127,6 +129,8 @@ class Inventory extends Component
         $this->reason = '';
         $this->workflowKey = (string) Str::uuid();
         $this->workflowId = '';
+        $this->workflowSlot = '';
+        $this->workflowProfile = '';
     }
 
     public function startAttempt(DuplicateDetection $detection): void

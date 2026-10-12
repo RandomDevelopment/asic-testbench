@@ -90,6 +90,19 @@ class DuplicateDetectionTest extends TestCase
         $this->assertSame(2, DB::table('workflow_runs')->count());
     }
 
+    public function test_another_candidate_review_requires_fresh_workflow_selections(): void
+    {
+        $target = $this->workflowTarget();
+        $next = $this->observation($target['actor'], ['mac_address' => '020000000002', 'serial_number' => 'synthetic-other', 'controller_id' => 'synthetic-other-controller']);
+        Livewire::actingAs($target['actor'])->test(Inventory::class)
+            ->set('candidate', $target['candidate'])->call('review')
+            ->set('workflowSlot', $target['slot'])->set('workflowProfile', $target['profile'])
+            ->set('candidate', $next)->call('review')->assertHasNoErrors()
+            ->assertSet('workflowSlot', '')->assertSet('workflowProfile', '')
+            ->call('startAttempt')->assertHasErrors(['workflowSlot' => 'required', 'workflowProfile' => 'required']);
+        $this->assertSame(0, DB::table('workflow_runs')->count());
+    }
+
     public function test_one_matching_identifier_is_a_probable_match_and_still_blocks_start(): void
     {
         $target = $this->workflowTarget();
