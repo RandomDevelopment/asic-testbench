@@ -215,7 +215,7 @@ class WorkflowScheduler
             if ($current === null || $current->state !== 'running' || $current->attempt_token !== $action->attempt_token) {
                 return;
             }
-            if (! $noEffect && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
+            if ((! $current->mutation || ! $noEffect) && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
                 $code = $current->mutation ? 'unknown' : 'timeout';
             }
             if ($code === 'success') {
