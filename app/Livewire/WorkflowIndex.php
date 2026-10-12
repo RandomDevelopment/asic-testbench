@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
+use App\Domain\LeaseFailure;
 use App\Domain\WorkflowFailure;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -61,7 +62,7 @@ class WorkflowIndex extends Component
         abort_unless(DB::table('workflow_actions')->where('id', $this->selectedAction)->where('workflow_id', $this->runId)->exists(), 404);
         try {
             $scheduler->cancel($this->actor(), $this->selectedAction);
-        } catch (WorkflowFailure) {
+        } catch (LeaseFailure|WorkflowFailure) {
             throw ValidationException::withMessages(['selectedAction' => 'The workflow changed or cannot be cancelled safely. Reload its current state.']);
         }
         $this->version = (int) DB::table('workflow_runs')->where('id', $this->runId)->value('version');
