@@ -579,6 +579,84 @@ class WorkflowSchedulerTest extends TestCase
         }
     }
 
+    public function test_identity_review_rechecks_its_frozen_decision_at_completion(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $scheduler->run(DB::table('workflow_actions')->where('operation', 'intake')->value('id'));
+        $actor = User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        $candidate = $this->observation($actor, [], '192.0.2.2');
+        $this->app->instance(WorkflowExecutor::class, new class($candidate) extends WorkflowExecutor
+        {
+            public function __construct(private string $candidate) {}
+
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                $result = parent::execute($action, $run, $remainingMs, $cancelled);
+                app(MinerIdentity::class)->match(User::findOrFail($run->actor_id), $this->candidate);
+
+                return $result;
+            }
+        });
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->where('operation', 'review_identity')->value('id');
+        $scheduler->run($action);
+        $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertSame('identity_conflict', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+        $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+    }
+
+    public function test_an_aged_required_action_can_be_cancelled_with_safe_renewed_ownership(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->value('id');
+        $actor = User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        Carbon::setTestNow(now()->addSeconds(61));
+        try {
+            $scheduler->cancel($actor, $action);
+            $this->assertSame('cancelled', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $this->assertSame($actor->getKey(), DB::table('workflow_action_cancellations')->where('action_id', $action)->value('actor_id'));
+            $this->assertSame('ABORTED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_a_post_claim_identity_conflict_remains_recoverable_after_resolution(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $scheduler->run(DB::table('workflow_actions')->where('operation', 'intake')->value('id'));
+        $run = DB::table('workflow_runs')->where('id', $id)->first();
+        $actor = User::findOrFail($run->actor_id);
+        $candidate = $this->observation($actor, ['serial_number' => 'synthetic-replacement', 'controller_id' => 'synthetic-replacement-controller']);
+        $state = new \stdClass;
+        $this->app->instance(WorkflowExecutor::class, new class($candidate, $state) extends WorkflowExecutor
+        {
+            public function __construct(private string $candidate, private \stdClass $state) {}
+
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                $this->state->decision = app(MinerIdentity::class)->match(User::findOrFail($run->actor_id), $this->candidate);
+
+                return parent::execute($action, $run, $remainingMs, $cancelled);
+            }
+        });
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->where('operation', 'review_identity')->value('id');
+        $scheduler->run($action);
+        $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertSame('identity_conflict', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+        app(MinerIdentity::class)->resolve($actor, $state->decision['id'], $run->miner_id, 'Synthetic reviewed replacement', 'replacement');
+        $scheduler->reconcile();
+        $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+        $this->assertSame('finalizing', DB::table('workflow_runs')->where('id', $id)->value('state'));
+    }
+
     public function test_exhausted_initial_reads_finalize_blocked_without_extending_the_original_window(): void
     {
         $id = $this->workflow();

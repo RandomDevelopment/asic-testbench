@@ -41,9 +41,7 @@ class WorkflowExecutor
         }
         if ($action->operation === 'review_identity' && $run->state === 'identity_review') {
             app(Profiles::class)->configuration($run->profile_version_id);
-            $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
-            $current = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
-            if ($current === null || $current->decision_id !== $snapshot['decision_id'] || app(MinerHistory::class)->conflicts($run->miner_id)->isNotEmpty()) {
+            if (! $this->identityMatches($run)) {
                 return ['state' => 'finalizing', 'reason' => 'identity_conflict', 'outcome' => 'BLOCKED', 'safety_state' => null];
             }
 
@@ -51,5 +49,13 @@ class WorkflowExecutor
         }
         // Later issue owners implement their typed operation here, with their own evidence tests.
         throw new WorkflowFailure('unsupported');
+    }
+
+    public function identityMatches(\stdClass $run): bool
+    {
+        $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
+        $current = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
+
+        return $current !== null && $current->decision_id === $snapshot['decision_id'] && app(MinerHistory::class)->conflicts($run->miner_id)->isEmpty();
     }
 }

@@ -134,6 +134,7 @@ class WorkflowScheduler
                 };
                 $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
                 if ($stage !== null && $run !== null && $run->state === $stage && $run->version === $action->workflow_version && $run->outcome === null) {
+                    $this->renewLease($run);
                     app(Workflows::class)->abort($actor, $run->id, $run->version, $action->transition_key);
                 }
             }
@@ -220,6 +221,9 @@ class WorkflowScheduler
                         if ($currentRun === null || $currentRun->completed_at !== null || $currentRun->version !== $action->workflow_version || $currentRun->lease_claim_id !== $action->lease_claim_id || $currentRun->mac_fence !== $action->mac_fence || $currentRun->slot_fence !== $action->slot_fence) {
                             throw new WorkflowFailure('stale');
                         }
+                        if ($action->operation === 'review_identity' && ($result['state'] ?? null) === 'ready' && ! app(WorkflowExecutor::class)->identityMatches($currentRun)) {
+                            throw new WorkflowFailure('identity_conflict');
+                        }
                         $artifact = $this->record($current, 'success', $result);
                         if (($result['state'] ?? null) !== null) {
                             app(Workflows::class)->advance($action->workflow_id, $action->workflow_version, $result['state'], $result['reason'], $action->transition_key, [$artifact], $result['outcome'], $action->attempt_token, $result['safety_state']);
@@ -227,8 +231,9 @@ class WorkflowScheduler
                             app(WorkflowLeases::class)->run($action->lease_claim_id, $action->mac_fence, $action->slot_fence, fn () => null);
                         }
                     });
-                } catch (LeaseFailure|WorkflowFailure) {
-                    $code = $current->mutation ? 'unknown' : 'stale';
+                } catch (LeaseFailure|WorkflowFailure $failure) {
+                    $identityFailure = in_array($current->operation, ['intake', 'review_identity'], true) && ($failure instanceof LeaseFailure || in_array($failure->getMessage(), ['identity_conflict', 'stale_lease'], true));
+                    $code = $current->mutation ? 'unknown' : ($identityFailure ? 'identity_conflict' : 'stale');
                 }
             }
             if ($code !== 'success') {
