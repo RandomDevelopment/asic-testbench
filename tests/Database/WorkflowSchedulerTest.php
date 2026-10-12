@@ -11,6 +11,7 @@ use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
 use App\Jobs\ExecuteWorkflowAction;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -403,7 +404,7 @@ class WorkflowSchedulerTest extends TestCase
             $this->assertSame(2, DB::table('jobs')->count());
             $job = Queue::connection()->pop();
             $this->assertNotNull($job);
-            $this->assertNotSame($reserved, $job->getJobId());
+            $this->assertNotSame((string) $reserved, $job->getJobId());
             (new ExecuteWorkflowAction($action->id))->setJob($job)->handle($scheduler);
             $scheduler->run($action->id, 0);
             $this->assertSame('identity_review', DB::table('workflow_runs')->where('id', $id)->value('state'));
@@ -442,7 +443,7 @@ class WorkflowSchedulerTest extends TestCase
             $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
             (require database_path('migrations/2026_10_12_010001_create_workflow_action_expirations.php'))->up();
             $this->assertSame($expiry->document, DB::table('workflow_action_expirations')->where('id', $expiry->id)->value('document'));
-            $this->expectException(\Illuminate\Database\QueryException::class);
+            $this->expectException(QueryException::class);
             DB::table('workflow_action_expirations')->where('id', $expiry->id)->update(['code' => 'success']);
         } finally {
             Carbon::setTestNow();
