@@ -7,6 +7,7 @@ use App\Application\Profiles;
 use App\Application\WorkflowExecutor;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
+use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
 use App\Jobs\ExecuteWorkflowAction;
 use App\Models\User;
@@ -84,7 +85,7 @@ class WorkflowSchedulerTest extends TestCase
         $scheduler = app(WorkflowScheduler::class);
         $scheduler->reconcile();
         DB::table('jobs')->delete();
-        Carbon::setTestNow(now()->addSeconds(61));
+        Carbon::setTestNow(now()->addSeconds(WorkflowAction::WINDOW_SECONDS + 1));
         try {
             $scheduler->reconcile();
             $scheduler->reconcile();
@@ -186,7 +187,7 @@ class WorkflowSchedulerTest extends TestCase
         $scheduler->run($action);
         $this->assertSame('cancelled', DB::table('workflow_actions')->where('id', $action)->value('state'));
         $expired = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), now());
-        Carbon::setTestNow(now()->addSeconds(61));
+        Carbon::setTestNow(now()->addSeconds(WorkflowAction::WINDOW_SECONDS + 1));
         try {
             $scheduler->run($expired);
             $this->assertSame('failed', DB::table('workflow_actions')->where('id', $expired)->value('state'));
@@ -381,6 +382,73 @@ class WorkflowSchedulerTest extends TestCase
         }
     }
 
+    public function test_dead_reservation_is_rebuilt_before_the_action_window_expires(): void
+    {
+        $id = $this->workflow();
+        config(['queue.default' => 'database']);
+        Queue::swap($this->realQueue);
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->first();
+        $reserved = DB::table('jobs')->value('id');
+        DB::table('jobs')->where('id', $reserved)->update(['reserved_at' => now()->getTimestamp()]);
+        $scheduler->reconcile();
+        $this->assertSame(1, DB::table('jobs')->count());
+        Carbon::setTestNow(now()->addSeconds(61));
+        try {
+            $scheduler->reconcile();
+            $this->assertSame('pending', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+            $this->assertSame(2, DB::table('jobs')->count());
+            $scheduler->reconcile();
+            $this->assertSame(2, DB::table('jobs')->count());
+            $job = Queue::connection()->pop();
+            $this->assertNotNull($job);
+            $this->assertNotSame($reserved, $job->getJobId());
+            (new ExecuteWorkflowAction($action->id))->setJob($job)->handle($scheduler);
+            $scheduler->run($action->id, 0);
+            $this->assertSame('identity_review', DB::table('workflow_runs')->where('id', $id)->value('state'));
+            $this->assertSame(1, DB::table('workflow_action_results')->where('action_id', $action->id)->count());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_expiry_after_a_retry_preserves_separate_timeout_evidence(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('retryable');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'intake', [], (string) Str::uuid(), Carbon::now());
+        $scheduler->run($action);
+        $prior = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        Carbon::setTestNow(Carbon::parse(DB::table('workflow_actions')->where('id', $action)->value('expires_at'))->addSecond());
+        try {
+            $scheduler->reconcile();
+            $scheduler->reconcile();
+            $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $this->assertSame('retryable', DB::table('workflow_action_results')->where('id', $prior->id)->value('code'));
+            $this->assertSame(1, DB::table('workflow_action_expirations')->where('action_id', $action)->count());
+            $expiry = DB::table('workflow_action_expirations')->where('action_id', $action)->first();
+            $this->assertSame('timeout', json_decode($expiry->document, true)['code']);
+            $this->assertSame(hash('sha256', $expiry->document), $expiry->content_hash);
+            $event = DB::table('workflow_events')->where('workflow_id', $id)->where('reason', 'timeout')->first();
+            $this->assertSame([['ref' => 'workflow-action-expirations/'.$expiry->id, 'sha256' => $expiry->content_hash]], json_decode($event->evidence, true));
+            $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+            (require database_path('migrations/2026_10_12_010001_create_workflow_action_expirations.php'))->up();
+            $this->assertSame($expiry->document, DB::table('workflow_action_expirations')->where('id', $expiry->id)->value('document'));
+            $this->expectException(\Illuminate\Database\QueryException::class);
+            DB::table('workflow_action_expirations')->where('id', $expiry->id)->update(['code' => 'success']);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_cancellation_after_a_retry_retains_the_actor_and_prior_attempt(): void
     {
         $id = $this->workflow();
@@ -496,7 +564,7 @@ class WorkflowSchedulerTest extends TestCase
         $scheduler->reconcile();
         $action = DB::table('workflow_actions')->first();
         Queue::fake();
-        Carbon::setTestNow(now()->addSeconds(61));
+        Carbon::setTestNow(now()->addSeconds(WorkflowAction::WINDOW_SECONDS + 1));
         try {
             $scheduler->reconcile();
             $scheduler->reconcile();
