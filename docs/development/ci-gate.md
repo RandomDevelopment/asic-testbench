@@ -3,7 +3,7 @@
 Related issue: [#93](https://github.com/RandomDevelopment/asic-testbench/issues/93).
 
 Every same-repository pull request runs the full `scripts/ci/plan.json` inventory,
-including drafts, without path filters. Fork pull requests cannot execute on
+including drafts and base-branch edits, without path filters. Fork pull requests cannot execute on
 the private `docker-ci` pool. Their final gate fails because trusted full
 validation is unavailable. A maintainer must move reviewed fork work onto an
 eligible repository branch before it can satisfy this check.

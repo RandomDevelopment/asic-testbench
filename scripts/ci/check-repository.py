@@ -90,7 +90,7 @@ if [line.strip() for line in workflow.splitlines() if line.strip().startswith("r
     "runs-on: ubuntu-latest", "runs-on: docker-ci", "runs-on: ubuntu-latest",
 ]:
     errors.append("workflow runners must be exactly ubuntu-latest and docker-ci")
-if top_level_block(workflow, "on:") != ["on:", "  workflow_dispatch:", "  pull_request:", "    types: [opened, reopened, synchronize, ready_for_review]"]:
+if top_level_block(workflow, "on:") != ["on:", "  workflow_dispatch:", "  pull_request:", "    types: [opened, reopened, synchronize, ready_for_review, edited]"]:
     errors.append("workflow must validate dispatched runs and every eligible PR head")
 if top_level_block(workflow, "permissions:") != ["permissions:", "  contents: read"]:
     errors.append("workflow permissions must be exactly contents: read")

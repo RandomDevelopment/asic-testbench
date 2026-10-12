@@ -13,6 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GateTests(unittest.TestCase):
+    def test_base_edits_trigger_new_validation(self):
+        workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
+        trigger = workflow.split('  pull_request:\n', 1)[1].split('\n\n', 1)[0]
+        self.assertIn('edited', trigger)
+
     def setUp(self):
         spec = importlib.util.spec_from_file_location('ci_gate', ROOT / 'scripts/ci/gate.py')
         self.gate = importlib.util.module_from_spec(spec)
