@@ -137,6 +137,9 @@ for required in ["fast|full", "COMPOSE_PROJECT_NAME", "trap cleanup EXIT", "./sc
 for forbidden in ["docker system prune", "container_name", "network_mode: host"]:
     if forbidden in runner:
         errors.append(f"run.sh contains forbidden text: {forbidden}")
+cleanup_path = ROOT / "scripts/ci/cleanup-repository.sh"
+if not cleanup_path.is_file() or "down --remove-orphans --volumes" not in cleanup_path.read_text():
+    errors.append("repository cleanup helper must tear down owned resources")
 
 if errors:
     print("Repository contract validation failed:", file=sys.stderr)
