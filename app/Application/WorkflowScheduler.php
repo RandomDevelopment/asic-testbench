@@ -59,6 +59,11 @@ class WorkflowScheduler
             if ($action === null || $action->state !== 'pending') {
                 return;
             }
+            if (Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) || $action->attempts >= 3) {
+                DB::afterCommit(fn () => $this->run($actionId, $action->attempts));
+
+                return;
+            }
             $queue = Queue::connection();
             if ($queue instanceof DatabaseQueue) {
                 if ($queue->getDatabase() !== DB::connection()) {
@@ -133,6 +138,7 @@ class WorkflowScheduler
             if (Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) || $action->attempts >= 3) {
                 $this->record($action, 'timeout', []);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
+                $this->finalizeReadFailure($action, 'timeout');
 
                 return null;
             }
@@ -220,6 +226,8 @@ class WorkflowScheduler
             DB::table('workflow_actions')->where('id', $current->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => $retry ? now()->addSeconds(2) : $current->due_at]);
             if ($retry) {
                 DB::afterCommit(fn () => $this->enqueue($current->id));
+            } elseif ($state === 'failed') {
+                $this->finalizeReadFailure($current, $code);
             }
         });
     }
@@ -239,8 +247,36 @@ class WorkflowScheduler
         $this->record($action, 'interrupted', []);
         $state = $action->mutation ? 'unknown' : ($action->attempts >= 3 || Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
         DB::table('workflow_actions')->where('id', $action->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
+        if ($state === 'failed') {
+            $this->finalizeReadFailure($action, 'timeout');
+        }
 
         return true;
+    }
+
+    private function finalizeReadFailure(\stdClass $action, string $code): void
+    {
+        $stage = match ($action->operation) {
+            'intake' => 'draft',
+            'review_identity' => 'identity_review',
+            default => null,
+        };
+        if ($action->mutation || $stage === null) {
+            return;
+        }
+        $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+        if ($run === null || $run->completed_at !== null || $run->outcome !== null || $run->version !== $action->workflow_version || $run->state !== $stage) {
+            return;
+        }
+        $artifact = $this->record($action, $code, []);
+        try {
+            $snapshot = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
+            $lease = app(WorkflowLeases::class)->acquire(User::findOrFail($run->actor_id), $run->miner_id, $run->slot_id, $snapshot['identity']['mac_address'], $run->id, 60);
+            DB::table('workflow_runs')->where('id', $run->id)->update(['lease_claim_id' => $lease['id'], 'mac_fence' => $lease['mac_fence'], 'slot_fence' => $lease['slot_fence']]);
+            app(Workflows::class)->advance($run->id, $run->version, 'finalizing', in_array($code, ['timeout', 'retryable'], true) ? 'timeout' : 'internal_error', $action->transition_key, [$artifact], 'BLOCKED', $action->attempt_token ?? (string) Str::uuid());
+        } catch (LeaseFailure|WorkflowFailure) {
+            // Identity or fencing recovery must not be bypassed to finalize a read.
+        }
     }
 
     /** @param array<string, mixed> $result
