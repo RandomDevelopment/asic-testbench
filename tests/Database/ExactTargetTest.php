@@ -383,6 +383,19 @@ class ExactTargetTest extends TestCase
         $this->assertSame('verified', app(ExactTargets::class)->execute($id)['state']);
     }
 
+    public function test_retained_legacy_model_label_can_verify_an_exact_target(): void
+    {
+        $target = $this->workflowTarget(['model' => null]);
+        $link = DB::table('miner_identity_links')->where('miner_id', $target['miner'])->first();
+        $facts = json_decode($link->facts, true);
+        $facts['model'] = 'Antminer S21 Pro';
+        DB::table('miner_identity_links')->where('id', $link->id)->update(['facts' => json_encode($facts)]);
+        DB::table('miners')->where('id', $target['miner'])->update(['model' => $facts['model']]);
+        $run = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        $id = app(ExactTargets::class)->plan($target['actor'], $run, 'resume', [], (string) Str::uuid());
+        $this->assertSame('verified', app(ExactTargets::class)->execute($id)['state']);
+    }
+
     public function test_fresh_location_review_preserves_independent_observed_mismatch(): void
     {
         $target = $this->workflow();
