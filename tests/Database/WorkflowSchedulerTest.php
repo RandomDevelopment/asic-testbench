@@ -582,6 +582,67 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertSame('retryable', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
     }
 
+    public function test_cancelling_a_running_mutation_records_unknown_attempt_evidence(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'pause', [], (string) Str::uuid(), now());
+        DB::table('workflow_actions')->where('id', $action)->update(['state' => 'running', 'attempts' => 1, 'attempt_token' => (string) Str::uuid(), 'attempt_deadline_at' => now()->addSeconds(10)]);
+        $actor = User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        $scheduler->cancel($actor, $action);
+        $this->assertSame('unknown', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        $this->assertSame('unknown', $result->code);
+        $this->assertSame('unknown', json_decode($result->document, true)['code']);
+        $this->assertSame($actor->getKey(), json_decode($result->document, true)['result']['actor_id']);
+        $this->assertSame($actor->getKey(), DB::table('workflow_action_cancellations')->where('action_id', $action)->value('actor_id'));
+        $this->expectException(WorkflowFailure::class);
+        $scheduler->schedule($id, 'resume', [], (string) Str::uuid(), now());
+    }
+
+    public function test_lease_rejection_between_attempts_preserves_the_prior_result_and_terminal_diagnosis(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('retryable');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->first();
+        $scheduler->run($action->id);
+        $prior = DB::table('workflow_action_results')->where('action_id', $action->id)->first();
+        $run = DB::table('workflow_runs')->where('id', $id)->first();
+        DB::table('bench_slots')->where('id', $run->slot_id)->update(['active_miner_id' => null]);
+        Carbon::setTestNow(now()->addSeconds(3));
+        try {
+            $scheduler->run($action->id);
+            $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+            $this->assertSame(1, DB::table('workflow_actions')->where('id', $action->id)->value('attempts'));
+            $this->assertSame($prior->document, DB::table('workflow_action_results')->where('id', $prior->id)->value('document'));
+            $rejected = DB::table('workflow_action_rejections')->where('action_id', $action->id)->first();
+            $this->assertSame('identity_conflict', $rejected->code);
+            $this->assertSame('slot_mismatch', json_decode($rejected->document, true)['result']['lease_reason']);
+            $this->assertSame(hash('sha256', $rejected->document), $rejected->content_hash);
+            DB::table('bench_slots')->where('id', $run->slot_id)->update(['active_miner_id' => $run->miner_id]);
+            $scheduler->reconcile();
+            $scheduler->reconcile();
+            $this->assertSame(1, DB::table('workflow_action_rejections')->where('action_id', $action->id)->count());
+            $event = DB::table('workflow_events')->where('workflow_id', $id)->where('to_state', 'finalizing')->first();
+            $this->assertSame('identity_conflict', $event->reason);
+            $this->assertSame([['ref' => 'workflow-action-rejections/'.$rejected->id, 'sha256' => $rejected->content_hash]], json_decode($event->evidence, true));
+            (require database_path('migrations/2026_10_12_010002_create_workflow_action_rejections.php'))->up();
+            $this->assertSame($rejected->document, DB::table('workflow_action_rejections')->where('id', $rejected->id)->value('document'));
+            $this->expectException(QueryException::class);
+            DB::table('workflow_action_rejections')->where('id', $rejected->id)->update(['code' => 'success']);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_serialized_pending_delivery_releases_within_its_original_window(): void
     {
         $id = $this->workflow();
