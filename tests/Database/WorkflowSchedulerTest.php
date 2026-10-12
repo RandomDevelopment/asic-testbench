@@ -203,6 +203,31 @@ class WorkflowSchedulerTest extends TestCase
         }
     }
 
+    public function test_expired_read_dispatch_still_records_timeout_and_keeps_bounded_retry(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                Carbon::setTestNow(now()->addSeconds(11));
+
+                return parent::execute($action, $run, 0, $cancelled);
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->first();
+        try {
+            $scheduler->run($action->id);
+            $this->assertSame('pending', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+            $this->assertSame('timeout', DB::table('workflow_action_results')->where('action_id', $action->id)->value('code'));
+            $this->assertSame($action->expires_at, DB::table('workflow_actions')->where('id', $action->id)->value('expires_at'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_retryable_reads_retain_attempt_evidence_and_mutations_fail_closed(): void
     {
         $id = $this->workflow();
