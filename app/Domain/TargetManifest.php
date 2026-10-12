@@ -50,7 +50,7 @@ final class TargetManifest
                     throw new WorkflowFailure('invalid_payload');
                 }
                 $url = parse_url($pool['url']);
-                if (! is_array($url) || ! in_array($url['scheme'] ?? null, ['stratum+tcp', 'stratum+ssl'], true) || ! is_string($url['host'] ?? null) || (! filter_var(trim($url['host'], '[]'), FILTER_VALIDATE_IP) && ! filter_var($url['host'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) || ! isset($url['port']) || $url['port'] < 1 || $url['port'] > 65535 || array_diff(array_keys($url), ['scheme', 'host', 'port'])) {
+                if (! is_array($url) || ! in_array($url['scheme'] ?? null, ['stratum+tcp', 'stratum+ssl'], true) || ! is_string($url['host'] ?? null) || (! filter_var(trim($url['host'], '[]'), FILTER_VALIDATE_IP) && ! filter_var($url['host'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) || ! isset($url['port']) || $url['port'] < 1 || array_diff(array_keys($url), ['scheme', 'host', 'port'])) {
                     throw new WorkflowFailure('invalid_payload');
                 }
             }

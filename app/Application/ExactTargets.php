@@ -88,6 +88,7 @@ class ExactTargets
             if ($previous !== null) {
                 if ($previous->state === 'running' && Carbon::parse($previous->deadline_at)->lessThanOrEqualTo(now())) {
                     DB::table('target_attempts')->where('manifest_id', $id)->update(['state' => 'unknown', 'code' => 'interrupted', 'finished_at' => now()]);
+                    $this->evidence($id, 'result', ['state' => 'unknown', 'code' => 'interrupted']);
                     $previous->state = 'unknown';
                     $previous->code = 'interrupted';
                 }

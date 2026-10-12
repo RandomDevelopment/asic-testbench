@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 use Tests\Support\WorkflowFixtures;
 use Tests\TestCase;
 
@@ -198,5 +199,23 @@ class ExactTargetTest extends TestCase
         $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
         $this->assertSame('draft', DB::table('workflow_runs')->where('id', $target['run'])->value('state'));
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_concurrent_execution_commits_one_effect_and_one_verified_result(): void
+    {
+        $target = $this->workflow();
+        $id = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $processes = [new Process([PHP_BINARY, base_path('tests/Fixtures/execute-exact-target.php'), $id]), new Process([PHP_BINARY, base_path('tests/Fixtures/execute-exact-target.php'), $id])];
+        foreach ($processes as $process) {
+            $process->start();
+        }
+        foreach ($processes as $process) {
+            $this->assertSame(0, $process->wait(), $process->getErrorOutput());
+        }
+        $this->assertSame('verified', DB::table('target_attempts')->where('manifest_id', $id)->value('state'));
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+        foreach (DB::table('target_evidence')->where('manifest_id', $id)->get() as $artifact) {
+            $this->assertSame($artifact->content_hash, hash('sha256', $artifact->document));
+        }
     }
 }

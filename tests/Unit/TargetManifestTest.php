@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Domain\TargetManifest;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\Contract;
+use App\Infrastructure\MinerAgent\Failure;
 use PHPUnit\Framework\TestCase;
 
 class TargetManifestTest extends TestCase
@@ -42,7 +43,23 @@ class TargetManifestTest extends TestCase
         $request = ['api_version' => '1.1', 'correlation_id' => '123e4567-e89b-42d3-a456-426614174000', 'operation' => 'observation', 'target' => '01ARZ3NDEKTSV4RRFFQ69G5FAV', 'deadline_ms' => 2000, 'timeout_ms' => 1000, 'cancelled' => false, 'replay_time_ms' => 1000, 'max_age_ms' => 1000];
         Contract::request($request, 1000);
         $this->addToAssertionCount(1);
-        $this->expectException(\App\Infrastructure\MinerAgent\Failure::class);
+        $this->expectException(Failure::class);
         Contract::request(array_replace($request, ['target' => '192.0.2.0/24']), 1000);
+    }
+
+    public function test_targeted_readback_rejects_stale_or_tampered_artifacts(): void
+    {
+        $data = ['mining' => false, 'paused' => true];
+        $request = ['api_version' => '1.1', 'operation' => 'runtime_status', 'correlation_id' => '123e4567-e89b-42d3-a456-426614174000', 'deadline_ms' => 2000, 'replay_time_ms' => 1000, 'max_age_ms' => 0];
+        $response = ['api_version' => '1.1', 'agent_version' => Contract::TARGET_AGENT_VERSION, 'correlation_id' => $request['correlation_id'], 'operation' => 'runtime_status', 'replayed' => true, 'data' => $data, 'artifact' => ['ref' => 'target-read-artifacts/01ARZ3NDEKTSV4RRFFQ69G5FAV', 'sha256' => hash('sha256', Contract::canonicalJson($data)), 'source_class' => 'synthetic', 'parser_version' => 'replay-target-read-1.0'], 'observed_at_ms' => 1000, 'error' => null];
+        $this->assertSame($data, Contract::response(Contract::canonicalJson($response), $request)['data']);
+        foreach ([array_replace($response, ['observed_at_ms' => 999]), array_replace($response, ['data' => ['mining' => true, 'paused' => false]])] as $invalid) {
+            try {
+                Contract::response(Contract::canonicalJson($invalid), $request);
+                $this->fail('Unverifiable evidence was accepted.');
+            } catch (Failure) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 }

@@ -71,6 +71,8 @@ return new class extends Migration
                 DB::unprepared("CREATE OR REPLACE TRIGGER immutable_{$name}_{$operation} BEFORE {$operation} ON {$name} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Exact-target evidence is immutable'");
             }
         }
+        DB::unprepared("CREATE OR REPLACE TRIGGER retain_target_attempts BEFORE DELETE ON target_attempts FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Target attempts must be retained'");
+        DB::unprepared("CREATE OR REPLACE TRIGGER freeze_target_attempts BEFORE UPDATE ON target_attempts FOR EACH ROW BEGIN IF NEW.manifest_id != OLD.manifest_id OR NEW.job_id != OLD.job_id OR NEW.started_at != OLD.started_at OR NEW.deadline_at != OLD.deadline_at OR OLD.state != 'running' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Attempt identity and terminal outcomes are immutable'; END IF; END");
     }
 
     public function down(): void
