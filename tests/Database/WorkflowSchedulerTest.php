@@ -87,7 +87,7 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertSame('pending', DB::table('workflow_actions')->where('operation', 'intake')->value('state'));
         $this->assertSame('unknown', DB::table('workflow_actions')->where('operation', 'pause')->value('state'));
         $this->assertSame(2, DB::table('workflow_action_results')->where('code', 'interrupted')->count());
-        $this->expectException(\App\Domain\WorkflowFailure::class);
+        $this->expectException(WorkflowFailure::class);
         $scheduler->schedule($id, 'resume', [], (string) Str::uuid(), now());
     }
 
@@ -169,7 +169,7 @@ class WorkflowSchedulerTest extends TestCase
     public function test_verified_completion_can_release_its_leases_without_invalidating_the_job(): void
     {
         $id = $this->workflow();
-        $actor = \App\Models\User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
+        $actor = User::findOrFail(DB::table('workflow_runs')->where('id', $id)->value('actor_id'));
         app(Workflows::class)->abort($actor, $id, 1, (string) Str::uuid());
         foreach (['final_pause', 'verifying_stopped'] as $index => $state) {
             app(Workflows::class)->advance($id, $index + 2, $state, 'stage_verified', (string) Str::uuid(), [], null, (string) Str::uuid());
