@@ -4,6 +4,7 @@ namespace Tests\Database;
 
 use App\Application\DuplicateDetection;
 use App\Application\MinerIdentity;
+use App\Application\Profiles;
 use App\Application\WorkflowLeases;
 use App\Domain\WorkflowFailure;
 use App\Livewire\Inventory;
@@ -88,6 +89,41 @@ class DuplicateDetectionTest extends TestCase
             ->call('startAttempt')->assertHasNoErrors()->assertSee('Workflow recorded.')
             ->assertSee('Duplicate active observation');
         $this->assertSame(2, DB::table('workflow_runs')->count());
+    }
+
+    public function test_intake_shows_the_retained_identity_used_by_the_new_workflow(): void
+    {
+        $target = $this->workflowTarget();
+        $candidate = $this->observation($target['actor'], ['mac_address' => null], '192.0.2.2');
+        $component = Livewire::actingAs($target['actor'])->test(Inventory::class)
+            ->set('candidate', $candidate)->call('review')->assertHasNoErrors()
+            ->assertViewHas('intake', fn ($intake) => $intake['target']['mac_address'] === '02:00:00:00:00:01')
+            ->assertSeeInOrder(['Reviewed target', '02:00:00:00:00:01', 'synthetic-serial', 'synthetic-controller'])
+            ->set('workflowSlot', $target['slot'])->set('workflowProfile', $target['profile'])
+            ->call('startAttempt')->assertHasNoErrors();
+        $snapshot = json_decode(DB::table('workflow_runs')->where('id', $component->get('workflowId'))->value('target_snapshot'), true);
+        $this->assertSame('02:00:00:00:00:01', $snapshot['identity']['mac_address']);
+        $this->assertSame('192.0.2.2', $snapshot['ip_address']);
+        $this->assertNull(json_decode(DB::table('discovery_candidates')->where('id', $candidate)->value('observation'), true)['mac_address']);
+    }
+
+    public function test_intake_reviews_the_selected_immutable_profile_before_start(): void
+    {
+        $target = $this->workflowTarget();
+        $profile = DB::table('profile_versions')->where('id', $target['profile'])->value('profile_id');
+        $plan = array_replace(config('profiles.defaults'), ['firmware_catalog' => ['synthetic-vnish'], 'pools' => [['url' => 'stratum+tcp://pool.example.invalid:3333', 'worker_template' => '{{slot}}']], 'worker_template' => '{{site}}.{{miner}}', 'test_policy' => ['duration_seconds' => 3600], 'print_default' => true, 'final_state' => 'leave-running']);
+        $version = app(Profiles::class)->publish($target['actor'], $profile, $plan);
+        $component = Livewire::actingAs($target['actor'])->test(Inventory::class)
+            ->set('candidate', $target['candidate'])->call('review')
+            ->assertViewHas('profilePlan', null)->assertDontSee('Create test attempt')
+            ->set('workflowProfile', $target['profile'])->assertViewHas('profilePlan', config('profiles.defaults'))
+            ->assertSee('Automatically print report: No')->assertSee('Test duration: 1800 seconds')
+            ->set('workflowProfile', $version)->assertViewHas('profilePlan', $plan)
+            ->assertSee('synthetic-vnish')->assertSee('stratum+tcp://pool.example.invalid:3333')->assertSee('{{site}}.{{miner}}')
+            ->assertSee('No firmware setting changes configured')->assertSee('Test duration: 3600 seconds')
+            ->assertSee('Automatically print report: Yes')->assertSee('Final state: leave-running')
+            ->set('workflowSlot', $target['slot'])->call('startAttempt')->assertHasNoErrors();
+        $this->assertSame($version, DB::table('workflow_runs')->where('id', $component->get('workflowId'))->value('profile_version_id'));
     }
 
     public function test_another_candidate_review_requires_fresh_workflow_selections(): void
