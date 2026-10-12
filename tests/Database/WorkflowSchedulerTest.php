@@ -9,6 +9,7 @@ use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
 use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
+use App\Livewire\WorkflowIndex;
 use App\Jobs\ExecuteWorkflowAction;
 use App\Models\User;
 use Illuminate\Database\QueryException;
@@ -18,6 +19,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Tests\Support\InventoryFixtures;
 use Tests\TestCase;
@@ -445,6 +448,94 @@ class WorkflowSchedulerTest extends TestCase
             $this->assertSame($expiry->document, DB::table('workflow_action_expirations')->where('id', $expiry->id)->value('document'));
             $this->expectException(QueryException::class);
             DB::table('workflow_action_expirations')->where('id', $expiry->id)->update(['code' => 'success']);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_global_expiry_after_an_attempt_timeout_retains_two_distinct_events(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('timeout');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->first();
+        $scheduler->run($action->id);
+        $prior = DB::table('workflow_action_results')->where('action_id', $action->id)->first();
+        $this->assertSame('pending', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+        $this->assertSame(0, DB::table('workflow_action_expirations')->count());
+        Carbon::setTestNow(Carbon::parse($action->expires_at)->addSecond());
+        try {
+            $scheduler->reconcile();
+            $scheduler->reconcile();
+            $this->assertSame($prior->document, DB::table('workflow_action_results')->where('id', $prior->id)->value('document'));
+            $this->assertSame(1, DB::table('workflow_action_expirations')->where('action_id', $action->id)->count());
+            $expiry = DB::table('workflow_action_expirations')->where('action_id', $action->id)->first();
+            $this->assertSame('timeout', $expiry->code);
+            $this->assertGreaterThan($prior->recorded_at, $expiry->recorded_at);
+            $this->assertSame(hash('sha256', $expiry->document), $expiry->content_hash);
+            $event = DB::table('workflow_events')->where('workflow_id', $id)->where('to_state', 'finalizing')->first();
+            $this->assertSame([['ref' => 'workflow-action-expirations/'.$expiry->id, 'sha256' => $expiry->content_hash]], json_decode($event->evidence, true));
+            $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_ui_cancellation_handles_lost_target_ownership_without_changing_the_action(): void
+    {
+        $id = $this->workflow();
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->first();
+        $run = DB::table('workflow_runs')->where('id', $id)->first();
+        DB::table('bench_slots')->where('id', $run->slot_id)->update(['active_miner_id' => null]);
+        Livewire::actingAs(User::findOrFail($run->actor_id))->test(WorkflowIndex::class)
+            ->set('selectedRun', $id)->call('loadRun')->set('selectedAction', $action->id)
+            ->call('cancelAction')->assertHasErrors(['selectedAction']);
+        $this->assertSame('pending', DB::table('workflow_actions')->where('id', $action->id)->value('state'));
+        $this->assertSame(0, DB::table('workflow_action_cancellations')->where('action_id', $action->id)->count());
+        $this->assertNull(DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+    }
+
+    /** @return array<string, array{string, bool, string}> */
+    public static function deadlineFailures(): array
+    {
+        return ['cancelled before effect' => ['cancelled', true, 'cancelled'], 'timeout before effect' => ['timeout', true, 'failed'], 'cancelled with uncertainty' => ['cancelled', false, 'unknown'], 'timeout with uncertainty' => ['timeout', false, 'unknown']];
+    }
+
+    #[DataProvider('deadlineFailures')]
+    public function test_expired_mutations_preserve_proven_no_effect_failures(string $code, bool $noEffect, string $state): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class($code, $noEffect) extends WorkflowExecutor
+        {
+            public function __construct(private string $code, private bool $noEffect) {}
+
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                Carbon::setTestNow(now()->addSeconds(11));
+                throw new WorkflowFailure($this->code, noEffect: $this->noEffect);
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($id, 'resume', [], (string) Str::uuid(), now());
+        try {
+            $scheduler->run($action);
+            $this->assertSame($state, DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+            $this->assertSame($noEffect ? $code : 'unknown', $result->code);
+            $this->assertSame($noEffect, json_decode($result->document, true)['result']['no_effect']);
+            if (! $noEffect) {
+                $this->expectException(WorkflowFailure::class);
+            }
+            $this->assertNotEmpty($scheduler->schedule($id, 'pause', [], (string) Str::uuid(), now()));
         } finally {
             Carbon::setTestNow();
         }
