@@ -269,7 +269,7 @@ class GateTests(unittest.TestCase):
         for path in ('scripts/ci/run.sh', 'scripts/testing/probe.php', 'Dockerfile.test',
                      'compose.test.yaml', 'docker/test/entrypoint.sh', '.dockerignore',
                      'composer.json', 'composer.lock', 'phpunit.xml', 'phpstan.neon',
-                     'pint.json', 'tests/browser/package.json', 'tests/browser/package-lock.json'):
+                     'pint.json', 'package.json', 'package-lock.json', 'playwright.config.cjs'):
             with self.subTest(path=path):
                 git('reset', '--hard', base)
                 marker.unlink(missing_ok=True)
