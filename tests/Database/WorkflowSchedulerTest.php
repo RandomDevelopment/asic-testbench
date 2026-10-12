@@ -76,6 +76,58 @@ class WorkflowSchedulerTest extends TestCase
         $this->assertSame('ready', DB::table('workflow_runs')->where('id', $id)->value('state'));
     }
 
+    public function test_expired_pending_action_is_finalized_without_another_delivery(): void
+    {
+        $id = $this->workflow();
+        config(['queue.default' => 'database']);
+        Queue::swap($this->realQueue);
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        DB::table('jobs')->delete();
+        Carbon::setTestNow(now()->addSeconds(61));
+        try {
+            $scheduler->reconcile();
+            $scheduler->reconcile();
+            $this->assertSame('failed', DB::table('workflow_actions')->value('state'));
+            $this->assertSame('timeout', DB::table('workflow_action_results')->value('code'));
+            $this->assertSame('finalizing', DB::table('workflow_runs')->where('id', $id)->value('state'));
+            $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+            $this->assertSame('pending', DB::table('workflow_runs')->where('id', $id)->value('safety_state'));
+            $this->assertSame(0, DB::table('jobs')->count());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_exhausted_intake_retries_freeze_a_blocked_result(): void
+    {
+        $id = $this->workflow();
+        $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
+        {
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                throw new WorkflowFailure('retryable');
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $scheduler->reconcile();
+        $action = DB::table('workflow_actions')->value('id');
+        try {
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $scheduler->run($action);
+                Carbon::setTestNow(now()->addSeconds(3));
+            }
+            $scheduler->reconcile();
+            $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $this->assertSame(3, DB::table('workflow_action_results')->where('action_id', $action)->count());
+            $this->assertSame('finalizing', DB::table('workflow_runs')->where('id', $id)->value('state'));
+            $this->assertSame('BLOCKED', DB::table('workflow_runs')->where('id', $id)->value('outcome'));
+            $this->assertSame('pending', DB::table('workflow_runs')->where('id', $id)->value('safety_state'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_expired_read_attempt_can_retry_but_expired_write_is_unknown(): void
     {
         $id = $this->workflow();
