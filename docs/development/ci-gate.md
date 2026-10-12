@@ -57,6 +57,14 @@ Only then enable auto-merge. Keep #93 open until those proofs exist.
 
 A workflow check alone does not enforce merging. Until native protection is
 active, users with merge access can still merge despite a failed gate.
+The verifier and expected plan come from the immutable PR base revision.
+The bootstrap uses reviewed commit `d35ff0f` when the base predates the gate.
+PR-head scripts and plans cannot redefine the final verifier's expectations.
+The workflow definition itself remains subject to PR review. GitHub's ordinary
+`pull_request` event permits PR changes to that definition; app-bound check names
+alone do not prove which workflow produced them. Native trusted-workflow
+enforcement or a separately owned verifier remains an outstanding enforcement
+requirement. The repository workflow does not claim that capability is active.
 
 ## Integration handoff
 

@@ -70,6 +70,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Download this attempt's evidence
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -81,11 +82,22 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           TESTED_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
           TASK_RESULTS: ${{ toJSON(needs) }}
+          BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}
         run: |
           if [[ -n "$PR_NUMBER" ]]; then
             current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
             [[ "$current" == "$TESTED_REVISION" ]] || { echo 'PR head changed during validation'; exit 1; }
           fi
-          python3 scripts/ci/gate.py --artifacts gate-artifacts \
+          trusted_revision="$BASE_REVISION"
+          if ! git cat-file -e "$trusted_revision:scripts/ci/gate.py" 2>/dev/null; then
+            # Bootstrap only: this immutable reviewed revision introduces the gate.
+            trusted_revision=d35ff0ff8bc3cc68a5f9c27951a67301c0627510
+          fi
+          trusted_root="$RUNNER_TEMP/asic-trusted-ci"
+          mkdir -p "$trusted_root/scripts/ci"
+          git show "$trusted_revision:scripts/ci/gate.py" > "$trusted_root/scripts/ci/gate.py"
+          git show "$trusted_revision:scripts/ci/plan.json" > "$trusted_root/scripts/ci/plan.json"
+          cd "$trusted_root"
+          python3 scripts/ci/gate.py --artifacts "$GITHUB_WORKSPACE/gate-artifacts" \
             --revision "$TESTED_REVISION" --run-id "$GITHUB_RUN_ID" \
             --attempt "$GITHUB_RUN_ATTEMPT" --needs "$TASK_RESULTS"

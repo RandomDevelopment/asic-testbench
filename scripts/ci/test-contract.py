@@ -33,6 +33,11 @@ assert "name: Full CI gate" in workflow
 assert "needs: [plan, test]" in workflow
 assert "if: always()" in workflow
 assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") == 3
+assert 'BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}' in workflow
+assert 'trusted_revision=d35ff0ff8bc3cc68a5f9c27951a67301c0627510' in workflow
+assert 'git show "$trusted_revision:scripts/ci/gate.py"' in workflow
+assert 'git show "$trusted_revision:scripts/ci/plan.json"' in workflow
+assert 'cd "$trusted_root"' in workflow
 
 plan = json.loads((ROOT / "scripts/ci/plan.json").read_text())
 assert plan["target_wall_clock_minutes"] == 5
