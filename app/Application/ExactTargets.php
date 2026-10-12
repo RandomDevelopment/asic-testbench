@@ -1,0 +1,244 @@
+<?php
+
+namespace App\Application;
+
+use App\Domain\HistoryFacts;
+use App\Domain\LeaseFailure;
+use App\Domain\TargetManifest;
+use App\Domain\WorkflowFailure;
+use App\Infrastructure\MinerAgent\Contract;
+use App\Infrastructure\MinerAgent\Failure;
+use App\Infrastructure\MinerAgent\ReplayMutations;
+use App\Models\User;
+use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Throwable;
+
+class ExactTargets
+{
+    /** @param array<mixed> $payload
+     * @param  array<string, mixed>|null  $destination
+     */
+    public function plan(User $actor, string $runId, string $action, array $payload, string $key, ?array $destination = null): string
+    {
+        Gate::forUser($actor)->authorize('workflow-approval');
+        Gate::forUser($actor)->authorize('replay-mutation');
+        TargetManifest::payload($action, $payload);
+        Validator::make(['key' => $key], ['key' => 'required|uuid'])->validate();
+
+        return DB::transaction(function () use ($actor, $runId, $action, $payload, $key, $destination): string {
+            $this->registry();
+            $run = DB::table('workflow_runs')->where('id', $runId)->lockForUpdate()->first();
+            abort_unless($run !== null, 404);
+            $payloadHash = TargetManifest::payloadHash($payload, (string) config('app.key'));
+            $previous = DB::table('target_manifests')->where('idempotency_key', $key)->first();
+            if ($previous !== null) {
+                $document = $this->document($previous);
+                if ($document['workflow_id'] !== $runId || $document['action'] !== $action || $document['payload_hash'] !== $payloadHash || $document['authorization']['actor_id'] !== $actor->getKey() || $document['destination'] !== $destination) {
+                    throw new WorkflowFailure('changed_plan');
+                }
+
+                return $previous->id;
+            }
+            if ($run->completed_at !== null || DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_manifests.workflow_id', $runId)->whereIn('target_attempts.state', ['running', 'unknown'])->exists()) {
+                throw new WorkflowFailure('unresolved_outcome');
+            }
+            $link = app(MinerIdentity::class)->currentLinks()->firstWhere('miner_id', $run->miner_id);
+            $frozen = json_decode($run->target_snapshot, true, flags: JSON_THROW_ON_ERROR);
+            if ($link === null || $link->chassis_id !== $run->chassis_id || $link->controller_id !== $frozen['controller_id'] || app(MinerHistory::class)->conflicts($run->miner_id)->isNotEmpty()) {
+                throw new WorkflowFailure('target_mismatch');
+            }
+            $observation = DB::table('miner_observations')->where('decision_id', $link->decision_id)->where('schema_version', HistoryFacts::VERSION)->first();
+            if ($observation === null) {
+                throw new WorkflowFailure('target_mismatch');
+            }
+            $expected = json_decode($link->facts, true, flags: JSON_THROW_ON_ERROR) + ['ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version];
+            $slot = DB::table('bench_slots')->where('id', $run->slot_id)->first();
+            abort_unless($slot !== null, 404);
+            app(WorkflowLeases::class)->run($run->lease_claim_id, $run->mac_fence, $run->slot_fence, fn () => null);
+            $id = (string) Str::ulid();
+            $now = now()->getTimestampMs();
+            $document = ['id' => $id, 'schema_version' => TargetManifest::VERSION, 'workflow_id' => $runId, 'workflow_version' => $run->version, 'miner_id' => $run->miner_id, 'chassis_id' => $run->chassis_id, 'controller_id' => $link->controller_id, 'site_id' => $slot->site_id, 'slot_id' => $run->slot_id, 'expected' => $expected, 'action' => $action, 'payload_hash' => $payloadHash, 'destination' => $destination, 'authorization' => ['actor_id' => $actor->getKey(), 'capability' => 'replay-mutation', 'mode' => 'replay'], 'lease' => ['id' => $run->lease_claim_id, 'mac_fence' => $run->mac_fence, 'slot_fence' => $run->slot_fence], 'created_at_ms' => $now, 'expires_at_ms' => $now + 30000, 'idempotency_key' => $key];
+            TargetManifest::validate($document);
+            DB::table('target_manifests')->insert(['id' => $id, 'workflow_id' => $runId, 'idempotency_key' => $key, 'document' => Contract::canonicalJson($document), 'encrypted_payload' => Crypt::encryptString(Contract::canonicalJson($payload)), 'signature' => TargetManifest::sign($document, (string) config('app.key')), 'created_at' => now()]);
+            if ($run->target_manifest === null) {
+                DB::table('workflow_runs')->where('id', $runId)->update(['target_manifest' => Contract::canonicalJson(['id' => $id, 'schema_version' => TargetManifest::VERSION, 'sha256' => hash('sha256', Contract::canonicalJson($document))])]);
+            }
+            app(ReplayMutations::class)->initialize($runId, $expected);
+
+            return $id;
+        });
+    }
+
+    /** @return array{state: string, code: string|null, manifest_id: string} */
+    public function execute(string $id, ?Closure $cancelled = null): array
+    {
+        $cancelled ??= fn () => false;
+        $claimed = DB::transaction(function () use ($id): array {
+            $this->registry();
+            $manifest = DB::table('target_manifests')->where('id', $id)->first();
+            abort_unless($manifest !== null, 404);
+            $previous = DB::table('target_attempts')->where('manifest_id', $id)->lockForUpdate()->first();
+            if ($previous !== null) {
+                if ($previous->state === 'running' && Carbon::parse($previous->deadline_at)->lessThanOrEqualTo(now())) {
+                    DB::table('target_attempts')->where('manifest_id', $id)->update(['state' => 'unknown', 'code' => 'interrupted', 'finished_at' => now()]);
+                    $previous->state = 'unknown';
+                    $previous->code = 'interrupted';
+                }
+
+                return [null, $this->result($previous)];
+            }
+            DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'running', 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => now()->addSeconds(10)]);
+
+            return [$manifest, null];
+        });
+        [$manifest, $previous] = $claimed;
+        if ($manifest === null) {
+            return $previous;
+        }
+        $sent = false;
+        $state = 'verified';
+        $code = null;
+        try {
+            $document = $this->document($manifest);
+            $this->guard($document);
+            $deadline = min(now()->getTimestampMs() + 10000, $document['expires_at_ms']);
+            $client = app(ReplayMutations::class)->client($document['workflow_id'], $cancelled);
+            $read = function () use ($client, $document, $deadline, $cancelled): array {
+                if ($cancelled() || now()->getTimestampMs() >= $deadline) {
+                    throw new WorkflowFailure('cancelled');
+                }
+                $observations = [];
+                foreach (['observation', 'runtime_status'] as $operation) {
+                    $remaining = min(1000, $deadline - now()->getTimestampMs());
+                    if ($remaining < 1) {
+                        throw new WorkflowFailure('timeout');
+                    }
+                    $observations[$operation] = $client->read($operation, $document['workflow_id'], (string) Str::uuid(), now()->getTimestampMs(), $remaining, $cancelled);
+                }
+
+                return $observations;
+            };
+            $preflight = $read();
+            $this->evidence($id, 'preflight', $preflight);
+            TargetManifest::assertMatches($document['expected'], $preflight['observation']['data']);
+            $payload = json_decode(Crypt::decryptString($manifest->encrypted_payload), true, flags: JSON_THROW_ON_ERROR);
+            TargetManifest::payload($document['action'], $payload);
+            if (! hash_equals(TargetManifest::payloadHash($payload, (string) config('app.key')), $document['payload_hash'])) {
+                throw new WorkflowFailure('invalid_manifest');
+            }
+            if ($document['action'] === 'firmware') {
+                throw new WorkflowFailure('unsupported');
+            }
+            app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadline, &$sent): void {
+                $this->guard($document);
+                if ($cancelled()) {
+                    throw new WorkflowFailure('cancelled');
+                }
+                $sent = true;
+                $receipt = app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
+                $this->evidence($manifest->id, 'mutation', $receipt);
+            });
+            $postflight = $read();
+            $this->evidence($id, 'postflight', $postflight);
+            TargetManifest::assertMatches($document['expected'], $postflight['observation']['data']);
+            $this->guard($document);
+            $observed = $postflight['observation']['data'];
+            $runtime = $postflight['runtime_status']['data'];
+            $matches = match ($document['action']) {
+                'pool_replace' => hash_equals($document['payload_hash'], $observed['pools_hash']),
+                'settings_apply' => hash_equals($document['payload_hash'], $observed['settings_hash']),
+                'resume' => $runtime['mining'] === true && $runtime['paused'] === false,
+                'pause' => $runtime['mining'] === false && $runtime['paused'] === true,
+                default => false,
+            };
+            if (! $matches) {
+                throw new WorkflowFailure('readback_mismatch');
+            }
+        } catch (Throwable $failure) {
+            $state = $sent ? 'unknown' : 'blocked';
+            $code = match (true) {
+                $failure instanceof WorkflowFailure => in_array($failure->getMessage(), ['invalid_manifest', 'expired', 'changed_plan', 'target_mismatch', 'unsupported', 'cancelled', 'timeout', 'readback_mismatch', 'unreachable', 'invalid_destination'], true) ? $failure->getMessage() : 'internal_error',
+                $failure instanceof LeaseFailure => 'stale_lease',
+                $failure instanceof AuthorizationException => 'unauthorized',
+                $failure instanceof Failure => in_array($failure->getMessage(), Contract::ERRORS, true) ? $failure->getMessage() : 'malformed_result',
+                default => 'internal_error',
+            };
+        }
+
+        return DB::transaction(function () use ($id, $state, $code): array {
+            $this->registry();
+            $attempt = DB::table('target_attempts')->where('manifest_id', $id)->lockForUpdate()->first();
+            if ($attempt === null) {
+                throw new WorkflowFailure('unavailable');
+            }
+            if ($attempt->state === 'running') {
+                DB::table('target_attempts')->where('manifest_id', $id)->update(['state' => $state, 'code' => $code, 'finished_at' => now()]);
+                $attempt->state = $state;
+                $attempt->code = $code;
+                if ($code !== null) {
+                    $this->evidence($id, 'result', ['state' => $state, 'code' => $code]);
+                }
+            }
+
+            return $this->result($attempt);
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private function document(\stdClass $manifest): array
+    {
+        $document = json_decode($manifest->document, true, flags: JSON_THROW_ON_ERROR);
+        TargetManifest::validate($document);
+        if ($document['id'] !== $manifest->id || $document['workflow_id'] !== $manifest->workflow_id || ! hash_equals(TargetManifest::sign($document, (string) config('app.key')), $manifest->signature)) {
+            throw new WorkflowFailure('invalid_manifest');
+        }
+
+        return $document;
+    }
+
+    /** @param array<string, mixed> $document */
+    private function guard(array $document): void
+    {
+        if (now()->getTimestampMs() >= $document['expires_at_ms']) {
+            throw new WorkflowFailure('expired');
+        }
+        $actor = User::query()->find($document['authorization']['actor_id']);
+        if ($actor === null) {
+            throw new WorkflowFailure('unauthorized');
+        }
+        Gate::forUser($actor)->authorize('workflow-approval');
+        Gate::forUser($actor)->authorize('replay-mutation');
+        $run = DB::table('workflow_runs')->where('id', $document['workflow_id'])->first();
+        if ($run === null || $run->completed_at !== null || $run->version !== $document['workflow_version'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
+            throw new WorkflowFailure('changed_plan');
+        }
+        app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], fn () => null);
+    }
+
+    private function registry(): void
+    {
+        if (DB::table('identity_registry')->where('id', 1)->lockForUpdate()->first() === null) {
+            throw new WorkflowFailure('unavailable');
+        }
+    }
+
+    /** @return array{state: string, code: string|null, manifest_id: string} */
+    private function result(\stdClass $attempt): array
+    {
+        return ['state' => $attempt->state, 'code' => $attempt->code, 'manifest_id' => $attempt->manifest_id];
+    }
+
+    /** @param array<string, mixed> $document */
+    private function evidence(string $manifestId, string $phase, array $document): void
+    {
+        $body = Contract::canonicalJson($document);
+        DB::table('target_evidence')->insert(['id' => (string) Str::ulid(), 'manifest_id' => $manifestId, 'phase' => $phase, 'document' => $body, 'content_hash' => hash('sha256', $body), 'recorded_at' => now()]);
+    }
+}
