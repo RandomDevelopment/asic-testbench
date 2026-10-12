@@ -26,7 +26,7 @@ shard 1 must retain the expected PHPUnit failure and exit 1; shard 3 must retain
 the cancellation readiness and exit 143 proof. Both require successful cleanup.
 A failed, pending, cancelled, missing, duplicate, stale or skipped prerequisite
 cannot produce a successful gate. PR validation checks out the exact head SHA,
-and the gate reads the current PR head again before accepting its evidence.
+and the gate reads the current PR head and base again before accepting its evidence.
 Artifacts are retained for seven days. Download evidence before expiry when it
 must accompany a longer-lived review or handoff.
 

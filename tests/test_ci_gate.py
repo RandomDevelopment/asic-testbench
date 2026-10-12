@@ -215,7 +215,7 @@ class GateTests(unittest.TestCase):
         (self.root / 'scripts/ci/plan.json').write_text('{"tasks": []}')
         (self.root / 'gate-artifacts').mkdir()
         for name, script in {
-            'gh': '#!/bin/sh\nprintf "%s\\n" "$TESTED_REVISION"\n',
+            'gh': '#!/bin/sh\ncase "$*" in *".head.sha") printf "%s\\n" "$TESTED_REVISION";; *) printf "%s %s\\n" "$TESTED_REVISION" "${CURRENT_BASE:-$BASE_REVISION}";; esac\n',
             'git': '#!/bin/sh\ncase "$1" in cat-file) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *plan.json) cat "$SOURCE_PLAN";; esac;; *) exit 64;; esac\n',
         }.items():
             path = self.root / name
@@ -232,6 +232,11 @@ class GateTests(unittest.TestCase):
                                 env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('missing task shards', result.stderr)
+        env['CURRENT_BASE'] = 'retargeted-base'
+        result = subprocess.run(['bash', '-e', '-c', block], cwd=self.root,
+                                env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('PR base changed during validation', result.stdout)
 
     def test_workflow_rejects_changed_evidence_producers_before_execution(self):
         workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
