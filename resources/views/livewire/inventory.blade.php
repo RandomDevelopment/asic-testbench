@@ -80,7 +80,7 @@
                 <p>Previous test attempts: {{ $intake['previous_count'] }}. Recorded results: {{ $intake['result_count'] }}.</p>
                 @if($intake['latest'])
                     <p>Latest outcome {{ $intake['latest']['outcome'] ?? 'Not determined' }} at {{ $intake['latest']['date'] }}. Firmware {{ $intake['latest']['firmware_family'] ?? 'Unknown' }} {{ $intake['latest']['firmware_version'] ?? 'Unknown' }}. Safety {{ $intake['latest']['safety_state'] }}.</p>
-                    <p>Historical workflow {{ $intake['latest']['id'] }}. <a href="/workflows">View workflow history</a>.</p>
+                    <p>Historical workflow {{ $intake['latest']['id'] }}. <a href="/workflows?run={{ $intake['latest']['id'] }}">View workflow history</a>.</p>
                 @endif
                 @if($intake['blocked'])
                     <p role="alert">Resolve identity uncertainty or the existing workflow's target ownership before starting another attempt.</p>
@@ -102,7 +102,7 @@
                         <button type="submit" wire:loading.attr="disabled">{{ $intake['previous_count'] > 0 ? 'Start a new retest' : 'Create test attempt' }}</button>
                     </form>
                 @endif
-                @if($workflowId !== '')<p>New workflow {{ $workflowId }}. <a href="/workflows">View workflow progress</a>.</p>@endif
+                @if($workflowId !== '')<p>New workflow {{ $workflowId }}. <a href="/workflows?run={{ $workflowId }}">View workflow progress</a>.</p>@endif
             </section>
         @endif
         @if(in_array($decision->outcome, ['ambiguous', 'conflicting']))

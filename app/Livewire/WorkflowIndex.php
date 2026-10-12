@@ -13,12 +13,14 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 #[Layout('components.layouts.app')]
 #[Title('Workflows')]
 class WorkflowIndex extends Component
 {
+    #[Url(as: 'run')]
     public string $selectedRun = '';
 
     public string $selectedAction = '';
@@ -28,6 +30,13 @@ class WorkflowIndex extends Component
 
     #[Locked]
     public int $version = 0;
+
+    public function mount(): void
+    {
+        if ($this->selectedRun !== '') {
+            $this->loadRun();
+        }
+    }
 
     public function loadRun(): void
     {
@@ -66,7 +75,12 @@ class WorkflowIndex extends Component
     public function render(): View
     {
         $this->actor();
+        $run = $this->runId === '' ? null : DB::table('workflow_runs')->where('id', $this->runId)->first();
+        $runs = DB::table('workflow_runs')->orderByDesc('created_at')->limit(50)->get();
+        if ($run !== null && ! $runs->contains('id', $run->id)) {
+            $runs->push($run);
+        }
 
-        return view('livewire.workflows', ['runs' => DB::table('workflow_runs')->orderByDesc('created_at')->limit(50)->get(), 'run' => $this->runId === '' ? null : DB::table('workflow_runs')->where('id', $this->runId)->first(), 'events' => $this->runId === '' ? [] : DB::table('workflow_events')->where('workflow_id', $this->runId)->orderBy('sequence')->get(), 'actions' => $this->runId === '' ? [] : DB::table('workflow_actions')->where('workflow_id', $this->runId)->orderBy('created_at')->get()]);
+        return view('livewire.workflows', ['runs' => $runs, 'run' => $run, 'events' => $this->runId === '' ? [] : DB::table('workflow_events')->where('workflow_id', $this->runId)->orderBy('sequence')->get(), 'actions' => $this->runId === '' ? [] : DB::table('workflow_actions')->where('workflow_id', $this->runId)->orderBy('created_at')->get()]);
     }
 }
