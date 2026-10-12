@@ -10,6 +10,28 @@ use PHPUnit\Framework\TestCase;
 
 class TargetManifestTest extends TestCase
 {
+    public function test_targeted_observations_preserve_legacy_model_labels(): void
+    {
+        $data = ['model' => 'Antminer S21 Pro', 'mac_address' => '020000000001', 'serial_number' => 'synthetic-serial', 'controller_id' => 'synthetic-controller', 'ip_address' => '192.0.2.1', 'firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0', 'pools_hash' => str_repeat('0', 64), 'settings_hash' => str_repeat('1', 64)];
+        Contract::data('observation', $data, true);
+        TargetManifest::assertMatches($data, $data);
+        $this->expectException(WorkflowFailure::class);
+        TargetManifest::assertMatches($data, array_replace($data, ['model' => 'Antminer S21']));
+    }
+
+    public function test_targeted_observations_reject_malformed_legacy_labels(): void
+    {
+        $data = ['model' => 'S21', 'mac_address' => '020000000001', 'serial_number' => 'synthetic-serial', 'controller_id' => 'synthetic-controller', 'ip_address' => '192.0.2.1', 'firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0', 'pools_hash' => str_repeat('0', 64), 'settings_hash' => str_repeat('1', 64)];
+        foreach (["S21\ninvalid", str_repeat('x', 256), "\xff", ''] as $model) {
+            try {
+                Contract::data('observation', array_replace($data, ['model' => $model]), true);
+                $this->fail('Malformed legacy model accepted');
+            } catch (Failure) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     public function test_targeted_observations_accept_the_domain_identifier_grammar(): void
     {
         $data = ['model' => 'S21:synthetic', 'mac_address' => '020000000001', 'serial_number' => 'synthetic:serial', 'controller_id' => 'synthetic:controller', 'ip_address' => '192.0.2.1', 'firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0', 'pools_hash' => str_repeat('0', 64), 'settings_hash' => str_repeat('1', 64)];
