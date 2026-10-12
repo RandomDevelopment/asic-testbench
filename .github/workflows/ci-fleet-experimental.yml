@@ -31,6 +31,7 @@ jobs:
     needs: plan
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: docker-ci
     timeout-minutes: 5
@@ -51,7 +52,7 @@ jobs:
           trusted_revision="$BASE_REVISION"
           if ! git cat-file -e "$trusted_revision:scripts/ci/gate.py" 2>/dev/null; then
             # Bootstrap only: immutable producer revision reviewed for this rollout.
-            trusted_revision=8f73d266fbe7d089927c97c327c6a61c571693d8
+            trusted_revision=36cba72c2603bea7a0b1caa7732331c6ecba22f6
           fi
           if ! git diff --quiet "$trusted_revision" "$TESTED_REVISION" -- \
             scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
