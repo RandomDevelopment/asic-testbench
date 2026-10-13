@@ -71,7 +71,8 @@ def main(argv=None):
     }), flush=True)
     result = unittest.TextTestRunner(verbosity=2, resultclass=EvidenceResult).run(
         unittest.TestSuite(selected))
-    return 0 if result.wasSuccessful() else 1
+    return 0 if result.wasSuccessful() and not (
+        result.skipped or result.expectedFailures or result.unexpectedSuccesses) else 1
 
 
 if __name__ == '__main__':

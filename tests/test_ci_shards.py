@@ -65,6 +65,20 @@ class ShardTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(runner.main([]), 1)
 
+    def test_expected_failures_and_skips_cannot_pass_required_coverage(self):
+        class ExpectedFailure(unittest.TestCase):
+            @unittest.expectedFailure
+            def runTest(self):
+                self.fail('known failing required coverage')
+        class Skipped(unittest.TestCase):
+            def runTest(self):
+                self.skipTest('required coverage')
+        from unittest.mock import patch
+        for test in (ExpectedFailure(), Skipped()):
+            with self.subTest(test=test), patch.object(runner, 'discover_tests', return_value=[test]), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(runner.main([]), 1)
+
     def test_evidence_retains_complete_discovery(self):
         from unittest.mock import patch
         class Probe(unittest.TestCase):

@@ -97,7 +97,9 @@ def verify(plan, root, revision, run_id, attempt, needs):
             starts = [line.removeprefix('test-start: ') for line in output.splitlines()
                       if line.startswith('test-start: ')]
             require(bool(starts) and starts == inventory.get('selected') and
-                    'skipped=' not in output, 'repository tests were missing or skipped')
+                    not any(marker in output for marker in (
+                        'skipped=', 'expected failures=', 'unexpected successes=')),
+                    'repository tests were missing, skipped or unsuccessful')
             inventories.append(inventory)
         if task != 'repository-contract':
             require((path.parent / 'cleanup.log').is_file(), 'cleanup log is missing')
