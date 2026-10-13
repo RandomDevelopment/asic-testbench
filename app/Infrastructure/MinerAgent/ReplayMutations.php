@@ -2,6 +2,7 @@
 
 namespace App\Infrastructure\MinerAgent;
 
+use App\Application\ExactTargets;
 use App\Application\WorkflowLeases;
 use App\Domain\TargetManifest;
 use App\Domain\WorkflowFailure;
@@ -89,6 +90,7 @@ class ReplayMutations
         Gate::forUser($actor)->authorize('replay-mutation');
 
         return app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadlineMs, $key): array {
+            app(ExactTargets::class)->guard($document);
             if ($cancelled() || now()->getTimestampMs() >= min($deadlineMs, $document['expires_at_ms'])) {
                 throw new WorkflowFailure('cancelled');
             }

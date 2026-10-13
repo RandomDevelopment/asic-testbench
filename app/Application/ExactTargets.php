@@ -161,15 +161,12 @@ class ExactTargets
             if ($document['action'] === 'firmware') {
                 throw new WorkflowFailure('unsupported');
             }
-            $receipt = app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadline, &$sent): array {
-                $this->guard($document);
-                if ($cancelled()) {
-                    throw new WorkflowFailure('cancelled');
-                }
-                $sent = true;
-
-                return app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
-            }, allowPostStageLoss: true);
+            $this->guard($document);
+            if ($cancelled()) {
+                throw new WorkflowFailure('cancelled');
+            }
+            $sent = true;
+            $receipt = app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
             if (array_diff(array_keys($receipt), ['acknowledged', 'manifest_id', 'action', 'adapter_version']) || ($receipt['acknowledged'] ?? null) !== true || ($receipt['manifest_id'] ?? null) !== $manifest->id || ($receipt['action'] ?? null) !== $document['action'] || ($receipt['adapter_version'] ?? null) !== ReplayMutations::VERSION) {
                 throw new WorkflowFailure('malformed_result');
             }
@@ -237,7 +234,7 @@ class ExactTargets
     }
 
     /** @param array<string, mixed> $document */
-    private function guard(array $document): void
+    public function guard(array $document): void
     {
         DB::transaction(function () use ($document): void {
             $this->registry();
