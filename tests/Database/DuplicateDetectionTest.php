@@ -99,7 +99,7 @@ class DuplicateDetectionTest extends TestCase
         $component = Livewire::actingAs($target['actor'])->test(Inventory::class)
             ->set('candidate', $candidate)->call('review')->assertHasNoErrors()
             ->assertViewHas('intake', fn ($intake) => $intake['target']['mac_address'] === '02:00:00:00:00:01')
-            ->assertSeeInOrder(['Reviewed target', '02:00:00:00:00:01', 'synthetic-serial', 'synthetic-controller'])
+            ->assertSeeHtmlInOrder(['Reviewed target', '02:00:00:00:00:01', 'synthetic-serial', 'synthetic-controller'])
             ->set('workflowSlot', $target['slot'])->set('workflowProfile', $target['profile'])
             ->call('startAttempt')->assertHasNoErrors();
         $snapshot = json_decode(DB::table('workflow_runs')->where('id', $component->get('workflowId'))->value('target_snapshot'), true);
@@ -121,11 +121,11 @@ class DuplicateDetectionTest extends TestCase
             ->set('historyMiner', $other['miner_id'])->call('loadFacts')
             ->set('candidate', $target['candidate'])->call('review')
             ->assertViewHas('intake', fn ($intake) => $intake['chassis_facts'] === $facts)
-            ->assertSeeInOrder(['Reviewed target', 'Verified sticker rating', '188 TH/s', 'Owner or customer', 'Synthetic target owner']);
+            ->assertSeeHtmlInOrder(['Reviewed target', 'Verified sticker rating', '188 TH/s', 'Owner or customer', 'Synthetic target owner']);
         $zero = array_replace($facts, ['sticker_hashrate_ths' => 0, 'owner' => '0']);
         $service->record($target['actor'], $chassis, $zero, 'Synthetic zero-valued label.', $previous);
         $component->call('$refresh')->assertViewHas('intake', fn ($intake) => $intake['chassis_facts'] === $zero)
-            ->assertSeeInOrder(['Reviewed target', 'Verified sticker rating', '0 TH/s', 'Owner or customer', '0']);
+            ->assertSeeHtmlInOrder(['Reviewed target', 'Verified sticker rating', '0 TH/s', 'Owner or customer', '0']);
     }
 
     public function test_intake_reviews_the_selected_immutable_profile_before_start(): void
