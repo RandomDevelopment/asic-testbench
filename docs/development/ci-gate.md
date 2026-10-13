@@ -72,7 +72,7 @@ The verifier and expected plan come from an immutable trusted producer revision.
 The immutable PR base is the first candidate. Additional exact commit SHAs come
 only from `.github/ci-trusted-producers` at that base, never from the proposed
 head or a caller input. The bootstrap adds reviewed commit
-`a356dbedfea19c84f94656810c9f20c1bd441fa6` only when the base predates the gate.
+`1de0e8bc681519ce6db45cd837c6165dfe099b01` only when the base predates the gate.
 Before execution, both the task and final gate select the first candidate whose
 protected producer contents exactly match the tested revision. Those contents
 include scripts, Dockerfiles, Compose definitions, tool dependencies and test

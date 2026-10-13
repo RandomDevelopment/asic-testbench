@@ -59,7 +59,7 @@ jobs:
             approved_revisions="$approved_revisions $(git show "$BASE_REVISION:.github/ci-trusted-producers")"
           else
             # Bootstrap only: immutable producer revision reviewed for this rollout.
-            approved_revisions="$approved_revisions a356dbedfea19c84f94656810c9f20c1bd441fa6"
+            approved_revisions="$approved_revisions 1de0e8bc681519ce6db45cd837c6165dfe099b01"
           fi
           for candidate in $approved_revisions; do
             [[ "$candidate" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid trusted producer revision'; exit 1; }
@@ -145,7 +145,7 @@ jobs:
             approved_revisions="$approved_revisions $(git show "$BASE_REVISION:.github/ci-trusted-producers")"
           else
             # Bootstrap only: immutable producer revision reviewed for this rollout.
-            approved_revisions="$approved_revisions a356dbedfea19c84f94656810c9f20c1bd441fa6"
+            approved_revisions="$approved_revisions 1de0e8bc681519ce6db45cd837c6165dfe099b01"
           fi
           for candidate in $approved_revisions; do
             [[ "$candidate" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid trusted producer revision'; exit 1; }
