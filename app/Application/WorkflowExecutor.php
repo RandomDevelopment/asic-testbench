@@ -25,7 +25,7 @@ class WorkflowExecutor
             return ['state' => 'ready', 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];
         }
         // Later issue owners implement their typed operation here, with their own evidence tests.
-        throw new WorkflowFailure('unsupported');
+        throw new WorkflowFailure('unsupported', noEffect: true);
     }
 
     public function identityMatches(\stdClass $run): bool
