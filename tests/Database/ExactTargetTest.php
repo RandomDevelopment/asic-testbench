@@ -9,6 +9,7 @@ use App\Application\WorkflowExecutor;
 use App\Application\WorkflowLeases;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
+use App\Domain\LeaseFailure;
 use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\Client;
@@ -606,6 +607,25 @@ class ExactTargetTest extends TestCase
         $this->assertSame('unknown', DB::table('target_attempts')->where('manifest_id', $first)->value('state'));
         $this->assertSame('interrupted', DB::table('target_attempts')->where('manifest_id', $first)->value('code'));
         $this->assertSame(1, DB::table('target_evidence')->where('manifest_id', $first)->where('phase', 'result')->count());
+    }
+
+    public function test_invoked_effect_is_retained_when_the_lease_expires_after_the_write(): void
+    {
+        $target = $this->workflow();
+        $id = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(WorkflowLeases::class, new class extends WorkflowLeases
+        {
+            public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage, bool $allowPostStageLoss = false): mixed
+            {
+                $result = $stage();
+                throw new LeaseFailure('expired');
+            }
+        });
+        $result = app(ExactTargets::class)->execute($id);
+        $this->assertSame('unknown', $result['state']);
+        $this->assertSame('stale_lease', $result['code']);
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+        $this->assertTrue(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state') !== null);
     }
 
     public function test_the_scheduler_deadline_prevents_a_late_mutation(): void

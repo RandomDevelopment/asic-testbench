@@ -121,7 +121,7 @@ class ReplayMutations
             DB::table('replay_mutation_effects')->insert(['manifest_id' => $manifest->id, 'receipt' => Contract::canonicalJson($receipt), 'recorded_at' => now()]);
 
             return $receipt;
-        });
+        }, allowPostStageLoss: true);
     }
 
     /** @return array<string, mixed> */

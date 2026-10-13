@@ -80,14 +80,20 @@ class WorkflowLeases
         }
     }
 
-    public function run(string $claimId, int $macFence, int $slotFence, Closure $stage): mixed
+    public function run(string $claimId, int $macFence, int $slotFence, Closure $stage, bool $allowPostStageLoss = false): mixed
     {
-        return DB::transaction(function () use ($claimId, $macFence, $slotFence, $stage): mixed {
+        return DB::transaction(function () use ($claimId, $macFence, $slotFence, $stage, $allowPostStageLoss): mixed {
             $this->lockRegistry();
             $this->guard($claimId, $macFence, $slotFence);
 
             $result = $stage();
-            $this->guard($claimId, $macFence, $slotFence);
+            try {
+                $this->guard($claimId, $macFence, $slotFence);
+            } catch (LeaseFailure $failure) {
+                if (! $allowPostStageLoss) {
+                    throw $failure;
+                }
+            }
 
             return $result;
         });
