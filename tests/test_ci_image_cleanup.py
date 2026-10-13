@@ -35,7 +35,8 @@ class ImageCleanup(unittest.TestCase):
     def test_owned_tags_are_removed_and_verified_without_global_scans(self):
         project = 'test-cleanup-012345abcdef'
         for mode, expected in [('', 0), ('inspect-error', 1), ('remove-error', 1),
-                               ('retained', 1), ('missing', 0)]:
+                               ('retained', 1), ('missing', 0), ('wrong-tag', 1),
+                               ('extra-error', 1)]:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 state = root / 'state.json'
@@ -56,9 +57,14 @@ mode = os.environ['MOCK_MODE']
 if args[:2] == ['image', 'inspect']:
     if mode == 'inspect-error':
         print('Cannot connect to the Docker daemon', file=sys.stderr); sys.exit(7)
+    if mode in ('wrong-tag', 'extra-error'):
+        missing = args[-1] if mode == 'extra-error' else 'another-tag:latest'
+        print('Error response from daemon: No such image: ' + missing, file=sys.stderr)
+        if mode == 'extra-error': print('Cannot connect to the Docker daemon', file=sys.stderr)
+        sys.exit(1)
     if args[-1] in tags: print('sha256:' + 'a' * 64)
     else:
-        print('Error response from daemon: No such image: ' + args[-1], file=sys.stderr)
+        print('\\nError response from daemon: No such image: ' + args[-1], file=sys.stderr)
         sys.exit(1)
 elif args[:2] == ['image', 'rm']:
     if '--no-prune' not in args: tags.remove('shared-parent:latest')
