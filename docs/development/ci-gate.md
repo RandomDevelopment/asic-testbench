@@ -67,12 +67,12 @@ Only then enable auto-merge. Keep #93 open until those proofs exist.
 A workflow check alone does not enforce merging. Until native protection is
 active, users with merge access can still merge despite a failed gate.
 The verifier and expected plan come from the immutable PR base revision.
-The bootstrap uses reviewed commit `d35ff0ff8bc3cc68a5f9c27951a67301c0627510` when the base predates the gate.
+The bootstrap uses reviewed commit `8705901cccc5470f296c83bf2a4544508bc5687e` when the base predates the gate.
 PR-head scripts and plans cannot redefine the final verifier's expectations.
 Before any task executes, the workflow compares its evidence-producing scripts,
 Dockerfiles, Compose definitions, tool dependencies and test configuration with the immutable
 base. Changed or newly added producers fail before execution. The initial
-producer bootstrap is the reviewed revision `b6bb79cc1b6f616bdba9b8bd42b4f7d549c179d6`. Identical producer
+producer bootstrap is the reviewed revision `8705901cccc5470f296c83bf2a4544508bc5687e`. Identical producer
 contents can execute from the tested checkout. Intentional producer changes
 require a separate review and an immutable trusted revision update before they
 can pass; the workflow accepts no caller-supplied trust override.
