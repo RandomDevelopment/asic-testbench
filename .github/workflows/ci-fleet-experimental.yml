@@ -59,7 +59,7 @@ jobs:
             approved_revisions="$approved_revisions $(git show "$BASE_REVISION:.github/ci-trusted-producers")"
           else
             # Bootstrap only: immutable producer revision reviewed for this rollout.
-            approved_revisions="$approved_revisions 1de0e8bc681519ce6db45cd837c6165dfe099b01"
+            approved_revisions="$approved_revisions 3b86e0f5a9415508daeff81a49be455b2f41f285"
           fi
           proposed_revisions=$(git show "$TESTED_REVISION:.github/ci-trusted-producers")
           for candidate in $approved_revisions $proposed_revisions; do
@@ -146,7 +146,7 @@ jobs:
             approved_revisions="$approved_revisions $(git show "$BASE_REVISION:.github/ci-trusted-producers")"
           else
             # Bootstrap only: immutable producer revision reviewed for this rollout.
-            approved_revisions="$approved_revisions 1de0e8bc681519ce6db45cd837c6165dfe099b01"
+            approved_revisions="$approved_revisions 3b86e0f5a9415508daeff81a49be455b2f41f285"
           fi
           proposed_revisions=$(git show "$TESTED_REVISION:.github/ci-trusted-producers")
           for candidate in $approved_revisions $proposed_revisions; do
