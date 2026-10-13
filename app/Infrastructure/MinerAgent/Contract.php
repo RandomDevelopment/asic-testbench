@@ -92,7 +92,7 @@ final class Contract
     /** @param array<string, mixed> $request
      * @return array<string, mixed>
      */
-    public static function response(string $json, array $request): array
+    public static function response(string $json, array $request, ?int $receivedAtMs = null): array
     {
         $response = self::decode($json, 65536, 'malformed_result');
         $targeted = ($request['api_version'] ?? self::VERSION) === self::TARGET_VERSION;
@@ -122,7 +122,7 @@ final class Contract
             if (! is_string($artifact['ref']) || ! preg_match('#^target-read-artifacts/[0-7][0-9A-HJKMNP-TV-Z]{25}$#D', $artifact['ref']) || $artifact['source_class'] !== 'synthetic' || $artifact['parser_version'] !== 'replay-target-read-1.0' || ! is_string($artifact['sha256']) || ! hash_equals(hash('sha256', self::canonicalJson($response['data'])), $artifact['sha256'])) {
                 throw new Failure('malformed_result');
             }
-            if ($response['observed_at_ms'] > $request['deadline_ms'] || $request['max_age_ms'] < $request['replay_time_ms'] - $response['observed_at_ms']) {
+            if ($response['observed_at_ms'] > min($request['deadline_ms'], $receivedAtMs ?? $request['replay_time_ms']) || $request['max_age_ms'] < $request['replay_time_ms'] - $response['observed_at_ms']) {
                 throw new Failure('stale_data');
             }
 

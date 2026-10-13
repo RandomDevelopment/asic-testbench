@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Tests\Support\WorkflowFixtures;
 use Tests\TestCase;
@@ -53,8 +54,44 @@ class ExactTargetTest extends TestCase
         $this->assertSame('verified', $result['state']);
         $this->assertSame($result, $service->execute($id));
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+        $receipt = json_decode(DB::table('replay_mutation_effects')->where('manifest_id', $id)->value('receipt'), true);
+        $this->assertSame(ReplayMutations::VERSION, $receipt['adapter_version']);
+        $this->assertSame($receipt, json_decode(DB::table('target_evidence')->where('manifest_id', $id)->where('phase', 'mutation')->value('document'), true));
         $this->assertSame(['preflight', 'mutation', 'postflight'], DB::table('target_evidence')->orderBy('sequence')->pluck('phase')->all());
         $this->assertFalse(Gate::forUser($target['actor'])->allows('safety-mutation'));
+    }
+
+    /** @return array<string, array{string|null}> */
+    public static function invalidMutationVersions(): array
+    {
+        return ['missing' => [null], 'conflicting' => ['other-replay-1.0']];
+    }
+
+    #[DataProvider('invalidMutationVersions')]
+    public function test_missing_or_conflicting_mutation_adapter_version_prevents_verification(?string $version): void
+    {
+        $target = $this->workflow();
+        $id = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(ReplayMutations::class, new class($version) extends ReplayMutations
+        {
+            public function __construct(private ?string $version) {}
+
+            public function mutate(\stdClass $manifest, array $payload, \Closure $cancelled, int $deadlineMs): array
+            {
+                $receipt = parent::mutate($manifest, $payload, $cancelled, $deadlineMs);
+                if ($this->version === null) {
+                    unset($receipt['adapter_version']);
+                } else {
+                    $receipt['adapter_version'] = $this->version;
+                }
+
+                return $receipt;
+            }
+        });
+        $result = app(ExactTargets::class)->execute($id);
+        $this->assertSame('unknown', $result['state']);
+        $this->assertSame('malformed_result', $result['code']);
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
     }
 
     public function test_swapped_identity_blocks_before_any_mutation(): void
@@ -110,7 +147,7 @@ class ExactTargetTest extends TestCase
             {
                 $document = json_decode($manifest->document, true);
 
-                return ['acknowledged' => true, 'manifest_id' => $manifest->id, 'action' => $document['action']];
+                return ['acknowledged' => true, 'manifest_id' => $manifest->id, 'action' => $document['action'], 'adapter_version' => self::VERSION];
             }
         });
         $result = $service->execute($id);

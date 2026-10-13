@@ -27,11 +27,12 @@ final class Client
             }
             throw new Failure('transport_error');
         }
-        Contract::checkpoint($request, ($this->clock)(), $cancelled !== null && $cancelled());
+        $receivedAtMs = ($this->clock)();
+        Contract::checkpoint($request, $receivedAtMs, $cancelled !== null && $cancelled());
         if (! is_string($json)) {
             throw new Failure('malformed_result');
         }
 
-        return Contract::response($json, $request);
+        return Contract::response($json, $request, $receivedAtMs);
     }
 }

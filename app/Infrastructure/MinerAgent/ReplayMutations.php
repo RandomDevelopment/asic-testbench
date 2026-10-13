@@ -14,6 +14,8 @@ use Illuminate\Support\Str;
 
 class ReplayMutations
 {
+    public const VERSION = 'replay-mutations-1.0';
+
     /** @param array<string, mixed> $expected */
     public function initialize(string $runId, array $expected): void
     {
@@ -115,7 +117,7 @@ class ReplayMutations
                 $state['runtime'] = ['mining' => $mining, 'paused' => ! $mining];
             }
             DB::table('replay_target_states')->where('workflow_id', $document['workflow_id'])->update(['state' => Contract::canonicalJson($state)]);
-            $receipt = ['acknowledged' => true, 'manifest_id' => $manifest->id, 'action' => $document['action']];
+            $receipt = ['acknowledged' => true, 'manifest_id' => $manifest->id, 'action' => $document['action'], 'adapter_version' => self::VERSION];
             DB::table('replay_mutation_effects')->insert(['manifest_id' => $manifest->id, 'receipt' => Contract::canonicalJson($receipt), 'recorded_at' => now()]);
 
             return $receipt;
