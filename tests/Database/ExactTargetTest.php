@@ -374,7 +374,7 @@ class ExactTargetTest extends TestCase
 
             private int $calls = 0;
 
-            public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage): mixed
+            public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage, bool $allowPostStageLoss = false): mixed
             {
                 if (in_array(++$this->calls, [1, 5], true)) {
                     $probe = new Process([PHP_BINARY, base_path('tests/Fixtures/probe-identity-lock.php')]);
@@ -384,7 +384,7 @@ class ExactTargetTest extends TestCase
                     }
                 }
 
-                return parent::run($claimId, $macFence, $slotFence, $stage);
+                return parent::run($claimId, $macFence, $slotFence, $stage, $allowPostStageLoss);
             }
         };
         $this->app->instance(WorkflowLeases::class, $leases);
