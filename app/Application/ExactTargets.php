@@ -105,6 +105,12 @@ class ExactTargets
             }
             $run = DB::table('workflow_runs')->where('id', $manifest->workflow_id)->first();
             abort_unless($run !== null, 404);
+            foreach ($this->unresolved($run)->where('target_attempts.manifest_id', '!=', $id)->lockForUpdate()->get() as $stale) {
+                if ($stale->state === 'running' && Carbon::parse($stale->deadline_at)->lessThanOrEqualTo(now())) {
+                    DB::table('target_attempts')->where('manifest_id', $stale->manifest_id)->update(['state' => 'unknown', 'code' => 'interrupted', 'finished_at' => now()]);
+                    $this->evidence($stale->manifest_id, 'result', ['state' => 'unknown', 'code' => 'interrupted']);
+                }
+            }
             $other = $this->unresolved($run)->where('target_attempts.manifest_id', '!=', $id)->first();
             if ($other !== null) {
                 $code = $other->state === 'running' ? 'busy' : 'unresolved_outcome';
@@ -158,7 +164,8 @@ class ExactTargets
             if ($document['action'] === 'firmware') {
                 throw new WorkflowFailure('unsupported');
             }
-            app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadline, &$sent): void {
+            $receiptError = null;
+            app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadline, &$sent, &$receiptError): void {
                 $this->guard($document);
                 if ($cancelled()) {
                     throw new WorkflowFailure('cancelled');
@@ -166,10 +173,15 @@ class ExactTargets
                 $sent = true;
                 $receipt = app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
                 if (array_diff(array_keys($receipt), ['acknowledged', 'manifest_id', 'action', 'adapter_version']) || ($receipt['acknowledged'] ?? null) !== true || ($receipt['manifest_id'] ?? null) !== $manifest->id || ($receipt['action'] ?? null) !== $document['action'] || ($receipt['adapter_version'] ?? null) !== ReplayMutations::VERSION) {
-                    throw new WorkflowFailure('malformed_result');
+                    $receiptError = 'malformed_result';
+
+                    return;
                 }
                 $this->evidence($manifest->id, 'mutation', $receipt);
             });
+            if ($receiptError !== null) {
+                throw new WorkflowFailure($receiptError);
+            }
             $postflight = $read();
             $this->evidence($id, 'postflight', $postflight);
             TargetManifest::assertMatches($document['expected'], $postflight['observation']['data']);

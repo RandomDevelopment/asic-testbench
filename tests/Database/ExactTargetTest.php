@@ -577,6 +577,20 @@ class ExactTargetTest extends TestCase
         $service->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
     }
 
+    public function test_expired_attempt_on_another_manifest_is_recovered_before_blocking_a_new_plan(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $first = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $second = $service->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+        DB::table('target_attempts')->insert(['manifest_id' => $first, 'state' => 'running', 'code' => null, 'job_id' => (string) Str::uuid(), 'started_at' => now()->subSeconds(11), 'deadline_at' => now()->subSecond()]);
+        $this->assertSame(['state' => 'blocked', 'code' => 'unresolved_outcome', 'manifest_id' => $second], $service->execute($second, fresh: true));
+        $attempt = DB::table('target_attempts')->where('manifest_id', $first)->first();
+        $this->assertSame('unknown', $attempt->state);
+        $this->assertSame('interrupted', $attempt->code);
+        $this->assertSame(1, DB::table('target_evidence')->where('manifest_id', $first)->where('phase', 'result')->count());
+    }
+
     public function test_the_scheduler_deadline_prevents_a_late_mutation(): void
     {
         $target = $this->workflow();
