@@ -31,6 +31,8 @@ permits exactly one expected failure and rejects every additional failure or err
 A failed, pending, cancelled, missing, duplicate, stale or skipped prerequisite
 cannot produce a successful gate. PR validation checks out the exact head SHA,
 and the gate reads the current PR head and base again before accepting its evidence.
+It also compares both live branch refs with those revisions, so delayed PR metadata
+cannot accept evidence after a source or base branch moves.
 Manual dispatches are accepted only on the default branch. The plan and final gate
 reject other branches and tags before checking out or executing repository code.
 The default-branch commit at dispatch time is the immutable trust root for that run.

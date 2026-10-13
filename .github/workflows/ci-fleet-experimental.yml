@@ -108,6 +108,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           TESTED_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
           TASK_RESULTS: ${{ toJSON(needs) }}
           BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}
@@ -117,6 +119,13 @@ jobs:
             read -r current_head current_base <<< "$current"
             [[ "$current_head" == "$TESTED_REVISION" ]] || { echo 'PR head changed during validation'; exit 1; }
             [[ "$current_base" == "$BASE_REVISION" ]] || { echo 'PR base changed during validation'; exit 1; }
+            for side in head base; do
+              if [[ "$side" == head ]]; then ref="$PR_HEAD_REF"; expected="$TESTED_REVISION";
+              else ref="$PR_BASE_REF"; expected="$BASE_REVISION"; fi
+              branch_ref=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote("heads/" + sys.argv[1], safe="/"))' "$ref")
+              ref_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/$branch_ref" --jq '.object.sha')
+              [[ "$ref_sha" == "$expected" ]] || { echo "PR $side branch changed during validation"; exit 1; }
+            done
           fi
           trusted_revision="$BASE_REVISION"
           if ! git cat-file -e "$trusted_revision:scripts/ci/gate.py" 2>/dev/null; then

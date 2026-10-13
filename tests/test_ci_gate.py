@@ -273,7 +273,7 @@ class GateTests(unittest.TestCase):
         (self.root / 'scripts/ci/plan.json').write_text('{"tasks": []}')
         (self.root / 'gate-artifacts').mkdir()
         for name, script in {
-            'gh': '#!/bin/sh\ncase "$*" in *".head.sha") printf "%s\\n" "$TESTED_REVISION";; *) printf "%s %s\\n" "$TESTED_REVISION" "${CURRENT_BASE:-$BASE_REVISION}";; esac\n',
+            'gh': '#!/bin/sh\ncase "$*" in *git/ref/heads/feature/one%2Btwo*) printf "%s\\n" "${CURRENT_HEAD_REF:-$TESTED_REVISION}";; *git/ref/heads/main*) printf "%s\\n" "${CURRENT_BASE_REF:-$BASE_REVISION}";; *pulls/*) printf "%s %s\\n" "$TESTED_REVISION" "${CURRENT_BASE:-$BASE_REVISION}";; *) exit 64;; esac\n',
             'git': '#!/bin/sh\ncase "$1" in cat-file) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *plan.json) cat "$SOURCE_PLAN";; esac;; *) exit 64;; esac\n',
         }.items():
             path = self.root / name
@@ -281,6 +281,7 @@ class GateTests(unittest.TestCase):
             path.chmod(0o755)
         env = dict(os.environ, PATH=str(self.root) + ':' + os.environ['PATH'],
                    BASE_REVISION='trusted-base', TESTED_REVISION='a' * 40, PR_NUMBER='94',
+                   PR_HEAD_REF='feature/one+two', PR_BASE_REF='main',
                    RUNNER_TEMP=str(self.root / 'runner'), GITHUB_WORKSPACE=str(self.root),
                    GITHUB_REPOSITORY='RandomDevelopment/asic-testbench', GITHUB_RUN_ID='123',
                    GITHUB_RUN_ATTEMPT='2', SOURCE_GATE=str(ROOT / 'scripts/ci/gate.py'),
@@ -295,6 +296,15 @@ class GateTests(unittest.TestCase):
                                 env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('PR base changed during validation', result.stdout)
+        env['CURRENT_BASE'] = 'trusted-base'
+        for field, message in [('CURRENT_HEAD_REF', 'PR head branch changed'),
+                               ('CURRENT_BASE_REF', 'PR base branch changed')]:
+            env[field] = 'b' * 40
+            result = subprocess.run(['bash', '-e', '-c', block], cwd=self.root,
+                                    env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn(message, result.stdout)
+            del env[field]
 
     def test_workflow_rejects_changed_evidence_producers_before_execution(self):
         workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
