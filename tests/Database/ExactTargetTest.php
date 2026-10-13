@@ -5,6 +5,7 @@ namespace Tests\Database;
 use App\Application\ExactTargets;
 use App\Application\MinerHistory;
 use App\Application\MinerIdentity;
+use App\Application\WorkflowExecutor;
 use App\Application\WorkflowLeases;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
@@ -473,7 +474,26 @@ class ExactTargetTest extends TestCase
         $scheduler->run($action);
         $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
         $this->assertSame('changed_plan', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+        $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        $this->assertTrue(json_decode($result->document, true)['result']['no_effect']);
         $this->assertSame(2, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_missing_or_wrong_operation_manifests_are_rejected_without_effect(): void
+    {
+        $target = $this->workflow();
+        $pause = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+        $run = DB::table('workflow_runs')->where('id', $target['run'])->first();
+        foreach ([[], ['manifest_id' => $pause]] as $input) {
+            try {
+                app(WorkflowExecutor::class)->execute((object) ['operation' => 'resume', 'input' => json_encode($input)], $run, 100, fn () => false);
+                $this->fail('A rejected manifest reached execution.');
+            } catch (WorkflowFailure $failure) {
+                $this->assertSame('unsupported', $failure->getMessage());
+                $this->assertTrue($failure->noEffect);
+            }
+        }
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
     }
 
     public function test_the_scheduler_deadline_prevents_a_late_mutation(): void

@@ -19,15 +19,15 @@ class WorkflowExecutor
             $input = json_decode($action->input, true, flags: JSON_THROW_ON_ERROR);
             $manifest = isset($input['manifest_id']) ? DB::table('target_manifests')->where('id', $input['manifest_id'])->first() : null;
             if ($manifest === null || $manifest->workflow_id !== $run->id) {
-                throw new WorkflowFailure('unsupported');
+                throw new WorkflowFailure('unsupported', noEffect: true);
             }
             $document = json_decode($manifest->document, true, flags: JSON_THROW_ON_ERROR);
             $allowed = $action->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$action->operation];
             if (! in_array($document['action'] ?? null, $allowed, true)) {
-                throw new WorkflowFailure('unsupported');
+                throw new WorkflowFailure('unsupported', noEffect: true);
             }
             if (DB::table('target_attempts')->where('manifest_id', $manifest->id)->whereIn('state', ['verified', 'blocked'])->exists()) {
-                throw new WorkflowFailure('changed_plan');
+                throw new WorkflowFailure('changed_plan', noEffect: true);
             }
             $result = app(ExactTargets::class)->execute($manifest->id, $cancelled, $deadlineMs);
             if ($result['state'] !== 'verified') {
