@@ -612,15 +612,18 @@ class ExactTargetTest extends TestCase
     {
         $target = $this->workflow();
         $id = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
-        $this->app->instance(ReplayMutations::class, new class extends ReplayMutations
+        $this->app->instance(WorkflowLeases::class, new class extends WorkflowLeases
         {
-            public function mutate(\stdClass $manifest, array $payload, \Closure $cancelled, int $deadlineMs): array
+            public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage, bool $allowPostStageLoss = false): mixed
             {
-                $receipt = parent::mutate($manifest, $payload, $cancelled, $deadlineMs);
-                $document = json_decode($manifest->document, true);
-                DB::table('workflow_lease_claims')->where('id', $document['lease']['id'])->update(['expires_at' => now()->subSecond()]);
+                return parent::run($claimId, $macFence, $slotFence, function () use ($stage, $claimId, $allowPostStageLoss) {
+                    $result = $stage();
+                    if ($allowPostStageLoss) {
+                        DB::table('workflow_lease_claims')->where('id', $claimId)->update(['expires_at' => now()->subSecond()]);
+                    }
 
-                return $receipt;
+                    return $result;
+                }, $allowPostStageLoss);
             }
         });
         $result = app(ExactTargets::class)->execute($id);
