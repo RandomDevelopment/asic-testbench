@@ -82,12 +82,7 @@
                             <dt>{{ $label }}</dt><dd>{{ $intake['target'][$field] ?? 'Unknown' }}</dd>
                         @endforeach
                         <dt>Verified sticker rating</dt>
-                        <dd>
-                            {{ $intake['chassis_facts']['sticker_hashrate_ths'] ?? 'Unknown' }}
-                            @if(isset($intake['chassis_facts']['sticker_hashrate_ths']))
-                                TH/s
-                            @endif
-                        </dd>
+                        <dd>{{ isset($intake['chassis_facts']['sticker_hashrate_ths']) ? $intake['chassis_facts']['sticker_hashrate_ths'].' TH/s' : 'Unknown' }}</dd>
                         <dt>Owner or customer</dt><dd>{{ $intake['chassis_facts']['owner'] ?? 'Unknown' }}</dd>
                     </dl>
                 </section>
