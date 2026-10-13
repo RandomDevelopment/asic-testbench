@@ -54,7 +54,10 @@ class DatabaseShardTest extends TestCase
 
     public function test_invalid_inventory_and_shards_fail_closed(): void
     {
-        foreach ([['<broken>', 1, 2], ['<testSuite/>', 1, 2], ['<testSuite/>', 0, 2], ['<testSuite/>', 1, 3], ['<!DOCTYPE testSuite [<!ENTITY x SYSTEM "file:///etc/passwd">]><testSuite/>', 1, 2]] as [$xml, $index, $total]) {
+        $valid = '<testSuite><testMethod id="Tests\\Database\\Alpha::test_first"/></testSuite>';
+        [$status] = $this->select($valid, 1, 4);
+        $this->assertSame(0, $status);
+        foreach ([['<broken>', 1, 4], ['<testSuite/>', 1, 4], [$valid, 0, 4], [$valid, 5, 4], [$valid, 1, 2], [$valid, 1, 3], ['<!DOCTYPE testSuite [<!ENTITY x SYSTEM "file:///etc/passwd">]>'.$valid, 1, 4]] as [$xml, $index, $total]) {
             [$status, $filter, $selection] = $this->select($xml, $index, $total);
             $this->assertNotSame(0, $status);
             $this->assertSame('', $filter);

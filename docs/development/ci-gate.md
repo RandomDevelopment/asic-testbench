@@ -3,7 +3,7 @@
 Related issue: [#93](https://github.com/RandomDevelopment/asic-testbench/issues/93).
 
 Every same-repository pull request runs the full `scripts/ci/plan.json` inventory,
-including drafts and base-branch edits, without path filters. Fork pull requests cannot execute on
+including drafts and PR retargeting, without path filters. Fork pull requests cannot execute on
 the private `docker-ci` pool. Their final gate fails because trusted full
 validation is unavailable. A maintainer must move reviewed fork work onto an
 eligible repository branch before it can satisfy this check.
@@ -36,6 +36,10 @@ cannot produce a successful gate. PR validation checks out the exact head SHA,
 and the gate reads the current PR head and base again before accepting its evidence.
 It also compares both live branch refs with those revisions, so delayed PR metadata
 cannot accept evidence after a source or base branch moves.
+After a gate finishes, a push to the target branch does not automatically rerun
+unchanged PR heads. Reconcile the PR with the current target and obtain fresh
+validation before merging. Native strict up-to-date enforcement is required to
+enforce that rule and remains part of the outstanding owner prerequisite.
 Manual dispatches are accepted only on the default branch. The plan and final gate
 reject other branches and tags before checking out or executing repository code.
 The default-branch commit at dispatch time is the immutable trust root for that run.
