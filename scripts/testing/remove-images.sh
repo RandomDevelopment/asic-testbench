@@ -10,6 +10,7 @@ inspect_tag() {
   local message code
   message=$(docker image inspect --format '{{.Id}}' "$1" 2>&1) && return 0
   code=$?
+  while [[ "$message" == $'\n'* ]]; do message=${message#$'\n'}; done
   if [[ "$code" -eq 1 && "$message" == "Error response from daemon: No such image: $1" ]]; then
     return 1
   fi
