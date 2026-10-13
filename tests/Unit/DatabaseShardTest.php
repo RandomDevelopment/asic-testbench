@@ -28,18 +28,18 @@ class DatabaseShardTest extends TestCase
 
     public function test_partitions_are_complete_disjoint_and_keep_datasets_together(): void
     {
-        $ids = ['Tests\\Database\\Alpha::test_first', 'Tests\\Database\\Alpha::test_second#0', 'Tests\\Database\\Alpha::test_second#1', 'Tests\\Database\\Beta::test_third'];
+        $ids = ['Tests\\Database\\Alpha::test_first', 'Tests\\Database\\Alpha::test_second#0', 'Tests\\Database\\Alpha::test_second#1', 'Tests\\Database\\Beta::test_third', 'Tests\\Database\\Gamma::test_fourth'];
         $xml = '<testSuite xmlns="https://xml.phpunit.de/testSuite"><tests><testClass>';
         foreach (array_reverse($ids) as $id) {
             $xml .= '<testMethod id="'.$id.'"/>';
         }
         $xml .= '</testClass></tests></testSuite>';
         $partitions = [];
-        foreach ([1, 2] as $index) {
-            [$status, $filter, $selection] = $this->select($xml, $index, 2);
+        foreach ([1, 2, 3, 4] as $index) {
+            [$status, $filter, $selection] = $this->select($xml, $index, 4);
             $this->assertSame(0, $status);
             $this->assertStringStartsWith('~^', $filter);
-            $this->assertSame(4, $selection['discovered']);
+            $this->assertSame(5, $selection['discovered']);
             $partitions[] = $selection['selected'];
         }
         $combined = array_merge(...$partitions);

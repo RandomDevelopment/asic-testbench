@@ -15,11 +15,12 @@ after verifying the actual check-run publisher. Keep the separate existing
 Individual matrix check names are diagnostics; the stable gate aggregates them.
 
 The gate requires successful plan and matrix jobs and exactly one successful
-artifact for each of the 19 expected full-plan shards. It verifies the source
+artifact for each of the 21 expected full-plan shards. It verifies the source
 revision, run ID, run attempt, source cleanliness, task exit code, cleanup exit
 code, duration and output. It verifies exactly-once repository test inventories and
 rejects missing, failed or skipped required JUnit tests. It also checks nested
-application results. Database shards must retain the same content-hashed PHPUnit
+application results. Database work uses four shards to bound the growing suite within the existing payload deadline.
+The per-job five-minute limit and cleanup requirements are unchanged. Database shards must retain the same content-hashed PHPUnit
 inventory, their deterministic selections, and matching JUnit execution. A missing
 or duplicated database method or dataset fails the gate. Lifecycle
 shard 1 must retain the expected PHPUnit failure and exit 1; shard 3 must retain
