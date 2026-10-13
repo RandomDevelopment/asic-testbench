@@ -285,7 +285,17 @@ with tempfile.TemporaryDirectory() as tmp:
     tmpdir = Path(tmp)
     fake = tmpdir / "docker"
     log = tmpdir / "docker.log"
-    fake.write_text("#!/bin/sh\ncase \"$*\" in *\"--entrypoint python3\"*) printf 'repository-contract 1/4\\nrepository-contract 2/4\\n';; esac\nprintf '%s\\n' \"$COMPOSE_PROJECT_NAME\" >> \"$CI_FAKE_DOCKER_LOG\"\nexit 0\n")
+    fake.write_text('''#!/bin/sh
+printf '%s\\n' "$COMPOSE_PROJECT_NAME" >> "$CI_FAKE_DOCKER_LOG"
+case "$*" in
+  *"--entrypoint python3"*) printf 'repository-contract 1/4\\nrepository-contract 2/4\\n';;
+  "image inspect "*)
+    for tag; do :; done
+    echo "Error response from daemon: No such image: $tag" >&2
+    exit 1;;
+esac
+exit 0
+''')
     fake.chmod(0o755)
     git = tmpdir / 'git'
     git.write_text('#!/bin/sh\nif [ "$1" = rev-parse ] && [ "$2" = HEAD ]; then echo synthetic-mock; fi\nif [ "$1" = ls-files ] && [ "$CI_FAKE_IGNORED" = 1 ]; then case "$*" in *docs*) echo docs/probe.md;; esac; fi\n')
