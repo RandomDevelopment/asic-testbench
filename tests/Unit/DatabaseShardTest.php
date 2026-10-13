@@ -47,7 +47,9 @@ class DatabaseShardTest extends TestCase
         sort($ids);
         $this->assertSame($ids, $combined);
         $this->assertSame([], array_values(array_intersect(...$partitions)));
-        $this->assertTrue(in_array('Tests\\Database\\Alpha::test_second#0', $partitions[0], true) === in_array('Tests\\Database\\Alpha::test_second#1', $partitions[0], true));
+        foreach ($partitions as $partition) {
+            $this->assertTrue(in_array('Tests\\Database\\Alpha::test_second#0', $partition, true) === in_array('Tests\\Database\\Alpha::test_second#1', $partition, true));
+        }
     }
 
     public function test_invalid_inventory_and_shards_fail_closed(): void
