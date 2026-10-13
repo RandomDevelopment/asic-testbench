@@ -75,7 +75,8 @@ head or a caller input. The bootstrap adds reviewed commit
 `1de0e8bc681519ce6db45cd837c6165dfe099b01` only when the base predates the gate.
 Before execution, both the task and final gate select the first candidate whose
 protected producer contents exactly match the tested revision. Those contents
-include scripts, Dockerfiles, Compose definitions, tool dependencies and test
+include CI/testing scripts and `scripts/validate-adrs.py`, Dockerfiles, Compose
+definitions, tool dependencies and test
 configuration. No match fails before the task executes. The final verifier and
 plan are extracted from the same selected commit, so the PR cannot redefine
 verification expectations without prior trusted approval.
@@ -87,7 +88,11 @@ changing producers. Its existing producers still match its base and can pass
 validation. After that approval PR passes review and complete validation and
 merges, reconcile the producer PR with main. Its producer contents can then
 match the preapproved revision. Obtain fresh complete validation on that head.
-Changing the approval file only in the producer PR cannot authorize it. Keep
+Changing the approval file only in the producer PR cannot authorize it. Both
+task and gate also validate the proposed head metadata for full commit SHAs
+and local commit availability before accepting it. Missing metadata, malformed
+SHAs, or nonexistent commits fail the approval PR itself. Proposed entries are
+validation inputs only and never become authorization candidates for that run. Keep
 approved commits reachable and fetched by the full-history checkout. Missing
 commits or malformed SHAs fail validation. Remove superseded approvals in later
 reviewed metadata-only PRs. Approval metadata itself does not authorize merging

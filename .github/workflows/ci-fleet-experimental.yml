@@ -61,14 +61,15 @@ jobs:
             # Bootstrap only: immutable producer revision reviewed for this rollout.
             approved_revisions="$approved_revisions 1de0e8bc681519ce6db45cd837c6165dfe099b01"
           fi
-          for candidate in $approved_revisions; do
+          proposed_revisions=$(git show "$TESTED_REVISION:.github/ci-trusted-producers")
+          for candidate in $approved_revisions $proposed_revisions; do
             [[ "$candidate" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid trusted producer revision'; exit 1; }
             git cat-file -e "$candidate^{commit}" || exit 1
           done
           trusted_revision=
           for candidate in $approved_revisions; do
             if git diff --quiet "$candidate" "$TESTED_REVISION" -- \
-              scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
+              scripts/ci scripts/testing scripts/validate-adrs.py Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
               composer.json composer.lock phpunit.xml phpstan.neon pint.json \
               package.json package-lock.json playwright.config.cjs; then
               trusted_revision="$candidate"
@@ -147,14 +148,15 @@ jobs:
             # Bootstrap only: immutable producer revision reviewed for this rollout.
             approved_revisions="$approved_revisions 1de0e8bc681519ce6db45cd837c6165dfe099b01"
           fi
-          for candidate in $approved_revisions; do
+          proposed_revisions=$(git show "$TESTED_REVISION:.github/ci-trusted-producers")
+          for candidate in $approved_revisions $proposed_revisions; do
             [[ "$candidate" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid trusted producer revision'; exit 1; }
             git cat-file -e "$candidate^{commit}" || exit 1
           done
           trusted_revision=
           for candidate in $approved_revisions; do
             if git diff --quiet "$candidate" "$TESTED_REVISION" -- \
-              scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
+              scripts/ci scripts/testing scripts/validate-adrs.py Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
               composer.json composer.lock phpunit.xml phpstan.neon pint.json \
               package.json package-lock.json playwright.config.cjs; then
               trusted_revision="$candidate"

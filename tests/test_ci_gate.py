@@ -347,7 +347,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         marker = self.root / 'executed'
         self.assertTrue(marker.exists())
-        for path in ('scripts/ci/run.sh', 'scripts/testing/probe.php', 'Dockerfile.test',
+        for path in ('scripts/ci/run.sh', 'scripts/testing/probe.php', 'scripts/validate-adrs.py', 'Dockerfile.test',
                      'compose.test.yaml', 'docker/test/entrypoint.sh', '.dockerignore',
                      'composer.json', 'composer.lock', 'phpunit.xml', 'phpstan.neon',
                      'pint.json', 'package.json', 'package-lock.json', 'playwright.config.cjs'):
@@ -396,6 +396,19 @@ class GateTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertFalse(marker.exists())
+
+        # Proposed metadata is checked, but is never an authorization source.
+        for value in ('not-a-sha', 'f' * 40):
+            with self.subTest(approval=value):
+                git('reset', '--hard', base)
+                approvals.write_text(value + '\n')
+                git('add', '.')
+                git('commit', '-qm', 'Invalid proposed approval fixture')
+                env['TESTED_REVISION'] = git('rev-parse', 'HEAD')
+                result = subprocess.run(['bash', '-e', '-c', block], cwd=repo, env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(marker.exists())
 
 
 if __name__ == '__main__':

@@ -43,6 +43,8 @@ assert 'git show "$trusted_revision:scripts/ci/plan.json"' in workflow
 assert 'cd "$trusted_root"' in workflow
 assert workflow.count('git show "$BASE_REVISION:.github/ci-trusted-producers"') == 2
 assert (ROOT / '.github/ci-trusted-producers').is_file()
+assert workflow.count('proposed_revisions=$(git show "$TESTED_REVISION:.github/ci-trusted-producers")') == 2
+assert workflow.count('scripts/ci scripts/testing scripts/validate-adrs.py Dockerfile') == 2
 assert '!.github/ci-trusted-producers' in (ROOT / '.dockerignore').read_text().splitlines()
 
 plan = json.loads((ROOT / "scripts/ci/plan.json").read_text())
