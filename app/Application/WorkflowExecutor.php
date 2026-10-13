@@ -26,7 +26,7 @@ class WorkflowExecutor
             if (! in_array($document['action'] ?? null, $allowed, true)) {
                 throw new WorkflowFailure('unsupported', noEffect: true);
             }
-            $result = app(ExactTargets::class)->execute($manifest->id, $cancelled, $deadlineMs, fresh: true);
+            $result = app(ExactTargets::class)->execute($manifest->id, $cancelled, $deadlineMs, fresh: true, jobId: $action->attempt_token);
             if ($result['state'] !== 'verified') {
                 throw new WorkflowFailure(in_array($result['state'], ['unknown', 'running'], true) ? 'unknown' : ($result['code'] ?? 'internal_error'), noEffect: $result['state'] === 'blocked');
             }

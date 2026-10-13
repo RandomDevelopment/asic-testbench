@@ -88,11 +88,11 @@ class ExactTargets
     }
 
     /** @return array{state: string, code: string|null, manifest_id: string} */
-    public function execute(string $id, ?Closure $cancelled = null, ?int $deadlineMs = null, bool $fresh = false): array
+    public function execute(string $id, ?Closure $cancelled = null, ?int $deadlineMs = null, bool $fresh = false, ?string $jobId = null): array
     {
         $cancelled ??= fn () => false;
         $deadlineMs = min($deadlineMs ?? PHP_INT_MAX, now()->getTimestampMs() + 10000);
-        $claimed = DB::transaction(function () use ($id, $deadlineMs, $fresh): array {
+        $claimed = DB::transaction(function () use ($id, $deadlineMs, $fresh, $jobId): array {
             $this->registry();
             $manifest = DB::table('target_manifests')->where('id', $id)->first();
             abort_unless($manifest !== null, 404);
@@ -107,16 +107,24 @@ class ExactTargets
             }
             $run = DB::table('workflow_runs')->where('id', $manifest->workflow_id)->first();
             abort_unless($run !== null, 404);
+            if ($jobId !== null) {
+                $action = DB::table('workflow_actions')->where('attempt_token', $jobId)->where('state', 'running')->where('workflow_id', $run->id)->where('workflow_version', $run->version)->where('input->manifest_id', $id)->first();
+                $document = json_decode($manifest->document, true);
+                $allowed = $action?->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$action?->operation];
+                if ($action === null || ! $action->mutation || ! is_array($document) || ($document['workflow_version'] ?? null) !== $action->workflow_version || ! in_array($document['action'] ?? null, $allowed, true)) {
+                    throw new WorkflowFailure('changed_plan', noEffect: true);
+                }
+            }
             $this->recoverUnresolved($run);
             $other = $this->unresolved($run)->where('target_attempts.manifest_id', '!=', $id)->first();
             if ($other !== null) {
                 $code = $other->state === 'running' ? 'busy' : 'unresolved_outcome';
-                DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'blocked', 'code' => $code, 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => now()->addSeconds(10), 'finished_at' => now()]);
+                DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'blocked', 'code' => $code, 'job_id' => $jobId ?? (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => now()->addSeconds(10), 'finished_at' => now()]);
                 $this->evidence($id, 'result', ['state' => 'blocked', 'code' => $code]);
 
                 return [null, ['state' => 'blocked', 'code' => $code, 'manifest_id' => $id]];
             }
-            DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'running', 'job_id' => (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => Carbon::createFromTimestampMs($deadlineMs, now()->getTimezone())]);
+            DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'running', 'job_id' => $jobId ?? (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => Carbon::createFromTimestampMs($deadlineMs, now()->getTimezone())]);
 
             return [$manifest, null];
         });

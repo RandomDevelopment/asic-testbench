@@ -216,10 +216,7 @@ class WorkflowScheduler
                 return;
             }
             $manifestId = $result['verified_manifest_id'] ?? null;
-            $input = json_decode($current->input, true);
-            $allowed = $current->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$current->operation];
-            $verified = $code === 'success' && $current->mutation && ($result['state'] ?? null) === null && is_string($manifestId) && is_array($input) && ($input['manifest_id'] ?? null) === $manifestId
-                && DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_attempts.state', 'verified')->where('target_manifests.workflow_id', $current->workflow_id)->where('target_manifests.document->workflow_version', $current->workflow_version)->whereIn('target_manifests.document->action', $allowed)->exists();
+            $verified = $code === 'success' && ($result['state'] ?? null) === null && is_string($manifestId) && $this->verifiedManifest($current) === $manifestId;
             if (! $verified && (! $current->mutation || ! $noEffect) && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
                 $code = $current->mutation ? 'unknown' : 'timeout';
             }
@@ -281,6 +278,13 @@ class WorkflowScheduler
         if ($action->state !== 'running' || Carbon::parse($action->attempt_deadline_at)->greaterThan(now())) {
             return false;
         }
+        $manifestId = $this->verifiedManifest($action);
+        if ($manifestId !== null) {
+            $this->record($action, 'success', ['verified_manifest_id' => $manifestId, 'recovered' => true]);
+            DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'completed', 'attempt_token' => null]);
+
+            return true;
+        }
         $this->record($action, 'interrupted', []);
         $state = $action->mutation ? 'unknown' : ($action->attempts >= 3 || Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
         DB::table('workflow_actions')->where('id', $action->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
@@ -289,6 +293,19 @@ class WorkflowScheduler
         }
 
         return true;
+    }
+
+    private function verifiedManifest(\stdClass $action): ?string
+    {
+        $input = json_decode($action->input, true);
+        $manifestId = is_array($input) ? ($input['manifest_id'] ?? null) : null;
+        if (! $action->mutation || ! is_string($action->attempt_token) || ! is_string($manifestId)) {
+            return null;
+        }
+        $allowed = $action->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$action->operation];
+        $verified = DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_attempts.job_id', $action->attempt_token)->where('target_attempts.state', 'verified')->where('target_manifests.workflow_id', $action->workflow_id)->where('target_manifests.document->workflow_version', $action->workflow_version)->whereIn('target_manifests.document->action', $allowed)->exists();
+
+        return $verified ? $manifestId : null;
     }
 
     private function renewLease(\stdClass $run): void
