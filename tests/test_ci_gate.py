@@ -281,13 +281,13 @@ class GateTests(unittest.TestCase):
         (self.root / 'gate-artifacts').mkdir()
         for name, script in {
             'gh': '#!/bin/sh\ncase "$*" in *git/ref/heads/feature/one%2Btwo*) printf "%s\\n" "${CURRENT_HEAD_REF:-$TESTED_REVISION}";; *git/ref/heads/main*) printf "%s\\n" "${CURRENT_BASE_REF:-$BASE_REVISION}";; *pulls/*) printf "%s %s\\n" "$TESTED_REVISION" "${CURRENT_BASE:-$BASE_REVISION}";; *) exit 64;; esac\n',
-            'git': '#!/bin/sh\ncase "$1" in cat-file) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *plan.json) cat "$SOURCE_PLAN";; esac;; *) exit 64;; esac\n',
+            'git': '#!/bin/sh\ncase "$1" in cat-file|diff) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *plan.json) cat "$SOURCE_PLAN";; *ci-trusted-producers) :;; esac;; *) exit 64;; esac\n',
         }.items():
             path = self.root / name
             path.write_text(script)
             path.chmod(0o755)
         env = dict(os.environ, PATH=str(self.root) + ':' + os.environ['PATH'],
-                   BASE_REVISION='trusted-base', TESTED_REVISION='a' * 40, PR_NUMBER='94',
+                   BASE_REVISION='b' * 40, TESTED_REVISION='a' * 40, PR_NUMBER='94',
                    PR_HEAD_REF='feature/one+two', PR_BASE_REF='main',
                    RUNNER_TEMP=str(self.root / 'runner'), GITHUB_WORKSPACE=str(self.root),
                    GITHUB_REPOSITORY='RandomDevelopment/asic-testbench', GITHUB_RUN_ID='123',
@@ -303,10 +303,10 @@ class GateTests(unittest.TestCase):
                                 env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('PR base changed during validation', result.stdout)
-        env['CURRENT_BASE'] = 'trusted-base'
+        env['CURRENT_BASE'] = 'b' * 40
         for field, message in [('CURRENT_HEAD_REF', 'PR head branch changed'),
                                ('CURRENT_BASE_REF', 'PR base branch changed')]:
-            env[field] = 'b' * 40
+            env[field] = 'c' * 40
             result = subprocess.run(['bash', '-e', '-c', block], cwd=self.root,
                                     env=env, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -318,6 +318,9 @@ class GateTests(unittest.TestCase):
         step = workflow.split('      - name: Run isolated task shard\n', 1)[1].split('      - name:', 1)[0]
         self.assertIn('        run: |\n', step)
         block = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        selection = block.split('approved_revisions=', 1)[1].split('./scripts/ci/run.sh', 1)[0]
+        gate_step = textwrap.dedent(workflow.rsplit('        run: |\n', 1)[1])
+        self.assertIn(selection, gate_step)
         repo = self.root / 'producer-checkout'
         repo.mkdir()
         def git(*args):
@@ -331,6 +334,9 @@ class GateTests(unittest.TestCase):
         runner.write_text('#!/bin/sh\nprintf executed > "$RUNNER_TEMP/executed"\n')
         runner.chmod(0o755)
         (repo / 'compose.test.yaml').write_text('trusted configuration\n')
+        (repo / '.github').mkdir()
+        approvals = repo / '.github/ci-trusted-producers'
+        approvals.write_text('')
         git('add', '.')
         git('commit', '-qm', 'Trusted producer fixture')
         base = git('rev-parse', 'HEAD')
@@ -359,6 +365,37 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn('Evidence producers differ', result.stdout)
                 self.assertFalse(marker.exists())
+
+        git('reset', '--hard', base)
+        runner.write_text('#!/bin/sh\nprintf approved > "$RUNNER_TEMP/executed"\n')
+        git('add', '.')
+        git('commit', '-qm', 'Reviewed future producer fixture')
+        approved = git('rev-parse', 'HEAD')
+        git('reset', '--hard', base)
+        approvals.write_text(approved + '\n')
+        git('add', '.')
+        git('commit', '-qm', 'Authorize reviewed producer without changing payload')
+        authorized_base = git('rev-parse', 'HEAD')
+        env.update(BASE_REVISION=authorized_base, TESTED_REVISION=authorized_base)
+        result = subprocess.run(['bash', '-e', '-c', block], cwd=repo, env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(marker.read_text(), 'executed')
+        git('cherry-pick', approved)
+        env['TESTED_REVISION'] = git('rev-parse', 'HEAD')
+        marker.unlink()
+        result = subprocess.run(['bash', '-e', '-c', block], cwd=repo, env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(marker.read_text(), 'approved')
+
+        # An approval added only by the proposed head cannot authorize its payload.
+        env['BASE_REVISION'] = base
+        marker.unlink()
+        result = subprocess.run(['bash', '-e', '-c', block], cwd=repo, env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertFalse(marker.exists())
 
 
 if __name__ == '__main__':

@@ -68,16 +68,30 @@ Only then enable auto-merge. Keep #93 open until those proofs exist.
 
 A workflow check alone does not enforce merging. Until native protection is
 active, users with merge access can still merge despite a failed gate.
-The verifier and expected plan come from the immutable PR base revision.
-The bootstrap uses reviewed commit `a356dbedfea19c84f94656810c9f20c1bd441fa6` when the base predates the gate.
-PR-head scripts and plans cannot redefine the final verifier's expectations.
-Before any task executes, the workflow compares its evidence-producing scripts,
-Dockerfiles, Compose definitions, tool dependencies and test configuration with the immutable
-base. Changed or newly added producers fail before execution. The initial
-producer bootstrap is the reviewed revision `a356dbedfea19c84f94656810c9f20c1bd441fa6`. Identical producer
-contents can execute from the tested checkout. Intentional producer changes
-require a separate review and an immutable trusted revision update before they
-can pass; the workflow accepts no caller-supplied trust override.
+The verifier and expected plan come from an immutable trusted producer revision.
+The immutable PR base is the first candidate. Additional exact commit SHAs come
+only from `.github/ci-trusted-producers` at that base, never from the proposed
+head or a caller input. The bootstrap adds reviewed commit
+`a356dbedfea19c84f94656810c9f20c1bd441fa6` only when the base predates the gate.
+Before execution, both the task and final gate select the first candidate whose
+protected producer contents exactly match the tested revision. Those contents
+include scripts, Dockerfiles, Compose definitions, tool dependencies and test
+configuration. No match fails before the task executes. The final verifier and
+plan are extracted from the same selected commit, so the PR cannot redefine
+verification expectations without prior trusted approval.
+
+To advance producers after this rollout, first publish the proposed producer
+commit for separate review and retain its immutable SHA. Open a separate
+approval PR that adds that full SHA to `.github/ci-trusted-producers` without
+changing producers. Its existing producers still match its base and can pass
+validation. After that approval PR passes review and complete validation and
+merges, reconcile the producer PR with main. Its producer contents can then
+match the preapproved revision. Obtain fresh complete validation on that head.
+Changing the approval file only in the producer PR cannot authorize it. Keep
+approved commits reachable and fetched by the full-history checkout. Missing
+commits or malformed SHAs fail validation. Remove superseded approvals in later
+reviewed metadata-only PRs. Approval metadata itself does not authorize merging
+failed checks, change native enforcement, or enable auto-merge.
 The workflow definition itself remains subject to PR review. GitHub's ordinary
 `pull_request` event permits PR changes to that definition; app-bound check names
 alone do not prove which workflow produced them. Native trusted-workflow

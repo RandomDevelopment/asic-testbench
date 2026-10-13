@@ -54,16 +54,29 @@ jobs:
           TASK: ${{ matrix.task }}
           SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
         run: |
-          trusted_revision="$BASE_REVISION"
-          if ! git cat-file -e "$trusted_revision:scripts/ci/gate.py" 2>/dev/null; then
+          approved_revisions="$BASE_REVISION"
+          if git cat-file -e "$BASE_REVISION:scripts/ci/gate.py" 2>/dev/null; then
+            approved_revisions="$approved_revisions $(git show "$BASE_REVISION:.github/ci-trusted-producers")"
+          else
             # Bootstrap only: immutable producer revision reviewed for this rollout.
-            trusted_revision=a356dbedfea19c84f94656810c9f20c1bd441fa6
+            approved_revisions="$approved_revisions a356dbedfea19c84f94656810c9f20c1bd441fa6"
           fi
-          if ! git diff --quiet "$trusted_revision" "$TESTED_REVISION" -- \
-            scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
-            composer.json composer.lock phpunit.xml phpstan.neon pint.json \
-            package.json package-lock.json playwright.config.cjs; then
-            echo 'Evidence producers differ from the trusted revision. Separate trusted review is required.'
+          for candidate in $approved_revisions; do
+            [[ "$candidate" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid trusted producer revision'; exit 1; }
+            git cat-file -e "$candidate^{commit}" || exit 1
+          done
+          trusted_revision=
+          for candidate in $approved_revisions; do
+            if git diff --quiet "$candidate" "$TESTED_REVISION" -- \
+              scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
+              composer.json composer.lock phpunit.xml phpstan.neon pint.json \
+              package.json package-lock.json playwright.config.cjs; then
+              trusted_revision="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$trusted_revision" ]]; then
+            echo 'Evidence producers differ from every trusted revision. Separate trusted review is required.'
             exit 1
           fi
           ./scripts/ci/run.sh "$TASK" --shard "$SHARD"
@@ -127,10 +140,30 @@ jobs:
               [[ "$ref_sha" == "$expected" ]] || { echo "PR $side branch changed during validation"; exit 1; }
             done
           fi
-          trusted_revision="$BASE_REVISION"
-          if ! git cat-file -e "$trusted_revision:scripts/ci/gate.py" 2>/dev/null; then
-            # Bootstrap only: this immutable reviewed revision introduces the gate.
-            trusted_revision=a356dbedfea19c84f94656810c9f20c1bd441fa6
+          approved_revisions="$BASE_REVISION"
+          if git cat-file -e "$BASE_REVISION:scripts/ci/gate.py" 2>/dev/null; then
+            approved_revisions="$approved_revisions $(git show "$BASE_REVISION:.github/ci-trusted-producers")"
+          else
+            # Bootstrap only: immutable producer revision reviewed for this rollout.
+            approved_revisions="$approved_revisions a356dbedfea19c84f94656810c9f20c1bd441fa6"
+          fi
+          for candidate in $approved_revisions; do
+            [[ "$candidate" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid trusted producer revision'; exit 1; }
+            git cat-file -e "$candidate^{commit}" || exit 1
+          done
+          trusted_revision=
+          for candidate in $approved_revisions; do
+            if git diff --quiet "$candidate" "$TESTED_REVISION" -- \
+              scripts/ci scripts/testing Dockerfile 'Dockerfile.*' 'compose*.yaml' docker .dockerignore \
+              composer.json composer.lock phpunit.xml phpstan.neon pint.json \
+              package.json package-lock.json playwright.config.cjs; then
+              trusted_revision="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$trusted_revision" ]]; then
+            echo 'Evidence producers differ from every trusted revision. Separate trusted review is required.'
+            exit 1
           fi
           trusted_root="$RUNNER_TEMP/asic-trusted-ci"
           mkdir -p "$trusted_root/scripts/ci"
