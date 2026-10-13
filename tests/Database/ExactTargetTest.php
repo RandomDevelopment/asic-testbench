@@ -496,6 +496,29 @@ class ExactTargetTest extends TestCase
         $this->assertSame(0, DB::table('replay_mutation_effects')->count());
     }
 
+    public function test_a_manifest_consumed_between_scheduler_check_and_claim_cannot_complete_a_new_action(): void
+    {
+        $target = $this->workflow();
+        $resume = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(ExactTargets::class, new class extends ExactTargets
+        {
+            public function execute(string $id, ?\Closure $cancelled = null, ?int $deadlineMs = null, bool $fresh = false): array
+            {
+                parent::execute($id);
+
+                return parent::execute($id, $cancelled, $deadlineMs, $fresh);
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $resume], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        $this->assertSame('changed_plan', $result->code);
+        $this->assertTrue(json_decode($result->document, true)['result']['no_effect']);
+        $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+    }
+
     public function test_the_scheduler_deadline_prevents_a_late_mutation(): void
     {
         $target = $this->workflow();

@@ -81,16 +81,19 @@ class ExactTargets
     }
 
     /** @return array{state: string, code: string|null, manifest_id: string} */
-    public function execute(string $id, ?Closure $cancelled = null, ?int $deadlineMs = null): array
+    public function execute(string $id, ?Closure $cancelled = null, ?int $deadlineMs = null, bool $fresh = false): array
     {
         $cancelled ??= fn () => false;
         $deadlineMs = min($deadlineMs ?? PHP_INT_MAX, now()->getTimestampMs() + 10000);
-        $claimed = DB::transaction(function () use ($id, $deadlineMs): array {
+        $claimed = DB::transaction(function () use ($id, $deadlineMs, $fresh): array {
             $this->registry();
             $manifest = DB::table('target_manifests')->where('id', $id)->first();
             abort_unless($manifest !== null, 404);
             $previous = DB::table('target_attempts')->where('manifest_id', $id)->lockForUpdate()->first();
             if ($previous !== null) {
+                if ($fresh) {
+                    return [null, ['state' => 'blocked', 'code' => 'changed_plan', 'manifest_id' => $id]];
+                }
                 if ($previous->state === 'running' && Carbon::parse($previous->deadline_at)->lessThanOrEqualTo(now())) {
                     DB::table('target_attempts')->where('manifest_id', $id)->update(['state' => 'unknown', 'code' => 'interrupted', 'finished_at' => now()]);
                     $this->evidence($id, 'result', ['state' => 'unknown', 'code' => 'interrupted']);
