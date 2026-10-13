@@ -15,7 +15,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Time the existing repository shard and owned cleanup
+      - name: Time a project-owned image build and canonical cleanup
         env:
           SOURCE_REVISION: ${{ github.sha }}
         run: |
@@ -35,7 +35,25 @@ jobs:
           SH
           chmod 0755 "$probe_bin/docker"
           export PATH="$probe_bin:$PATH"
-          ./scripts/ci/run.sh repository-contract --shard 1/4
+          run_token=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+          export COMPOSE_PROJECT_NAME="ci-cleanup-$GITHUB_RUN_ID-$run_token"
+          for kind in container network volume; do
+            options=(-q); [[ "$kind" != container ]] || options=(-a -q)
+            existing=$(docker "$kind" ls "${options[@]}" --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
+            [[ -z "$existing" ]] || exit 1
+          done
+          status=0
+          timeout --signal=TERM --kill-after=5s 225s docker compose --env-file /dev/null \
+            -f compose.ci.yaml build test > "$CI_ARTIFACT_ROOT/build.log" 2>&1 || status=$?
+          cleanup=0
+          timeout --signal=TERM --kill-after=5s 35s ./scripts/ci/cleanup-repository.sh \
+            > "$CI_ARTIFACT_ROOT/cleanup.log" 2>&1 || cleanup=$?
+          clean=false
+          [[ -z $(git status --porcelain --untracked-files=normal) ]] && clean=true
+          printf '{"revision":"%s","run_id":"%s","run_attempt":"%s","build_exit_code":%s,"cleanup_exit_code":%s,"source_clean":%s}\n' \
+            "$SOURCE_REVISION" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$status" "$cleanup" "$clean" \
+            > "$CI_ARTIFACT_ROOT/review-result.json"
+          [[ "$status" -eq 0 && "$cleanup" -eq 0 && "$clean" == true ]]
       - name: Retain timing and canonical shard evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
