@@ -26,7 +26,7 @@ shard 1 must retain the expected PHPUnit failure and exit 1; shard 3 must retain
 the cancellation readiness and exit 143 proof. Interrupted sleep explicitly exits 143; a completed backstop failure is rejected even when outer cancellation markers exist. Both require successful cleanup.
 Repository shards retain the complete sorted discovery inventory, which must match
 across every shard. Each selection must match its deterministic partition and the
-combined executions must cover that inventory exactly once. Lifecycle shard 1
+combined executions must cover that inventory exactly once. Ordinary repository tests reject skipped tests, expected failures, and unexpected successes; a soft unittest result cannot satisfy required coverage. Lifecycle shard 1
 permits exactly one expected failure and rejects every additional failure or error.
 A failed, pending, cancelled, missing, duplicate, stale or skipped prerequisite
 cannot produce a successful gate. PR validation checks out the exact head SHA,
@@ -69,12 +69,12 @@ Only then enable auto-merge. Keep #93 open until those proofs exist.
 A workflow check alone does not enforce merging. Until native protection is
 active, users with merge access can still merge despite a failed gate.
 The verifier and expected plan come from the immutable PR base revision.
-The bootstrap uses reviewed commit `11be48dbdf137f87a2099bc680fcc38552b97c0f` when the base predates the gate.
+The bootstrap uses reviewed commit `a356dbedfea19c84f94656810c9f20c1bd441fa6` when the base predates the gate.
 PR-head scripts and plans cannot redefine the final verifier's expectations.
 Before any task executes, the workflow compares its evidence-producing scripts,
 Dockerfiles, Compose definitions, tool dependencies and test configuration with the immutable
 base. Changed or newly added producers fail before execution. The initial
-producer bootstrap is the reviewed revision `11be48dbdf137f87a2099bc680fcc38552b97c0f`. Identical producer
+producer bootstrap is the reviewed revision `a356dbedfea19c84f94656810c9f20c1bd441fa6`. Identical producer
 contents can execute from the tested checkout. Intentional producer changes
 require a separate review and an immutable trusted revision update before they
 can pass; the workflow accepts no caller-supplied trust override.
