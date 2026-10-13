@@ -556,6 +556,27 @@ class ExactTargetTest extends TestCase
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
     }
 
+    public function test_fresh_rejection_classifies_an_expired_direct_attempt_without_overwriting_it(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $resume = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $job = (string) Str::uuid();
+        DB::table('target_attempts')->insert(['manifest_id' => $resume, 'state' => 'running', 'code' => null, 'job_id' => $job, 'started_at' => now()->subSeconds(11), 'deadline_at' => now()->subSecond()]);
+        $this->assertSame(['state' => 'blocked', 'code' => 'changed_plan', 'manifest_id' => $resume], $service->execute($resume, fresh: true));
+        $attempt = DB::table('target_attempts')->where('manifest_id', $resume)->first();
+        $this->assertSame('unknown', $attempt->state);
+        $this->assertSame('interrupted', $attempt->code);
+        $this->assertSame($job, $attempt->job_id);
+        $evidence = DB::table('target_evidence')->where('manifest_id', $resume)->where('phase', 'result')->first();
+        $this->assertSame(['code' => 'interrupted', 'state' => 'unknown'], json_decode($evidence->document, true));
+        $this->assertSame(hash('sha256', $evidence->document), $evidence->content_hash);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+        $this->expectException(WorkflowFailure::class);
+        $this->expectExceptionMessage('unresolved_outcome');
+        $service->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+    }
+
     public function test_the_scheduler_deadline_prevents_a_late_mutation(): void
     {
         $target = $this->workflow();
