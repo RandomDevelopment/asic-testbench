@@ -166,7 +166,15 @@ class ExactTargets
                 throw new WorkflowFailure('cancelled');
             }
             $sent = true;
-            $receipt = app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
+            try {
+                $receipt = app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
+            } catch (WorkflowFailure $failure) {
+                if ($failure->noEffect) {
+                    $sent = false;
+                    throw $failure->getPrevious() ?? $failure;
+                }
+                throw $failure;
+            }
             if (array_diff(array_keys($receipt), ['acknowledged', 'manifest_id', 'action', 'adapter_version']) || ($receipt['acknowledged'] ?? null) !== true || ($receipt['manifest_id'] ?? null) !== $manifest->id || ($receipt['action'] ?? null) !== $document['action'] || ($receipt['adapter_version'] ?? null) !== ReplayMutations::VERSION) {
                 throw new WorkflowFailure('malformed_result');
             }

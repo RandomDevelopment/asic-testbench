@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 class WorkflowExecutor
 {
-    /** @return array{state: string|null, reason: string, outcome: string|null, safety_state: string|null} */
+    /** @return array{state: string|null, reason: string, outcome: string|null, safety_state: string|null, verified_manifest_id?: string} */
     public function execute(\stdClass $action, \stdClass $run, int $remainingMs, Closure $cancelled): array
     {
         $deadlineMs = now()->getTimestampMs() + $remainingMs;
@@ -31,7 +31,7 @@ class WorkflowExecutor
                 throw new WorkflowFailure(in_array($result['state'], ['unknown', 'running'], true) ? 'unknown' : ($result['code'] ?? 'internal_error'), noEffect: $result['state'] === 'blocked');
             }
 
-            return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null];
+            return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null, 'verified_manifest_id' => $manifest->id];
         }
         if ($action->operation === 'intake' && $run->state === 'draft') {
             return ['state' => 'identity_review', 'reason' => 'stage_ready', 'outcome' => null, 'safety_state' => null];

@@ -232,6 +232,126 @@ class ExactTargetTest extends TestCase
         $this->assertSame($result, $service->execute($id));
     }
 
+    /** @return array<string, array{string, string}> */
+    public static function adapterGuardLosses(): array
+    {
+        return ['lease' => ['lease', 'stale_lease'], 'authorization' => ['authorization', 'unauthorized'], 'identity' => ['identity', 'target_mismatch']];
+    }
+
+    #[DataProvider('adapterGuardLosses')]
+    public function test_adapter_guards_reject_without_effect_after_outer_preflight(string $loss, string $code): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(ReplayMutations::class, new class($loss) extends ReplayMutations
+        {
+            public function __construct(private string $loss) {}
+
+            public function mutate(\stdClass $manifest, array $payload, \Closure $cancelled, int $deadlineMs): array
+            {
+                $document = json_decode($manifest->document, true);
+                if ($this->loss === 'lease') {
+                    DB::table('workflow_lease_claims')->where('id', $document['lease']['id'])->update(['expires_at' => now()->subSecond()]);
+                } elseif ($this->loss === 'authorization') {
+                    Gate::define('replay-mutation', fn () => false);
+                } else {
+                    $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $manifest->workflow_id)->value('state'), true);
+                    $state['identity']['serial_number'] = 'synthetic-swapped-before-write';
+                    DB::table('replay_target_states')->where('workflow_id', $manifest->workflow_id)->update(['state' => json_encode($state)]);
+                }
+
+                return parent::mutate($manifest, $payload, $cancelled, $deadlineMs);
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('blocked', DB::table('target_attempts')->where('manifest_id', $manifest)->value('state'));
+        $this->assertSame($code, DB::table('target_attempts')->where('manifest_id', $manifest)->value('code'));
+        $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        $this->assertTrue(json_decode($result->document, true)['result']['no_effect']);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+        $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
+        $this->assertFalse($state['runtime']['mining']);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function finalizationLosses(): array
+    {
+        return ['deadline' => ['deadline'], 'lease' => ['lease']];
+    }
+
+    #[DataProvider('finalizationLosses')]
+    public function test_committed_verification_survives_later_scheduler_deadline_or_lease_loss(string $loss): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(WorkflowExecutor::class, new class($loss) extends WorkflowExecutor
+        {
+            public function __construct(private string $loss) {}
+
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                $result = parent::execute($action, $run, $remainingMs, $cancelled);
+                if ($this->loss === 'deadline') {
+                    Carbon::setTestNow(now()->addSeconds(11));
+                } else {
+                    DB::table('workflow_lease_claims')->where('id', $run->lease_claim_id)->update(['expires_at' => now()->subSecond()]);
+                }
+
+                return $result;
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        try {
+            $scheduler->run($action);
+            $this->assertSame('verified', DB::table('target_attempts')->where('manifest_id', $manifest)->value('state'));
+            $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+            $this->assertSame('success', $result->code);
+            $this->assertSame($manifest, json_decode($result->document, true)['result']['verified_manifest_id']);
+            $this->assertSame('draft', DB::table('workflow_runs')->where('id', $target['run'])->value('state'));
+            $this->assertSame(1, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
+            $this->assertSame(1, DB::table('replay_mutation_effects')->count());
+            if ($loss === 'deadline') {
+                $pause = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+                $this->assertNotEmpty($scheduler->schedule($target['run'], 'pause', ['manifest_id' => $pause], (string) Str::uuid(), now()));
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_a_claimed_verification_reference_without_a_committed_attempt_cannot_bypass_deadline(): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(WorkflowExecutor::class, new class($manifest) extends WorkflowExecutor
+        {
+            public function __construct(private string $manifest) {}
+
+            public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
+            {
+                Carbon::setTestNow(now()->addSeconds(11));
+
+                return ['state' => null, 'reason' => 'stage_verified', 'outcome' => null, 'safety_state' => null, 'verified_manifest_id' => $this->manifest];
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        try {
+            $scheduler->run($action);
+            $this->assertSame('unknown', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $this->assertSame(0, DB::table('target_attempts')->count());
+            $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+            $this->assertSame(1, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_scheduler_executes_only_the_manifest_action_for_its_own_workflow(): void
     {
         $target = $this->workflow();

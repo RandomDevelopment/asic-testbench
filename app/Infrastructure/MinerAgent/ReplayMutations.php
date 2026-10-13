@@ -75,55 +75,66 @@ class ReplayMutations
      */
     public function mutate(\stdClass $manifest, array $payload, Closure $cancelled, int $deadlineMs): array
     {
-        $document = json_decode($manifest->document, true, flags: JSON_THROW_ON_ERROR);
-        TargetManifest::validate($document);
-        TargetManifest::payload($document['action'], $payload);
-        $key = (string) config('app.key');
-        if ($document['id'] !== $manifest->id || $document['workflow_id'] !== $manifest->workflow_id || ! hash_equals(TargetManifest::sign($document, $key), $manifest->signature) || ! hash_equals(TargetManifest::payloadHash($payload, $key), $document['payload_hash'])) {
-            throw new WorkflowFailure('invalid_manifest');
-        }
-        if (! in_array($document['action'], ['pool_replace', 'settings_apply', 'resume', 'pause'], true)) {
-            throw new WorkflowFailure('unsupported');
-        }
-        $actor = User::query()->findOrFail($document['authorization']['actor_id']);
-        Gate::forUser($actor)->authorize('workflow-approval');
-        Gate::forUser($actor)->authorize('replay-mutation');
+        $invoked = false;
+        try {
+            $document = json_decode($manifest->document, true, flags: JSON_THROW_ON_ERROR);
+            TargetManifest::validate($document);
+            TargetManifest::payload($document['action'], $payload);
+            $key = (string) config('app.key');
+            if ($document['id'] !== $manifest->id || $document['workflow_id'] !== $manifest->workflow_id || ! hash_equals(TargetManifest::sign($document, $key), $manifest->signature) || ! hash_equals(TargetManifest::payloadHash($payload, $key), $document['payload_hash'])) {
+                throw new WorkflowFailure('invalid_manifest');
+            }
+            if (! in_array($document['action'], ['pool_replace', 'settings_apply', 'resume', 'pause'], true)) {
+                throw new WorkflowFailure('unsupported');
+            }
+            $actor = User::query()->findOrFail($document['authorization']['actor_id']);
+            Gate::forUser($actor)->authorize('workflow-approval');
+            Gate::forUser($actor)->authorize('replay-mutation');
 
-        return app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadlineMs, $key): array {
-            app(ExactTargets::class)->guard($document);
-            if ($cancelled() || now()->getTimestampMs() >= min($deadlineMs, $document['expires_at_ms'])) {
-                throw new WorkflowFailure('cancelled');
-            }
-            $run = DB::table('workflow_runs')->where('id', $document['workflow_id'])->lockForUpdate()->first();
-            if ($run === null || $run->version !== $document['workflow_version'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
-                throw new WorkflowFailure('changed_plan');
-            }
-            $previous = DB::table('replay_mutation_effects')->where('manifest_id', $manifest->id)->first();
-            if ($previous !== null) {
-                return json_decode($previous->receipt, true, flags: JSON_THROW_ON_ERROR);
-            }
-            $row = DB::table('replay_target_states')->where('workflow_id', $document['workflow_id'])->lockForUpdate()->first();
-            if ($row === null) {
-                throw new WorkflowFailure('unreachable');
-            }
-            $state = json_decode($row->state, true, flags: JSON_THROW_ON_ERROR);
-            TargetManifest::assertMatches($document['expected'], $state['identity']);
-            if ($document['action'] === 'pool_replace') {
-                $state['encrypted_pools'] = Crypt::encryptString(Contract::canonicalJson($payload));
-                $state['pools_hash'] = TargetManifest::payloadHash($payload, $key);
-            } elseif ($document['action'] === 'settings_apply') {
-                $state['settings'] = $payload;
-                $state['settings_hash'] = TargetManifest::payloadHash($payload, $key);
-            } else {
-                $mining = $document['action'] === 'resume';
-                $state['runtime'] = ['mining' => $mining, 'paused' => ! $mining];
-            }
-            DB::table('replay_target_states')->where('workflow_id', $document['workflow_id'])->update(['state' => Contract::canonicalJson($state)]);
-            $receipt = ['acknowledged' => true, 'manifest_id' => $manifest->id, 'action' => $document['action'], 'adapter_version' => self::VERSION];
-            DB::table('replay_mutation_effects')->insert(['manifest_id' => $manifest->id, 'receipt' => Contract::canonicalJson($receipt), 'recorded_at' => now()]);
+            return app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadlineMs, $key, &$invoked): array {
+                app(ExactTargets::class)->guard($document);
+                if ($cancelled() || now()->getTimestampMs() >= min($deadlineMs, $document['expires_at_ms'])) {
+                    throw new WorkflowFailure('cancelled');
+                }
+                $run = DB::table('workflow_runs')->where('id', $document['workflow_id'])->lockForUpdate()->first();
+                if ($run === null || $run->version !== $document['workflow_version'] || $run->lease_claim_id !== $document['lease']['id'] || $run->mac_fence !== $document['lease']['mac_fence'] || $run->slot_fence !== $document['lease']['slot_fence']) {
+                    throw new WorkflowFailure('changed_plan');
+                }
+                $previous = DB::table('replay_mutation_effects')->where('manifest_id', $manifest->id)->first();
+                if ($previous !== null) {
+                    $invoked = true;
 
-            return $receipt;
-        }, allowPostStageLoss: true);
+                    return json_decode($previous->receipt, true, flags: JSON_THROW_ON_ERROR);
+                }
+                $row = DB::table('replay_target_states')->where('workflow_id', $document['workflow_id'])->lockForUpdate()->first();
+                if ($row === null) {
+                    throw new WorkflowFailure('unreachable');
+                }
+                $state = json_decode($row->state, true, flags: JSON_THROW_ON_ERROR);
+                TargetManifest::assertMatches($document['expected'], $state['identity']);
+                if ($document['action'] === 'pool_replace') {
+                    $state['encrypted_pools'] = Crypt::encryptString(Contract::canonicalJson($payload));
+                    $state['pools_hash'] = TargetManifest::payloadHash($payload, $key);
+                } elseif ($document['action'] === 'settings_apply') {
+                    $state['settings'] = $payload;
+                    $state['settings_hash'] = TargetManifest::payloadHash($payload, $key);
+                } else {
+                    $mining = $document['action'] === 'resume';
+                    $state['runtime'] = ['mining' => $mining, 'paused' => ! $mining];
+                }
+                $invoked = true;
+                DB::table('replay_target_states')->where('workflow_id', $document['workflow_id'])->update(['state' => Contract::canonicalJson($state)]);
+                $receipt = ['acknowledged' => true, 'manifest_id' => $manifest->id, 'action' => $document['action'], 'adapter_version' => self::VERSION];
+                DB::table('replay_mutation_effects')->insert(['manifest_id' => $manifest->id, 'receipt' => Contract::canonicalJson($receipt), 'recorded_at' => now()]);
+
+                return $receipt;
+            }, allowPostStageLoss: true);
+        } catch (\Throwable $failure) {
+            if (! $invoked) {
+                throw new WorkflowFailure($failure->getMessage(), previous: $failure, noEffect: true);
+            }
+            throw $failure;
+        }
     }
 
     /** @return array<string, mixed> */

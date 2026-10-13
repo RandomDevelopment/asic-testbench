@@ -7,10 +7,22 @@ use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\Client;
 use App\Infrastructure\MinerAgent\Contract;
 use App\Infrastructure\MinerAgent\Failure;
+use App\Infrastructure\MinerAgent\ReplayMutations;
 use PHPUnit\Framework\TestCase;
 
 class TargetManifestTest extends TestCase
 {
+    public function test_adapter_manifest_rejection_proves_no_effect(): void
+    {
+        try {
+            (new ReplayMutations)->mutate((object) ['document' => '{}'], [], fn () => false, 1000);
+            $this->fail('An invalid manifest reached a write.');
+        } catch (WorkflowFailure $failure) {
+            $this->assertSame('invalid_manifest', $failure->getMessage());
+            $this->assertTrue($failure->noEffect);
+        }
+    }
+
     public function test_targeted_observations_preserve_legacy_model_labels(): void
     {
         $data = ['model' => 'Antminer S21 Pro', 'mac_address' => '020000000001', 'serial_number' => 'synthetic-serial', 'controller_id' => 'synthetic-controller', 'ip_address' => '192.0.2.1', 'firmware_family' => 'vnish', 'firmware_version' => 'synthetic-1.0', 'pools_hash' => str_repeat('0', 64), 'settings_hash' => str_repeat('1', 64)];

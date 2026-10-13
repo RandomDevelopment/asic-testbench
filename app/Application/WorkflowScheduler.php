@@ -215,10 +215,18 @@ class WorkflowScheduler
             if ($current === null || $current->state !== 'running' || $current->attempt_token !== $action->attempt_token) {
                 return;
             }
-            if ((! $current->mutation || ! $noEffect) && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
+            $manifestId = $result['verified_manifest_id'] ?? null;
+            $input = json_decode($current->input, true);
+            $allowed = $current->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$current->operation];
+            $verified = $code === 'success' && $current->mutation && ($result['state'] ?? null) === null && is_string($manifestId) && is_array($input) && ($input['manifest_id'] ?? null) === $manifestId
+                && DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_attempts.state', 'verified')->where('target_manifests.workflow_id', $current->workflow_id)->where('target_manifests.document->workflow_version', $current->workflow_version)->whereIn('target_manifests.document->action', $allowed)->exists();
+            if (! $verified && (! $current->mutation || ! $noEffect) && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
                 $code = $current->mutation ? 'unknown' : 'timeout';
             }
-            if ($code === 'success') {
+            if ($verified) {
+                // A committed readback is historical proof, never authority to advance the run.
+                $this->record($current, 'success', $result);
+            } elseif ($code === 'success') {
                 try {
                     DB::transaction(function () use ($action, $current, $result): void {
                         $currentRun = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
