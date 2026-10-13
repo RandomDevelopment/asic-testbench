@@ -135,6 +135,7 @@ class GateTests(unittest.TestCase):
         # This valid fixture reaches the remaining-shard coverage check.
         with self.assertRaisesRegex(ValueError, 'missing task shards'):
             self.verify()
+
         junit.write_text('<testsuite><testcase name="test_controlled_failure"/></testsuite>')
         with self.assertRaisesRegex(ValueError, 'expected fixture failure is missing'):
             self.verify()
@@ -160,6 +161,12 @@ class GateTests(unittest.TestCase):
             'Cancellation probe ready\n'
             'Cancellation returned exit 143 and removed all project resources.\n')
         with self.assertRaisesRegex(ValueError, 'missing task shards'):
+            self.verify()
+        (self.result.parent / 'output.log').write_text(
+            'Cancellation probe ready\n'
+            'Cancellation returned exit 143 and removed all project resources.\n'
+            'Cancellation never arrived.\n')
+        with self.assertRaisesRegex(ValueError, 'backstop failure'):
             self.verify()
 
     def test_skipped_or_failed_junit_is_rejected(self):

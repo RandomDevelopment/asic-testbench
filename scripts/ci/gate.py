@@ -142,6 +142,10 @@ def verify(plan, root, revision, run_id, attempt, needs):
                         'Cancellation probe ready' in output and
                         'Cancellation returned exit 143 and removed all project resources.' in output,
                         'cancellation and cleanup proof is missing')
+                junit = nested.parent / 'container/junit.xml'
+                require('Cancellation never arrived.' not in output and
+                        (not junit.is_file() or 'Cancellation never arrived.' not in junit.read_text()),
+                        'cancellation probe reached its backstop failure')
             else:
                 require(code == 0, f'nested task failed: {nested}')
     require(seen == expected, f'missing task shards: {sorted(expected - seen)}')
