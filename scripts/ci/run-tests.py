@@ -66,7 +66,8 @@ def main(argv=None):
         print(json.dumps(ids))
         return 0
     print('test-inventory: ' + json.dumps({
-        'shard': '%s/%s' % args.shard, 'discovered': len(tests), 'selected': ids,
+        'shard': '%s/%s' % args.shard, 'discovered': len(tests),
+        'discovered_ids': [test.id() for test in tests], 'selected': ids,
     }), flush=True)
     result = unittest.TextTestRunner(verbosity=2, resultclass=EvidenceResult).run(
         unittest.TestSuite(selected))

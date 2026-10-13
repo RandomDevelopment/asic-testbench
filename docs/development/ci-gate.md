@@ -24,9 +24,16 @@ inventory, their deterministic selections, and matching JUnit execution. A missi
 or duplicated database method or dataset fails the gate. Lifecycle
 shard 1 must retain the expected PHPUnit failure and exit 1; shard 3 must retain
 the cancellation readiness and exit 143 proof. Both require successful cleanup.
+Repository shards retain the complete sorted discovery inventory, which must match
+across every shard. Each selection must match its deterministic partition and the
+combined executions must cover that inventory exactly once. Lifecycle shard 1
+permits exactly one expected failure and rejects every additional failure or error.
 A failed, pending, cancelled, missing, duplicate, stale or skipped prerequisite
 cannot produce a successful gate. PR validation checks out the exact head SHA,
 and the gate reads the current PR head and base again before accepting its evidence.
+Manual dispatches are accepted only on the default branch. The plan and final gate
+reject other branches and tags before checking out or executing repository code.
+The default-branch commit at dispatch time is the immutable trust root for that run.
 Artifacts are retained for seven days. Download evidence before expiry when it
 must accompany a longer-lived review or handoff.
 
@@ -60,12 +67,12 @@ Only then enable auto-merge. Keep #93 open until those proofs exist.
 A workflow check alone does not enforce merging. Until native protection is
 active, users with merge access can still merge despite a failed gate.
 The verifier and expected plan come from the immutable PR base revision.
-The bootstrap uses reviewed commit `d35ff0f` when the base predates the gate.
+The bootstrap uses reviewed commit `d35ff0ff8bc3cc68a5f9c27951a67301c0627510` when the base predates the gate.
 PR-head scripts and plans cannot redefine the final verifier's expectations.
 Before any task executes, the workflow compares its evidence-producing scripts,
 Dockerfiles, Compose definitions, tool dependencies and test configuration with the immutable
 base. Changed or newly added producers fail before execution. The initial
-producer bootstrap is the reviewed revision `8f73d26`. Identical producer
+producer bootstrap is the reviewed revision `b6bb79cc1b6f616bdba9b8bd42b4f7d549c179d6`. Identical producer
 contents can execute from the tested checkout. Intentional producer changes
 require a separate review and an immutable trusted revision update before they
 can pass; the workflow accepts no caller-supplied trust override.

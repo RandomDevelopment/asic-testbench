@@ -84,6 +84,16 @@ def verify(plan, root, revision, run_id, attempt, needs):
             require(len(entries) == 1 and entries[0].get('shard') == shard,
                     'repository inventory is missing or mismatched')
             inventory = entries[0]
+            discovered = inventory.get('discovered_ids')
+            require(isinstance(discovered, list) and bool(discovered) and
+                    all(isinstance(item, str) and bool(item) for item in discovered) and
+                    discovered == sorted(set(discovered)) and
+                    type(inventory.get('discovered')) is int and
+                    inventory['discovered'] == len(discovered),
+                    'repository discovery inventory is missing or invalid')
+            index, total = map(int, shard.split('/'))
+            require(inventory.get('selected') == discovered[index - 1::total],
+                    'repository selection does not match its deterministic shard')
             starts = [line.removeprefix('test-start: ') for line in output.splitlines()
                       if line.startswith('test-start: ')]
             require(bool(starts) and starts == inventory.get('selected') and
@@ -125,6 +135,8 @@ def verify(plan, root, revision, run_id, attempt, needs):
                 require(len(cases) == 1 and any(
                     'Expected lifecycle failure probe.' in ''.join(failure.itertext())
                     for failure in cases[0].iter('failure')), 'expected fixture failure is missing')
+                require(len(list(junit.iter('failure'))) == 1 and
+                        not list(junit.iter('error')), 'unexpected lifecycle failure or error')
             elif task == 'lifecycle' and shard == '3/3':
                 require(result.get('task') == 'unit' and code == 143 and
                         'Cancellation probe ready' in output and
@@ -135,9 +147,11 @@ def verify(plan, root, revision, run_id, attempt, needs):
     require(seen == expected, f'missing task shards: {sorted(expected - seen)}')
     require(len(set(database_inventories)) <= 1, 'database shards used conflicting inventories')
     if inventories:
+        discovered = inventories[0]['discovered_ids']
+        require(all(inventory['discovered_ids'] == discovered for inventory in inventories),
+                'repository shards used conflicting inventories')
         ids = [identifier for inventory in inventories for identifier in inventory['selected']]
-        require(len(ids) == len(set(ids)) and all(
-            inventory.get('discovered') == len(ids) for inventory in inventories),
+        require(sorted(ids) == discovered,
             'repository tests did not execute exactly once')
     return len(seen)
 

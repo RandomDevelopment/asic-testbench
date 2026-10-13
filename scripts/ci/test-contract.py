@@ -34,7 +34,10 @@ assert "needs: [plan, test]" in workflow
 assert "if: always()" in workflow
 assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") == 3
 assert 'BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}' in workflow
-assert 'trusted_revision=d35ff0ff8bc3cc68a5f9c27951a67301c0627510' in workflow
+bootstrap_pins = re.findall(r'^\s+trusted_revision=([a-f0-9]{40})$', workflow, re.M)
+assert len(bootstrap_pins) == 2, 'producer and verifier bootstraps must be immutable commits'
+gate_guidance = (ROOT / 'docs/development/ci-gate.md').read_text()
+assert all(f'`{revision}`' in gate_guidance for revision in bootstrap_pins), 'document actual trust pins'
 assert 'git show "$trusted_revision:scripts/ci/gate.py"' in workflow
 assert 'git show "$trusted_revision:scripts/ci/plan.json"' in workflow
 assert 'cd "$trusted_root"' in workflow

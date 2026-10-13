@@ -65,6 +65,22 @@ class ShardTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(runner.main([]), 1)
 
+    def test_evidence_retains_complete_discovery(self):
+        from unittest.mock import patch
+        class Probe(unittest.TestCase):
+            def test_a(self): pass
+            def test_b(self): pass
+            def test_c(self): pass
+            def test_d(self): pass
+        tests = list(runner.flatten(unittest.defaultTestLoader.loadTestsFromTestCase(Probe)))
+        output = io.StringIO()
+        with patch.object(runner, 'discover_tests', return_value=tests), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(runner.main(['--shard', '1/2']), 0)
+        inventory = json.loads(output.getvalue().splitlines()[0].removeprefix('test-inventory: '))
+        self.assertEqual(inventory['discovered_ids'], [test.id() for test in tests])
+        self.assertEqual(inventory['selected'], inventory['discovered_ids'][::2])
+
     def test_five_minute_limit_and_container_shard_forwarding(self):
         plan = json.loads((ROOT / 'scripts/ci/plan.json').read_text())
         self.assertEqual(plan['max_job_minutes'], 5)

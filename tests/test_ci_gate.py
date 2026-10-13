@@ -139,6 +139,19 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'expected fixture failure is missing'):
             self.verify()
 
+    def test_failure_probe_rejects_extra_failures_and_errors(self):
+        self.lifecycle(1, 1)
+        junit = self.nested.parent / 'container/junit.xml'
+        expected = ('<testcase name="test_controlled_failure">'
+                    '<failure>Expected lifecycle failure probe.</failure></testcase>')
+        for extra in ('<testcase name="unexpected"><failure>bug</failure></testcase>',
+                      '<testcase name="unexpected"><error>crash</error></testcase>',
+                      '<testcase name="unexpected"><failure>Expected lifecycle failure probe.</failure></testcase>'):
+            with self.subTest(extra=extra):
+                junit.write_text('<testsuite>' + expected + extra + '</testsuite>')
+                with self.assertRaisesRegex(ValueError, 'unexpected lifecycle failure'):
+                    self.verify()
+
     def test_cancellation_requires_readiness_and_cleanup_proof(self):
         self.lifecycle(3, 143)
         with self.assertRaisesRegex(ValueError, 'cancellation and cleanup proof'):
@@ -167,7 +180,7 @@ class GateTests(unittest.TestCase):
         import shutil
         shutil.rmtree(bundle / 'testing')
         output = self.result.parent / 'output.log'
-        inventory = dict(shard='1/1', discovered=1, selected=['test_a'])
+        inventory = dict(shard='1/1', discovered=1, discovered_ids=['test_a'], selected=['test_a'])
         output.write_text('test-inventory: ' + json.dumps(inventory) + '\ntest-start: test_a\n')
         self.assertEqual(self.verify(), 1)
         for count, selected, starts in ((2, ['test_a'], ['test_a']),
@@ -178,6 +191,51 @@ class GateTests(unittest.TestCase):
                               ''.join('test-start: ' + item + '\n' for item in starts))
             with self.assertRaises(ValueError):
                 self.verify()
+
+    def test_repository_shards_require_identical_discovery_and_partition(self):
+        import shutil
+        shutil.rmtree(self.result.parents[2])
+        self.plan['tasks'][0].update(id='repository-contract', shards=2)
+        full = ['test_a', 'test_b', 'test_c', 'test_d']
+        outputs = []
+        for index in (1, 2):
+            result = self.root / f'results-repository-contract-{index}-2/ci/probe/result.json'
+            result.parent.mkdir(parents=True)
+            result.write_text(json.dumps({**self.data, 'task': 'repository-contract',
+                                          'shard': f'{index}/2'}))
+            outputs.append(result.parent / 'output.log')
+        def write(inventories, selections):
+            for index, output in enumerate(outputs):
+                inventory = dict(shard=f'{index + 1}/2', discovered=4,
+                                 discovered_ids=inventories[index], selected=selections[index])
+                output.write_text('test-inventory: ' + json.dumps(inventory) + '\n' +
+                                  ''.join('test-start: ' + item + '\n' for item in selections[index]))
+        write([full, full], [full[::2], full[1::2]])
+        self.assertEqual(self.verify(), 2)
+        conflicting = ['test_a', 'test_b', 'test_c', 'test_x']
+        write([full, conflicting], [full[::2], conflicting[1::2]])
+        with self.assertRaisesRegex(ValueError, 'conflicting inventories'):
+            self.verify()
+        write([full, full], [full[:2], full[2:]])
+        with self.assertRaisesRegex(ValueError, 'deterministic shard'):
+            self.verify()
+
+    def test_manual_dispatch_rejects_feature_refs_before_checkout(self):
+        workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
+        for job in ('plan', 'gate'):
+            # Inspect the first step of each job, before any source is checked out.
+            section = workflow.split(f'  {job}:\n', 1)[1]
+            steps = section.split('    steps:\n', 1)[1]
+            first = steps.split('      - name:', 2)[1]
+            self.assertIn('Reject non-default manual dispatch', first)
+            self.assertIn("if: github.event_name == 'workflow_dispatch'", first)
+            self.assertIn('DISPATCH_REF: ${{ github.ref }}', first)
+            self.assertIn("DEFAULT_REF: ${{ format('refs/heads/{0}', github.event.repository.default_branch) }}", first)
+            command = first.split('        run: ', 1)[1].strip()
+            for ref, code in [('refs/heads/main', 0), ('refs/heads/feature', 1), ('refs/tags/main', 1)]:
+                result = subprocess.run(['bash', '-e', '-c', command],
+                                        env=dict(os.environ, DISPATCH_REF=ref, DEFAULT_REF='refs/heads/main'))
+                self.assertEqual(result.returncode, code)
 
     def test_database_shard_requires_its_inventory_selection_and_junit(self):
         container = self.nested.parent / 'container'
