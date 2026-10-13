@@ -185,7 +185,8 @@ for command, label in fixture_commands:
         stderr=subprocess.PIPE,
     )
     sys.stdout.write(completed.stdout)
-    sys.stderr.write(completed.stderr)
+    # Docker multiplexes streams; keep diagnostics out of the middle of inventory JSON.
+    sys.stdout.write(completed.stderr)
     if completed.returncode != 0:
         print(f"{label}: failed", file=sys.stderr)
         raise SystemExit(completed.returncode)

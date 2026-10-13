@@ -27,7 +27,9 @@ shard 1 must retain the expected PHPUnit failure and exit 1; shard 3 must retain
 the cancellation readiness and exit 143 proof. Interrupted sleep explicitly exits 143; a completed backstop failure is rejected even when outer cancellation markers exist. Both require successful cleanup.
 Repository shards retain the complete sorted discovery inventory, which must match
 across every shard. Each selection must match its deterministic partition and the
-combined executions must cover that inventory exactly once. Ordinary repository tests reject skipped tests, expected failures, and unexpected successes; a soft unittest result cannot satisfy required coverage. Lifecycle shard 1
+combined executions must cover that inventory exactly once. The repository launcher
+emits captured test output and diagnostics on stdout so Docker's stream multiplexing
+cannot insert stderr text into a JSON inventory record. Ordinary repository tests reject skipped tests, expected failures, and unexpected successes; a soft unittest result cannot satisfy required coverage. Lifecycle shard 1
 permits exactly one expected failure and rejects every additional failure or error.
 A failed, pending, cancelled, missing, duplicate, stale or skipped prerequisite
 cannot produce a successful gate. PR validation checks out the exact head SHA,

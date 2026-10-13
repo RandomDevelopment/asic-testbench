@@ -95,6 +95,30 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(inventory['discovered_ids'], [test.id() for test in tests])
         self.assertEqual(inventory['selected'], inventory['discovered_ids'][::2])
 
+    def test_repository_evidence_uses_one_container_output_stream(self):
+        import runpy
+        from unittest.mock import patch
+        inventory = {'discovered_ids': ['probe.' + 'a' * 50000], 'selected': ['probe']}
+        record = 'test-inventory: ' + json.dumps(inventory) + '\n'
+        diagnostic = 'probe ... ok\nRan 1 test\nOK\n'
+
+        def completed(command, **kwargs):
+            is_suite = str(RUNNER) in command
+            return subprocess.CompletedProcess(command, 0,
+                                               record if is_suite else '',
+                                               diagnostic if is_suite else '')
+
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(subprocess, 'run', side_effect=completed), \
+                patch.object(sys, 'argv', ['check-repository.py', '--shard', '3/4']), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            runpy.run_path(str(ROOT / 'scripts/ci/check-repository.py'), run_name='__main__')
+        self.assertEqual(errors.getvalue(), '')
+        self.assertIn(record + diagnostic, output.getvalue())
+        line, = [line for line in output.getvalue().splitlines()
+                 if line.startswith('test-inventory: ')]
+        self.assertEqual(json.loads(line.removeprefix('test-inventory: ')), inventory)
+
     def test_five_minute_limit_and_container_shard_forwarding(self):
         plan = json.loads((ROOT / 'scripts/ci/plan.json').read_text())
         self.assertEqual(plan['max_job_minutes'], 5)
