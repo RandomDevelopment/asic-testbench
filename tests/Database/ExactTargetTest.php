@@ -9,7 +9,6 @@ use App\Application\WorkflowExecutor;
 use App\Application\WorkflowLeases;
 use App\Application\Workflows;
 use App\Application\WorkflowScheduler;
-use App\Domain\LeaseFailure;
 use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\Client;
@@ -613,19 +612,23 @@ class ExactTargetTest extends TestCase
     {
         $target = $this->workflow();
         $id = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
-        $this->app->instance(WorkflowLeases::class, new class extends WorkflowLeases
+        $this->app->instance(ReplayMutations::class, new class extends ReplayMutations
         {
-            public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage, bool $allowPostStageLoss = false): mixed
+            public function mutate(\stdClass $manifest, array $payload, \Closure $cancelled, int $deadlineMs): array
             {
-                $result = $stage();
-                throw new LeaseFailure('expired');
+                $receipt = parent::mutate($manifest, $payload, $cancelled, $deadlineMs);
+                $document = json_decode($manifest->document, true);
+                DB::table('workflow_lease_claims')->where('id', $document['lease']['id'])->update(['expires_at' => now()->subSecond()]);
+
+                return $receipt;
             }
         });
         $result = app(ExactTargets::class)->execute($id);
         $this->assertSame('unknown', $result['state']);
         $this->assertSame('stale_lease', $result['code']);
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
-        $this->assertTrue(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state') !== null);
+        $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
+        $this->assertTrue($state['runtime']['mining']);
     }
 
     public function test_the_scheduler_deadline_prevents_a_late_mutation(): void
