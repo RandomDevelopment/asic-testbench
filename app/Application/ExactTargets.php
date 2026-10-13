@@ -33,6 +33,13 @@ class ExactTargets
         TargetManifest::payload($action, $payload);
         Validator::make(['key' => $key], ['key' => 'required|uuid:4|lowercase'])->validate();
 
+        DB::transaction(function () use ($runId): void {
+            $this->registry();
+            $run = DB::table('workflow_runs')->where('id', $runId)->first();
+            abort_unless($run !== null, 404);
+            $this->recoverUnresolved($run);
+        });
+
         return DB::transaction(function () use ($actor, $runId, $action, $payload, $key, $destination): string {
             $this->registry();
             $run = DB::table('workflow_runs')->where('id', $runId)->lockForUpdate()->first();
@@ -91,12 +98,7 @@ class ExactTargets
             abort_unless($manifest !== null, 404);
             $previous = DB::table('target_attempts')->where('manifest_id', $id)->lockForUpdate()->first();
             if ($previous !== null) {
-                if ($previous->state === 'running' && Carbon::parse($previous->deadline_at)->lessThanOrEqualTo(now())) {
-                    DB::table('target_attempts')->where('manifest_id', $id)->update(['state' => 'unknown', 'code' => 'interrupted', 'finished_at' => now()]);
-                    $this->evidence($id, 'result', ['state' => 'unknown', 'code' => 'interrupted']);
-                    $previous->state = 'unknown';
-                    $previous->code = 'interrupted';
-                }
+                $this->recoverAttempt($previous);
                 if ($fresh) {
                     return [null, ['state' => 'blocked', 'code' => 'changed_plan', 'manifest_id' => $id]];
                 }
@@ -105,12 +107,7 @@ class ExactTargets
             }
             $run = DB::table('workflow_runs')->where('id', $manifest->workflow_id)->first();
             abort_unless($run !== null, 404);
-            foreach ($this->unresolved($run)->where('target_attempts.manifest_id', '!=', $id)->lockForUpdate()->get() as $stale) {
-                if ($stale->state === 'running' && Carbon::parse($stale->deadline_at)->lessThanOrEqualTo(now())) {
-                    DB::table('target_attempts')->where('manifest_id', $stale->manifest_id)->update(['state' => 'unknown', 'code' => 'interrupted', 'finished_at' => now()]);
-                    $this->evidence($stale->manifest_id, 'result', ['state' => 'unknown', 'code' => 'interrupted']);
-                }
-            }
+            $this->recoverUnresolved($run);
             $other = $this->unresolved($run)->where('target_attempts.manifest_id', '!=', $id)->first();
             if ($other !== null) {
                 $code = $other->state === 'running' ? 'busy' : 'unresolved_outcome';
@@ -164,24 +161,19 @@ class ExactTargets
             if ($document['action'] === 'firmware') {
                 throw new WorkflowFailure('unsupported');
             }
-            $receiptError = null;
-            app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadline, &$sent, &$receiptError): void {
+            $receipt = app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], function () use ($manifest, $document, $payload, $cancelled, $deadline, &$sent): array {
                 $this->guard($document);
                 if ($cancelled()) {
                     throw new WorkflowFailure('cancelled');
                 }
                 $sent = true;
-                $receipt = app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
-                if (array_diff(array_keys($receipt), ['acknowledged', 'manifest_id', 'action', 'adapter_version']) || ($receipt['acknowledged'] ?? null) !== true || ($receipt['manifest_id'] ?? null) !== $manifest->id || ($receipt['action'] ?? null) !== $document['action'] || ($receipt['adapter_version'] ?? null) !== ReplayMutations::VERSION) {
-                    $receiptError = 'malformed_result';
 
-                    return;
-                }
-                $this->evidence($manifest->id, 'mutation', $receipt);
+                return app(ReplayMutations::class)->mutate($manifest, $payload, $cancelled, $deadline);
             });
-            if ($receiptError !== null) {
-                throw new WorkflowFailure($receiptError);
+            if (array_diff(array_keys($receipt), ['acknowledged', 'manifest_id', 'action', 'adapter_version']) || ($receipt['acknowledged'] ?? null) !== true || ($receipt['manifest_id'] ?? null) !== $manifest->id || ($receipt['action'] ?? null) !== $document['action'] || ($receipt['adapter_version'] ?? null) !== ReplayMutations::VERSION) {
+                throw new WorkflowFailure('malformed_result');
             }
+            $this->evidence($manifest->id, 'mutation', $receipt);
             $postflight = $read();
             $this->evidence($id, 'postflight', $postflight);
             TargetManifest::assertMatches($document['expected'], $postflight['observation']['data']);
@@ -277,6 +269,23 @@ class ExactTargets
             TargetManifest::assertMatches($document['expected'], json_decode($link->facts, true, flags: JSON_THROW_ON_ERROR) + ['ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version]);
             app(WorkflowLeases::class)->run($document['lease']['id'], $document['lease']['mac_fence'], $document['lease']['slot_fence'], fn () => null);
         });
+    }
+
+    private function recoverUnresolved(\stdClass $run): void
+    {
+        foreach ($this->unresolved($run)->lockForUpdate()->get() as $attempt) {
+            $this->recoverAttempt($attempt);
+        }
+    }
+
+    private function recoverAttempt(\stdClass $attempt): void
+    {
+        if ($attempt->state === 'running' && Carbon::parse($attempt->deadline_at)->lessThanOrEqualTo(now())) {
+            DB::table('target_attempts')->where('manifest_id', $attempt->manifest_id)->update(['state' => 'unknown', 'code' => 'interrupted', 'finished_at' => now()]);
+            $this->evidence($attempt->manifest_id, 'result', ['state' => 'unknown', 'code' => 'interrupted']);
+            $attempt->state = 'unknown';
+            $attempt->code = 'interrupted';
+        }
     }
 
     private function unresolved(\stdClass $run): Builder

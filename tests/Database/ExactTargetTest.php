@@ -591,6 +591,23 @@ class ExactTargetTest extends TestCase
         $this->assertSame(1, DB::table('target_evidence')->where('manifest_id', $first)->where('phase', 'result')->count());
     }
 
+    public function test_planning_recovery_survives_a_rejected_plan(): void
+    {
+        $target = $this->workflow();
+        $service = app(ExactTargets::class);
+        $first = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        DB::table('target_attempts')->insert(['manifest_id' => $first, 'state' => 'running', 'code' => null, 'job_id' => (string) Str::uuid(), 'started_at' => now()->subSeconds(11), 'deadline_at' => now()->subSecond()]);
+        try {
+            $service->plan($target['actor'], $target['run'], 'pause', [], (string) Str::uuid());
+            $this->fail('Unresolved attempt permitted a plan.');
+        } catch (WorkflowFailure $failure) {
+            $this->assertSame('unresolved_outcome', $failure->getMessage());
+        }
+        $this->assertSame('unknown', DB::table('target_attempts')->where('manifest_id', $first)->value('state'));
+        $this->assertSame('interrupted', DB::table('target_attempts')->where('manifest_id', $first)->value('code'));
+        $this->assertSame(1, DB::table('target_evidence')->where('manifest_id', $first)->where('phase', 'result')->count());
+    }
+
     public function test_the_scheduler_deadline_prevents_a_late_mutation(): void
     {
         $target = $this->workflow();
