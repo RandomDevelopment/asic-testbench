@@ -580,6 +580,10 @@ class ExactTargetTest extends TestCase
         DB::table('workflow_actions')->where('id', $action)->update(['state' => 'running', 'attempts' => 1, 'attempt_token' => $token, 'attempt_deadline_at' => now()->addSeconds(10)]);
         DB::table('target_attempts')->insert(['manifest_id' => $manifest, 'state' => 'running', 'job_id' => $token, 'started_at' => now(), 'deadline_at' => now()->addSeconds(10)]);
         $scheduler->cancel($target['actor'], $action);
+        $originalRequest = DB::table('workflow_action_cancellations')->where('action_id', $action)->first();
+        $scheduler->cancel($target['actor'], $action);
+        $this->assertSame(1, DB::table('workflow_action_cancellations')->where('action_id', $action)->count());
+        $this->assertEquals($originalRequest, DB::table('workflow_action_cancellations')->where('action_id', $action)->first());
         $this->assertSame('running', DB::table('workflow_actions')->where('id', $action)->value('state'));
         $this->assertSame($token, DB::table('workflow_actions')->where('id', $action)->value('attempt_token'));
         try {
@@ -592,6 +596,30 @@ class ExactTargetTest extends TestCase
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_repeated_cancellation_reuses_the_original_request_and_consumes_late_terminal_proof(): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        $token = (string) Str::uuid();
+        DB::table('workflow_actions')->where('id', $action)->update(['state' => 'running', 'attempts' => 1, 'attempt_token' => $token, 'attempt_deadline_at' => now()->addSeconds(10)]);
+        DB::table('target_attempts')->insert(['manifest_id' => $manifest, 'state' => 'running', 'job_id' => $token, 'started_at' => now(), 'deadline_at' => now()->addSeconds(10)]);
+        $scheduler->cancel($target['actor'], $action);
+        $request = DB::table('workflow_action_cancellations')->where('action_id', $action)->first();
+        DB::table('target_attempts')->where('manifest_id', $manifest)->update(['state' => 'blocked', 'code' => 'cancelled', 'finished_at' => now()]);
+        $otherActor = $this->operator(true);
+        $scheduler->cancel($otherActor, $action);
+        $this->assertSame('cancelled', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertEquals($request, DB::table('workflow_action_cancellations')->where('action_id', $action)->first());
+        $this->assertSame(1, DB::table('workflow_action_cancellations')->where('action_id', $action)->count());
+        $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        $proof = json_decode($result->document, true)['result'];
+        $this->assertSame($target['actor']->getKey(), $proof['actor_id']);
+        $this->assertTrue($proof['no_effect']);
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
     }
 
     public function test_cancellation_winning_the_final_guard_cannot_be_followed_by_verified_commit(): void
