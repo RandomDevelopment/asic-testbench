@@ -127,6 +127,9 @@ class WorkflowScheduler
             if (in_array($action->state, ['pending', 'running'], true)) {
                 DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
                 $attempt = $action->state === 'running' ? $this->targetResult($action) : null;
+                if ($attempt?->state === 'running') {
+                    return;
+                }
                 $state = $attempt?->state === 'verified' ? 'completed' : ($action->mutation && $action->state === 'running' && $attempt === null ? 'unknown' : 'cancelled');
                 $result = ['actor_id' => $actor->getKey()];
                 if ($attempt?->state === 'verified') {
@@ -287,7 +290,7 @@ class WorkflowScheduler
             return false;
         }
         $attempt = $this->targetResult($action);
-        if ($attempt !== null) {
+        if ($attempt !== null && in_array($attempt->state, ['verified', 'blocked'], true)) {
             if ($attempt->state === 'verified') {
                 $code = 'success';
                 $state = 'completed';
@@ -329,7 +332,7 @@ class WorkflowScheduler
 
         $document = $attempt === null ? null : json_decode($attempt->document, true);
 
-        return is_array($document) && ($document['workflow_version'] ?? null) === $action->workflow_version && in_array($attempt->state, ['verified', 'blocked'], true) ? $attempt : null;
+        return is_array($document) && ($document['workflow_version'] ?? null) === $action->workflow_version && in_array($attempt->state, ['running', 'verified', 'blocked'], true) ? $attempt : null;
     }
 
     private function renewLease(\stdClass $run): void

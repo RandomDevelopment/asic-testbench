@@ -126,11 +126,16 @@ class ExactTargets
             }
             DB::table('target_attempts')->insert(['manifest_id' => $id, 'state' => 'running', 'job_id' => $jobId ?? (string) Str::uuid(), 'started_at' => now(), 'deadline_at' => Carbon::createFromTimestampMs($deadlineMs, now()->getTimezone())]);
 
-            return [$manifest, null];
+            return [$manifest, null, $action->id ?? null];
         });
         [$manifest, $previous] = $claimed;
         if ($manifest === null) {
             return $previous;
+        }
+        $actionId = $claimed[2] ?? null;
+        if ($actionId !== null) {
+            $callerCancelled = $cancelled;
+            $cancelled = fn () => $callerCancelled() || DB::table('workflow_action_cancellations')->where('action_id', $actionId)->where('attempt_token', $jobId)->exists();
         }
         $sent = false;
         $state = 'verified';
@@ -212,7 +217,7 @@ class ExactTargets
             if ($state === 'verified') {
                 try {
                     $this->guard($this->document($manifest));
-                    if ($cancelled() || ($jobId !== null && ! DB::table('workflow_actions')->where('attempt_token', $jobId)->where('state', 'running')->exists())) {
+                    if ($cancelled() || ($jobId !== null && ! DB::table('workflow_actions')->where('workflow_id', $manifest->workflow_id)->where('attempt_token', $jobId)->where('state', 'running')->exists())) {
                         throw new WorkflowFailure('cancelled');
                     }
                     if (now()->getTimestampMs() >= $deadlineMs) {
