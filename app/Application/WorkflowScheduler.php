@@ -321,13 +321,15 @@ class WorkflowScheduler
         }
         $allowed = $action->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$action->operation];
 
-        $attempt = DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_manifests.workflow_id', $action->workflow_id)->where('target_manifests.document->workflow_version', $action->workflow_version)->whereIn('target_manifests.document->action', $allowed)->select('target_attempts.*')->first();
+        $attempt = DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_manifests.workflow_id', $action->workflow_id)->whereIn('target_manifests.document->action', $allowed)->select('target_attempts.*', 'target_manifests.document')->first();
         if ($attempt !== null && $attempt->job_id !== $action->attempt_token) {
             // The unique foreign manifest claim excludes dispatch by this fresh action.
             return (object) ['manifest_id' => $attempt->manifest_id, 'job_id' => $attempt->job_id, 'state' => 'blocked', 'code' => 'changed_plan'];
         }
 
-        return $attempt !== null && in_array($attempt->state, ['verified', 'blocked'], true) ? $attempt : null;
+        $document = $attempt === null ? null : json_decode($attempt->document, true);
+
+        return is_array($document) && ($document['workflow_version'] ?? null) === $action->workflow_version && in_array($attempt->state, ['verified', 'blocked'], true) ? $attempt : null;
     }
 
     private function renewLease(\stdClass $run): void
