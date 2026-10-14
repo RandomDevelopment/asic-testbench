@@ -13,6 +13,7 @@ use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\Client;
 use App\Infrastructure\MinerAgent\ReplayMutations;
+use App\Livewire\WorkflowIndex;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Tests\Support\WorkflowFixtures;
@@ -519,6 +521,74 @@ class ExactTargetTest extends TestCase
             $this->assertSame('verified', DB::table('target_attempts')->where('manifest_id', $manifest)->value('state'));
             $this->assertSame(1, DB::table('replay_mutation_effects')->count());
             $this->assertSame($advance ? 2 : 1, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_cancellation_keeps_the_claim_until_a_late_no_effect_rejection_is_recorded(): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $adapter = new class($target['actor']) extends ReplayMutations
+        {
+            public ?string $stateAfterRequest = null;
+
+            public ?string $tokenAfterRequest = null;
+
+            public bool $requestHonored = false;
+
+            public bool $pendingVisible = false;
+
+            public function __construct(private User $actor) {}
+
+            public function mutate(\stdClass $manifest, array $payload, \Closure $cancelled, int $deadlineMs): array
+            {
+                $action = DB::table('workflow_actions')->where('input->manifest_id', $manifest->id)->where('state', 'running')->first();
+                app(WorkflowScheduler::class)->cancel($this->actor, $action->id);
+                $current = DB::table('workflow_actions')->where('id', $action->id)->first();
+                $this->stateAfterRequest = $current->state;
+                $this->tokenAfterRequest = $current->attempt_token;
+                $this->requestHonored = $cancelled();
+                $this->pendingVisible = str_contains(Livewire::actingAs($this->actor)->test(WorkflowIndex::class)->set('selectedRun', $manifest->workflow_id)->call('loadRun')->html(), 'Cancellation requested');
+                throw new WorkflowFailure('target_mismatch', noEffect: true);
+            }
+        };
+        $this->app->instance(ReplayMutations::class, $adapter);
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('running', $adapter->stateAfterRequest);
+        $this->assertSame(DB::table('target_attempts')->where('manifest_id', $manifest)->value('job_id'), $adapter->tokenAfterRequest);
+        $this->assertTrue($adapter->requestHonored);
+        $this->assertTrue($adapter->pendingVisible);
+        $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        $this->assertSame('target_mismatch', $result->code);
+        $this->assertTrue(json_decode($result->document, true)['result']['no_effect']);
+        $this->assertSame(1, DB::table('workflow_action_cancellations')->where('action_id', $action)->count());
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+    }
+
+    public function test_requested_cancellation_without_terminal_proof_recovers_as_unknown_at_the_existing_deadline(): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        $token = (string) Str::uuid();
+        DB::table('workflow_actions')->where('id', $action)->update(['state' => 'running', 'attempts' => 1, 'attempt_token' => $token, 'attempt_deadline_at' => now()->addSeconds(10)]);
+        DB::table('target_attempts')->insert(['manifest_id' => $manifest, 'state' => 'running', 'job_id' => $token, 'started_at' => now(), 'deadline_at' => now()->addSeconds(10)]);
+        $scheduler->cancel($target['actor'], $action);
+        $this->assertSame('running', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $this->assertSame($token, DB::table('workflow_actions')->where('id', $action)->value('attempt_token'));
+        try {
+            Carbon::setTestNow(now()->addSeconds(11));
+            $scheduler->reconcile();
+            $this->assertSame('unknown', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $this->assertNull(DB::table('workflow_actions')->where('id', $action)->value('attempt_token'));
+            $this->assertSame('interrupted', DB::table('workflow_action_results')->where('action_id', $action)->value('code'));
+            $this->assertSame(1, DB::table('workflow_action_cancellations')->where('action_id', $action)->count());
         } finally {
             Carbon::setTestNow();
         }
