@@ -471,12 +471,25 @@ class ExactTargetTest extends TestCase
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
     }
 
-    public function test_a_worker_lost_after_a_fresh_claim_rejection_recovers_without_reusing_the_old_effect(): void
+    /** @return array<string, array{bool}> */
+    public static function foreignWorkflowAdvancement(): array
+    {
+        return ['same version' => [false], 'next version' => [true]];
+    }
+
+    #[DataProvider('foreignWorkflowAdvancement')]
+    public function test_a_worker_lost_after_a_fresh_claim_rejection_recovers_without_reusing_the_old_effect(bool $advance): void
     {
         $target = $this->workflow();
         $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
         $this->assertSame('verified', app(ExactTargets::class)->execute($manifest)['state']);
         $oldJob = DB::table('target_attempts')->where('manifest_id', $manifest)->value('job_id');
+        if ($advance) {
+            $scheduler = app(WorkflowScheduler::class);
+            $intake = $scheduler->schedule($target['run'], 'intake', [], (string) Str::uuid(), now());
+            $scheduler->run($intake);
+            $this->assertSame(2, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
+        }
         $this->app->instance(WorkflowExecutor::class, new class extends WorkflowExecutor
         {
             public function execute(\stdClass $action, \stdClass $run, int $remainingMs, \Closure $cancelled): array
@@ -505,7 +518,7 @@ class ExactTargetTest extends TestCase
             $this->assertSame($oldJob, DB::table('target_attempts')->where('manifest_id', $manifest)->value('job_id'));
             $this->assertSame('verified', DB::table('target_attempts')->where('manifest_id', $manifest)->value('state'));
             $this->assertSame(1, DB::table('replay_mutation_effects')->count());
-            $this->assertSame(1, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
+            $this->assertSame($advance ? 2 : 1, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
         } finally {
             Carbon::setTestNow();
         }
