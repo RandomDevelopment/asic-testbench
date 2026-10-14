@@ -126,13 +126,13 @@ class WorkflowScheduler
             abort_unless($action !== null, 404);
             if (in_array($action->state, ['pending', 'running'], true)) {
                 DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
-                $attempt = $action->state === 'running' ? $this->targetAttempt($action) : null;
+                $attempt = $action->state === 'running' ? $this->targetResult($action) : null;
                 $state = $attempt?->state === 'verified' ? 'completed' : ($action->mutation && $action->state === 'running' && $attempt === null ? 'unknown' : 'cancelled');
                 $result = ['actor_id' => $actor->getKey()];
                 if ($attempt?->state === 'verified') {
                     $result['verified_manifest_id'] = $attempt->manifest_id;
                 } elseif ($attempt?->state === 'blocked') {
-                    $result += ['no_effect' => true, 'manifest_id' => $attempt->manifest_id, 'blocked_code' => $attempt->code];
+                    $result += ['no_effect' => true, 'manifest_id' => $attempt->manifest_id, 'blocked_code' => $attempt->code, 'target_job_id' => $attempt->job_id];
                 }
                 $this->record($action, $state === 'completed' ? 'success' : $state, $result);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => $state, 'attempt_token' => null]);
@@ -223,7 +223,7 @@ class WorkflowScheduler
                 return;
             }
             $manifestId = $result['verified_manifest_id'] ?? null;
-            $attempt = $this->targetAttempt($current);
+            $attempt = $this->targetResult($current);
             $verified = $code === 'success' && ($result['state'] ?? null) === null && is_string($manifestId) && $attempt?->state === 'verified' && $attempt->manifest_id === $manifestId;
             if (! $verified && (! $current->mutation || ! $noEffect) && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
                 $code = $current->mutation ? 'unknown' : 'timeout';
@@ -286,7 +286,7 @@ class WorkflowScheduler
         if ($action->state !== 'running' || Carbon::parse($action->attempt_deadline_at)->greaterThan(now())) {
             return false;
         }
-        $attempt = $this->targetAttempt($action);
+        $attempt = $this->targetResult($action);
         if ($attempt !== null) {
             if ($attempt->state === 'verified') {
                 $code = 'success';
@@ -295,7 +295,7 @@ class WorkflowScheduler
             } else {
                 $code = in_array($attempt->code, WorkflowFailure::ACTION_CODES, true) ? $attempt->code : 'internal_error';
                 $state = $code === 'cancelled' ? 'cancelled' : 'failed';
-                $result = ['manifest_id' => $attempt->manifest_id, 'no_effect' => true, 'recovered' => true];
+                $result = ['manifest_id' => $attempt->manifest_id, 'no_effect' => true, 'recovered' => true, 'target_job_id' => $attempt->job_id];
             }
             $this->record($action, $code, $result);
             DB::table('workflow_actions')->where('id', $action->id)->update(['state' => $state, 'attempt_token' => null]);
@@ -312,7 +312,7 @@ class WorkflowScheduler
         return true;
     }
 
-    private function targetAttempt(\stdClass $action): ?\stdClass
+    private function targetResult(\stdClass $action): ?\stdClass
     {
         $input = json_decode($action->input, true);
         $manifestId = is_array($input) ? ($input['manifest_id'] ?? null) : null;
@@ -321,7 +321,13 @@ class WorkflowScheduler
         }
         $allowed = $action->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$action->operation];
 
-        return DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_attempts.job_id', $action->attempt_token)->whereIn('target_attempts.state', ['verified', 'blocked'])->where('target_manifests.workflow_id', $action->workflow_id)->where('target_manifests.document->workflow_version', $action->workflow_version)->whereIn('target_manifests.document->action', $allowed)->select('target_attempts.*')->first();
+        $attempt = DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_manifests.workflow_id', $action->workflow_id)->where('target_manifests.document->workflow_version', $action->workflow_version)->whereIn('target_manifests.document->action', $allowed)->select('target_attempts.*')->first();
+        if ($attempt !== null && $attempt->job_id !== $action->attempt_token) {
+            // The unique foreign manifest claim excludes dispatch by this fresh action.
+            return (object) ['manifest_id' => $attempt->manifest_id, 'job_id' => $attempt->job_id, 'state' => 'blocked', 'code' => 'changed_plan'];
+        }
+
+        return $attempt !== null && in_array($attempt->state, ['verified', 'blocked'], true) ? $attempt : null;
     }
 
     private function renewLease(\stdClass $run): void

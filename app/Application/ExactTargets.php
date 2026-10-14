@@ -207,11 +207,14 @@ class ExactTargets
             $code = $this->failureCode($failure);
         }
 
-        return DB::transaction(function () use ($id, $manifest, $state, $code, $deadlineMs): array {
+        return DB::transaction(function () use ($id, $manifest, $state, $code, $deadlineMs, $cancelled, $jobId): array {
             $this->registry();
             if ($state === 'verified') {
                 try {
                     $this->guard($this->document($manifest));
+                    if ($cancelled() || ($jobId !== null && ! DB::table('workflow_actions')->where('attempt_token', $jobId)->where('state', 'running')->exists())) {
+                        throw new WorkflowFailure('cancelled');
+                    }
                     if (now()->getTimestampMs() >= $deadlineMs) {
                         throw new WorkflowFailure('timeout');
                     }
