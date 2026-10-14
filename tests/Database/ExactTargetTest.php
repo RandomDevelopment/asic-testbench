@@ -629,6 +629,40 @@ class ExactTargetTest extends TestCase
         $scheduler->schedule($target['run'], 'pause', [], (string) Str::uuid(), now());
     }
 
+    public function test_recovery_between_executor_checkpoint_and_target_claim_is_known_no_effect_timeout(): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(ExactTargets::class, new class extends ExactTargets
+        {
+            public function execute(string $id, ?\Closure $cancelled = null, ?int $deadlineMs = null, bool $fresh = false, ?string $jobId = null): array
+            {
+                Carbon::setTestNow(now()->addSeconds(11));
+                app(WorkflowScheduler::class)->reconcile();
+
+                return parent::execute($id, $cancelled, $deadlineMs, $fresh, $jobId);
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        try {
+            $scheduler->run($action);
+            $this->assertSame('failed', DB::table('workflow_actions')->where('id', $action)->value('state'));
+            $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+            $proof = json_decode($result->document, true)['result'];
+            $this->assertSame('timeout', $result->code);
+            $this->assertTrue($proof['no_effect']);
+            $this->assertTrue($proof['before_claim']);
+            $this->assertTrue($proof['recovered']);
+            $this->assertSame(0, DB::table('target_attempts')->count());
+            $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+            $this->assertSame(1, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
+            $scheduler->schedule($target['run'], 'pause', [], (string) Str::uuid(), now());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_repeated_cancellation_reuses_the_original_request_and_consumes_late_terminal_proof(): void
     {
         $target = $this->workflow();
