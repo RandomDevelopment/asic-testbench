@@ -598,6 +598,37 @@ class ExactTargetTest extends TestCase
         }
     }
 
+    public function test_cancellation_between_executor_checkpoint_and_target_claim_is_known_no_effect(): void
+    {
+        $target = $this->workflow();
+        $manifest = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->app->instance(ExactTargets::class, new class($target['actor']) extends ExactTargets
+        {
+            public function __construct(private User $actor) {}
+
+            public function execute(string $id, ?\Closure $cancelled = null, ?int $deadlineMs = null, bool $fresh = false, ?string $jobId = null): array
+            {
+                $action = DB::table('workflow_actions')->where('attempt_token', $jobId)->first();
+                app(WorkflowScheduler::class)->cancel($this->actor, $action->id);
+
+                return parent::execute($id, $cancelled, $deadlineMs, $fresh, $jobId);
+            }
+        });
+        $scheduler = app(WorkflowScheduler::class);
+        $action = $scheduler->schedule($target['run'], 'resume', ['manifest_id' => $manifest], (string) Str::uuid(), now());
+        $scheduler->run($action);
+        $this->assertSame('cancelled', DB::table('workflow_actions')->where('id', $action)->value('state'));
+        $result = DB::table('workflow_action_results')->where('action_id', $action)->first();
+        $proof = json_decode($result->document, true)['result'];
+        $this->assertTrue($proof['no_effect']);
+        $this->assertTrue($proof['before_claim']);
+        $this->assertSame(0, DB::table('target_attempts')->count());
+        $this->assertSame(0, DB::table('replay_mutation_effects')->count());
+        $this->assertSame(1, DB::table('workflow_action_cancellations')->where('action_id', $action)->count());
+        $this->assertSame(1, DB::table('workflow_runs')->where('id', $target['run'])->value('version'));
+        $scheduler->schedule($target['run'], 'pause', [], (string) Str::uuid(), now());
+    }
+
     public function test_repeated_cancellation_reuses_the_original_request_and_consumes_late_terminal_proof(): void
     {
         $target = $this->workflow();
