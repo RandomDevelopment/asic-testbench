@@ -137,6 +137,8 @@ class WorkflowScheduler
                 $result = ['actor_id' => $request->actor_id ?? $actor->getKey()];
                 if ($attempt?->state === 'verified') {
                     $result['verified_manifest_id'] = $attempt->manifest_id;
+                } elseif ($attempt?->state === 'unclaimed') {
+                    $result += ['no_effect' => true, 'manifest_id' => $attempt->manifest_id, 'before_claim' => true];
                 } elseif ($attempt?->state === 'blocked') {
                     $result += ['no_effect' => true, 'manifest_id' => $attempt->manifest_id, 'blocked_code' => $attempt->code, 'target_job_id' => $attempt->job_id];
                 }
@@ -328,6 +330,9 @@ class WorkflowScheduler
         $allowed = $action->operation === 'configuration' ? ['pool_replace', 'settings_apply'] : [$action->operation];
 
         $attempt = DB::table('target_attempts')->join('target_manifests', 'target_manifests.id', '=', 'target_attempts.manifest_id')->where('target_attempts.manifest_id', $manifestId)->where('target_manifests.workflow_id', $action->workflow_id)->whereIn('target_manifests.document->action', $allowed)->select('target_attempts.*', 'target_manifests.document')->first();
+        if ($attempt === null && DB::table('target_manifests')->where('id', $manifestId)->where('workflow_id', $action->workflow_id)->whereIn('document->action', $allowed)->exists() && ! DB::table('target_attempts')->where('manifest_id', $manifestId)->exists()) {
+            return (object) ['manifest_id' => $manifestId, 'state' => 'unclaimed'];
+        }
         if ($attempt !== null && $attempt->job_id !== $action->attempt_token) {
             // The unique foreign manifest claim excludes dispatch by this fresh action.
             return (object) ['manifest_id' => $attempt->manifest_id, 'job_id' => $attempt->job_id, 'state' => 'blocked', 'code' => 'changed_plan'];
