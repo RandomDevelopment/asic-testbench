@@ -125,13 +125,16 @@ class WorkflowScheduler
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
             abort_unless($action !== null, 404);
             if (in_array($action->state, ['pending', 'running'], true)) {
-                DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
+                $request = DB::table('workflow_action_cancellations')->where('action_id', $actionId)->first();
+                if ($request === null) {
+                    DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
+                }
                 $attempt = $action->state === 'running' ? $this->targetResult($action) : null;
                 if ($attempt?->state === 'running') {
                     return;
                 }
                 $state = $attempt?->state === 'verified' ? 'completed' : ($action->mutation && $action->state === 'running' && $attempt === null ? 'unknown' : 'cancelled');
-                $result = ['actor_id' => $actor->getKey()];
+                $result = ['actor_id' => $request->actor_id ?? $actor->getKey()];
                 if ($attempt?->state === 'verified') {
                     $result['verified_manifest_id'] = $attempt->manifest_id;
                 } elseif ($attempt?->state === 'blocked') {
