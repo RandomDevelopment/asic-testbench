@@ -56,3 +56,5 @@ Cancellation of a running, bound target attempt records the actor and token imme
 Repeated cancellation reuses the original immutable actor/token request under the action lock. It still checks for newly committed terminal proof, so a retry can settle the action without inserting a second audit row or changing the recorded operator.
 
 Cancellation before a valid matching target manifest has any attempt is proven no-effect under the shared registry/action locks. It records a known cancellation with before-claim evidence and clears the action token, preventing the later target claim from dispatching. Existing attempts with unrecognized or missing proof remain uncertain; generic actions without a valid matching target manifest retain their existing cancellation behavior.
+
+Expired-attempt recovery uses the same locked pre-claim exclusion proof. A valid matching manifest with no attempt records a known no-effect timeout, clears the scheduler token and prevents a delayed worker from dispatching. It leaves generic mutations and existing uncertain attempts unknown, and never retries a write.

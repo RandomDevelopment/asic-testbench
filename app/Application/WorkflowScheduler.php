@@ -295,11 +295,15 @@ class WorkflowScheduler
             return false;
         }
         $attempt = $this->targetResult($action);
-        if ($attempt !== null && in_array($attempt->state, ['verified', 'blocked'], true)) {
+        if ($attempt !== null && in_array($attempt->state, ['verified', 'blocked', 'unclaimed'], true)) {
             if ($attempt->state === 'verified') {
                 $code = 'success';
                 $state = 'completed';
                 $result = ['verified_manifest_id' => $attempt->manifest_id, 'recovered' => true];
+            } elseif ($attempt->state === 'unclaimed') {
+                $code = 'timeout';
+                $state = 'failed';
+                $result = ['manifest_id' => $attempt->manifest_id, 'no_effect' => true, 'before_claim' => true, 'recovered' => true];
             } else {
                 $code = in_array($attempt->code, WorkflowFailure::ACTION_CODES, true) ? $attempt->code : 'internal_error';
                 $state = $code === 'cancelled' ? 'cancelled' : 'failed';
