@@ -15,7 +15,13 @@ class ReportPersistenceTest extends TestCase
 
     public function test_issuance_keeps_milliseconds_through_real_mariadb_bindings_without_a_database(): void
     {
-        $connection = new MariaDbConnection(fn () => throw new \LogicException('No database access permitted'));
+        $connection = new class(fn () => throw new \LogicException('No database access permitted')) extends MariaDbConnection
+        {
+            public function escape($value, $binary = false): string
+            {
+                return '?';
+            }
+        };
         DB::swap($connection);
         try {
             $reports = new class extends Reports
