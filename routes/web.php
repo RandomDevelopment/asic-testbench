@@ -1,6 +1,7 @@
 <?php
 
 use App\Application\Telemetry;
+use App\Http\Controllers\ReportDownloadController;
 use App\Http\Controllers\SessionController;
 use App\Livewire\Bench;
 use App\Livewire\Inventory;
@@ -21,6 +22,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/profiles', ProfileEditor::class)->name('profiles');
     Route::get('/inventory', Inventory::class)->name('inventory');
     Route::get('/workflows', WorkflowIndex::class)->name('workflows');
+    Route::get('/reports/{report}/artifacts/{audience}/{format}', ReportDownloadController::class)
+        ->whereUlid('report')->whereIn('audience', ['customer', 'internal'])->whereIn('format', ['text'])->name('reports.download');
     Route::get('/workflows/{workflow}/samples/{sample}/raw', function (string $workflow, string $sample) {
         $row = DB::table('telemetry_samples')->where('workflow_id', $workflow)->where('id', $sample)->first();
         abort_unless($row !== null, 404);

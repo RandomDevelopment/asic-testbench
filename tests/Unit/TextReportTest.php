@@ -40,6 +40,7 @@ class TextReportTest extends TestCase
         $this->assertStringNotContainsString('192.0.2.1', $bytes);
         $this->assertStringContainsString('SYNTHETIC\\nResult: PASS', $bytes);
         $this->assertStringContainsString('192.0.2.1', TextReport::render($data, 'internal'));
+        $this->assertSame(file_get_contents(dirname(__DIR__).'/Fixtures/reports/internal-pass.txt'), TextReport::render($this->reportData(), 'internal'));
     }
 
     public function test_correction_keeps_saved_result_and_names_its_predecessor(): void

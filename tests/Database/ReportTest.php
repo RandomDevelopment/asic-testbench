@@ -3,6 +3,7 @@
 namespace Tests\Database;
 
 use App\Application\ChassisFacts;
+use App\Application\ReportArtifacts;
 use App\Application\Reports;
 use App\Application\TerminalSafety;
 use App\Application\Workflows;
@@ -113,5 +114,48 @@ class ReportTest extends TestCase
                 $this->assertStringContainsString('immutable', $failure->getMessage());
             }
         }
+    }
+
+    public function test_text_artifacts_are_stable_integrity_checked_and_authorized(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        $artifacts = app(ReportArtifacts::class);
+        $this->assertTrue($artifacts->pending($target['run']));
+        $artifacts->render($target['run']);
+        $this->assertFalse($artifacts->pending($target['run']));
+        $rows = DB::table('report_artifacts')->orderBy('id')->get();
+        $artifacts->render($target['run']);
+        $this->assertSame($rows->count(), DB::table('report_artifacts')->count());
+        $row = $rows->firstWhere('audience', 'customer');
+        $url = route('reports.download', ['report' => $row->report_version_id, 'audience' => 'customer', 'format' => 'text']);
+        $this->get($url)->assertRedirect('/login');
+        $this->actingAs($target['actor'])->get($url)->assertOk()->assertContent($artifacts->bytes($row));
+        $this->actingAs($target['actor'])->get(str_replace('customer', 'unapproved', $url))->assertNotFound();
+        $row->payload = base64_encode('tampered');
+        $this->expectException(\InvalidArgumentException::class);
+        $artifacts->bytes($row);
+    }
+
+    public function test_rendering_failure_leaves_saved_results_and_safety_independent(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        $this->app->instance(ReportArtifacts::class, new class extends ReportArtifacts
+        {
+            public function render(string $workflowId): void
+            {
+                throw new \RuntimeException('Synthetic render failure');
+            }
+        });
+        try {
+            app(GenerateReports::class, ['workflowId' => $target['run']])->handle(app(Reports::class));
+            $this->fail('Expected rendering failure.');
+        } catch (\RuntimeException) {
+            $this->assertSame('ABORTED', DB::table('workflow_runs')->where('id', $target['run'])->value('outcome'));
+            $this->assertGreaterThan(0, DB::table('report_versions')->count());
+        }
+        app(TerminalSafety::class)->run($target['run']);
+        $this->assertSame('verified_stopped', DB::table('terminal_safety_requests')->where('workflow_id', $target['run'])->value('state'));
     }
 }

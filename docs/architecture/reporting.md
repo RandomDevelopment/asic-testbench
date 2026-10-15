@@ -51,3 +51,26 @@ tests. Existing versions retain their original contract. The initial renderer
 identifiers are `report-text-1.0` and `report-pdf-1.0`; their implementations follow
 in dependent changes. Unit fixtures are synthetic, not compatibility evidence
 for a physical miner.
+
+## Text artifacts
+
+`report-text-1.0` has customer and internal templates. Both use the frozen
+projection, fixed section order, sorted object keys, preserved evidence/fault
+order, UTF-8, LF line endings and a final LF. Literal control characters in data
+are escaped so operator text cannot introduce report headings. Values use
+TH/s, W, C, ms and s. Explicit states print as `[unknown]`, `[unavailable]`,
+`[blocked]` and `[not_applicable]`. Empty lists print `[none]`. The renderer
+prints saved aggregates and never derives new measurements or outcomes.
+
+After committing snapshots, the report job renders missing text artifacts.
+`report_artifacts` stores exact bytes as base64, byte length, SHA256, snapshot
+hash, audience and template version. Its unique key prevents duplicate artifacts
+for a version/audience/format. Triggers reject updates and deletes. Retrying checks
+stored bytes; it does not overwrite them. The scheduler retries missing output.
+
+Authenticated operators with `report-export` permission can download an exact
+version at `/reports/{report}/artifacts/{audience}/text`. Available audiences are
+`customer` and `internal`. Downloads verify hashes and metadata before sending
+bytes, use private/no-store caching and never render against current state.
+This follows the application's current single-operator authorization model.
+Future role-based access must also restrict internal exports.
