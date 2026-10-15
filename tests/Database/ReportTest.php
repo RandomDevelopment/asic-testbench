@@ -5,8 +5,12 @@ namespace Tests\Database;
 use App\Application\ChassisFacts;
 use App\Application\ReportArtifacts;
 use App\Application\Reports;
+use App\Application\Telemetry;
 use App\Application\TerminalSafety;
 use App\Application\Workflows;
+use App\Application\WorkflowScheduler;
+use App\Domain\CanonicalJson;
+use App\Infrastructure\MinerAgent\ReplayTelemetry;
 use App\Jobs\GenerateReports;
 use App\Livewire\ReportIndex;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -19,12 +23,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
-use Tests\Support\WorkflowFixtures;
+use Tests\Support\TimedWorkflowFixtures;
 use Tests\TestCase;
 
 class ReportTest extends TestCase
 {
-    use WorkflowFixtures;
+    use TimedWorkflowFixtures;
 
     protected function setUp(): void
     {
@@ -72,6 +76,40 @@ class ReportTest extends TestCase
         $this->assertSame('verified_stopped', $current['safety']['state']);
         $this->assertSame('ABORTED', $current['run']['outcome']);
         $this->assertSame($rows[0]->document, DB::table('report_versions')->where('id', $rows[0]->id)->value('document'));
+    }
+
+    public function test_evaluated_terminal_report_freezes_owned_components_and_bound_firmware_readback(): void
+    {
+        $target = $this->timedWorkflow();
+        $this->app->instance(ReplayTelemetry::class, new class extends ReplayTelemetry
+        {
+            public function collect(string $runId, int $remainingMs, \Closure $cancelled): array
+            {
+                $capture = parent::collect($runId, $remainingMs, $cancelled);
+                $raw = json_decode($capture['raw'], true);
+                $raw['temperature_c'] = 99;
+                $capture['raw'] = json_encode($raw, JSON_THROW_ON_ERROR);
+
+                return $capture;
+            }
+        });
+        app(Telemetry::class)->scheduleNext($target['run']);
+        $action = DB::table('workflow_actions')->where('workflow_id', $target['run'])->where('operation', 'sample')->value('id');
+        app(WorkflowScheduler::class)->run($action);
+        $this->assertSame('FAIL', DB::table('workflow_runs')->where('id', $target['run'])->value('outcome'));
+        $evaluation = DB::table('test_evaluations')->where('workflow_id', $target['run'])->first();
+        $saved = CanonicalJson::decode($evaluation->document);
+        app(Reports::class)->reconcile($target['run']);
+        $report = app(Reports::class)->document(DB::table('report_versions')->where('workflow_id', $target['run'])->where('version', 1)->first());
+        $this->assertSame($saved, $report['evaluation']['value']);
+        $this->assertNotEmpty($report['components']);
+        foreach ($report['components'] as $component) {
+            $row = DB::table('component_evidence')->where('sample_id', $component['sample_id'])->where('parser_version', $component['parser_version'])->first();
+            $this->assertSame(CanonicalJson::decode($row->document), $component);
+            $this->assertContains(['ref' => 'component-evidence/'.$row->id, 'sha256' => $row->content_hash], $report['evidence']);
+            $this->assertSame($target['run'], DB::table('telemetry_samples')->where('id', $row->sample_id)->value('workflow_id'));
+        }
+        $this->assertSame(['state' => 'known', 'value' => $saved['inputs']['configuration_proof']['readback']['firmware_version']], $report['firmware']['version']);
     }
 
     public function test_same_millisecond_correction_does_not_enter_an_aborted_snapshot(): void
