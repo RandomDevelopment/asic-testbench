@@ -254,6 +254,39 @@ class ReportTest extends TestCase
         }
     }
 
+    public function test_history_uses_a_captured_head_when_a_writer_commits_between_reads(): void
+    {
+        $target = $this->abortedReport();
+        $reports = app(Reports::class);
+        $reports->reconcile($target['run']);
+        $before = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $interleaved = false;
+        DB::listen(function ($query) use (&$interleaved, $reports, $target, $before): void {
+            if (! $interleaved && str_contains($query->sql, 'from `report_versions`') && str_contains($query->sql, 'order by `version`')) {
+                $interleaved = true;
+                $reports->correct($target['actor'], $target['run'], $before, ['owner' => 'Synthetic interleaved writer'], 'Committed after history rows were selected.');
+            }
+        });
+        $history = $reports->history($target['run'], 'internal');
+        $this->assertTrue($interleaved);
+        $this->assertCount(1, array_filter($history, fn ($version) => $version['current']));
+        $this->assertTrue($history[array_key_last($history)]['current']);
+        $this->assertSame($before, $history[array_key_last($history)]['snapshot']['report_id']);
+        $this->assertNotSame($before, DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id'));
+    }
+
+    public function test_unchanged_numeric_rating_in_the_livewire_form_does_not_issue_a_version(): void
+    {
+        $target = $this->abortedReport();
+        $reports = app(Reports::class);
+        $reports->reconcile($target['run']);
+        $before = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $reports->correct($target['actor'], $target['run'], $before, ['sticker_hashrate_ths' => 200], 'Initial rating.');
+        $count = DB::table('report_versions')->count();
+        Livewire::actingAs($target['actor'])->test(ReportIndex::class)->call('inspect', $target['run'])->call('edit')->set('confirmed', true)->set('reason', 'No values changed.')->call('correct')->assertHasErrors('correction');
+        $this->assertSame($count, DB::table('report_versions')->count());
+    }
+
     public function test_correction_authorization_and_retained_attribution_do_not_depend_on_a_live_user_name(): void
     {
         $target = $this->abortedReport();
