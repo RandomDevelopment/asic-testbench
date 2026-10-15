@@ -168,10 +168,12 @@ class ReportTest extends TestCase
         $rows = DB::table('report_artifacts')->orderBy('id')->get();
         $artifacts->render($target['run']);
         $this->assertSame($rows->count(), DB::table('report_artifacts')->count());
-        $row = $rows->firstWhere('audience', 'customer');
+        $row = $rows->first(fn ($artifact) => $artifact->audience === 'customer' && $artifact->format === 'text');
         $url = route('reports.download', ['report' => $row->report_version_id, 'audience' => 'customer', 'format' => 'text']);
         $this->get($url)->assertRedirect('/login');
         $this->actingAs($target['actor'])->get($url)->assertOk()->assertContent($artifacts->bytes($row));
+        $pdfRow = $rows->first(fn ($artifact) => $artifact->audience === 'customer' && $artifact->format === 'pdf');
+        $this->actingAs($target['actor'])->get(str_replace('/text', '/pdf', $url))->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertContent($artifacts->bytes($pdfRow));
         $this->actingAs($target['actor'])->get(str_replace('customer', 'unapproved', $url))->assertNotFound();
         $row->payload = base64_encode('tampered');
         $this->expectException(\InvalidArgumentException::class);

@@ -54,7 +54,7 @@ versions, invalid references and inconsistent metadata fail closed.
 Schema and template changes require new version identifiers and compatibility
 tests. Existing versions retain their original contract. The initial renderer
 identifiers are `report-text-1.0` and `report-pdf-1.0`; their implementations follow
-in dependent changes. Unit fixtures are synthetic, not compatibility evidence
+the contracts below. Unit fixtures are synthetic, not compatibility evidence
 for a physical miner.
 
 ## Text artifacts
@@ -79,3 +79,39 @@ version at `/reports/{report}/artifacts/{audience}/text`. Available audiences ar
 bytes, use private/no-store caching and never render against current state.
 This follows the application's current single-operator authorization model.
 Future role-based access must also restrict internal exports.
+
+## PDF artifacts
+
+`report-pdf-1.0` uses pinned `dompdf/dompdf` 3.1.6 with its CPDF backend. The
+production PHP image already supports DOM and mbstring, which Composer requires.
+It needs no browser, daemon, external executable or network service. The renderer
+escapes every data line and uses the exact text template's factual content. It
+does not accept caller-supplied HTML, CSS, fonts or URLs. Remote loading, JavaScript
+and embedded PHP are disabled. Only `file://` is allowed, within the bundled-font
+directory. No external assets or private firmware paths are loaded.
+
+The template uses A4 portrait, margins of 48/36/44/36 points, DejaVu Sans at
+8 points, a repeated report/version header and page-number footer. The bundled
+font has broad Unicode coverage, but unavailable glyphs need an explicit future
+font/template update. Only local dependency fonts are allowlisted. See
+[PDF provenance and notices](../licenses/report-pdf.md).
+
+Metadata dates come from frozen issuance time in UTC. Title, creator, producer,
+snapshot SHA256 and PDF ID derive from the frozen version and audience. PDF/A
+and font subsetting are disabled. Compression is disabled to avoid zlib-dependent
+bytes. No wall clock, random ID, current profile or current miner data enters
+the document. Keep the Composer lock, font files and template version together.
+Dependency or template updates must run byte, semantic and layout regressions
+before issuing a new template version. The artifact's own SHA256 and byte length
+remain separate from the snapshot hash printed in the document.
+
+Downloads use the same authorized route with format `pdf`. They serve saved,
+verified bytes. Rendering and storing a PDF never submits a print job.
+
+The canonical test image contains Poppler only for tests. `PdfRenderedPageTest`
+extracts all expected text from the correction/unknown/long-fault PDF, checks its
+ten-page A4 layout, renders each page twice and compares image hashes and sizes.
+It retains PDF, extracted text and PNG pages under `/artifacts/report-pages-*`.
+The ordinary pure tests also check repeatable PDF hashes, metadata, escaping and
+offline options. Hosts without Poppler explicitly skip the page test; that skip
+does not establish canonical rendering success.

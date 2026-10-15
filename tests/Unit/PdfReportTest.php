@@ -17,7 +17,7 @@ class PdfReportTest extends TestCase
         $pdf = new PdfReport;
         $bytes = $pdf->render($data, 'customer');
         $this->assertStringStartsWith('%PDF-', $bytes);
-        $this->assertSame($bytes, $pdf->render($data, 'customer'));
+        $this->assertSame(hash('sha256', $bytes), hash('sha256', $pdf->render($data, 'customer')));
         $this->assertStringContainsString('D:20261015060000', $bytes);
         $this->assertStringNotContainsString('192.0.2.1', $bytes);
         $this->assertStringNotContainsString('/JavaScript', $bytes);
@@ -38,7 +38,7 @@ class PdfReportTest extends TestCase
         $this->assertFalse($options->getIsRemoteEnabled());
         $this->assertFalse($options->getIsJavascriptEnabled());
         $this->assertFalse($options->getIsPhpEnabled());
-        $this->assertSame(['file'], array_keys($options->getAllowedProtocols()));
+        $this->assertSame(['file://'], array_keys($options->getAllowedProtocols()));
     }
 
     public function test_long_faults_unknowns_and_corrections_create_multiple_pages(): void
@@ -53,6 +53,6 @@ class PdfReportTest extends TestCase
         $bytes = (new PdfReport)->render($data, 'customer');
         preg_match_all('#/Type\s*/Page\b#', $bytes, $pages);
         $this->assertGreaterThan(2, count($pages[0]));
-        $this->assertStringContainsString('report-pdf-1.0', $bytes);
+        $this->assertTrue(str_contains($bytes, iconv('UTF-8', 'UTF-16BE', 'report-pdf-1.0')), 'Frozen template metadata is required.');
     }
 }
