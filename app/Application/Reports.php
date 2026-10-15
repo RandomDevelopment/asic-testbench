@@ -52,7 +52,7 @@ class Reports
     private function initial(\stdClass $run): array
     {
         $event = DB::table('workflow_events')->where('workflow_id', $run->id)->where('accepted', true)->where('to_state', 'finalizing')->orderBy('sequence')->first();
-        if ($event === null || Carbon::parse($event->recorded_at)->getTimestampMs() !== Carbon::parse($run->result_at)->getTimestampMs()) {
+        if ($event === null || $event->version < 2 || $event->workflow_id !== $run->id) {
             throw new InvalidArgumentException('Missing immutable finalization event.');
         }
         $refs = [['ref' => 'workflow-events/'.$event->id, 'sha256' => hash('sha256', CanonicalJson::encode((array) $event))]];
@@ -60,12 +60,20 @@ class Reports
         foreach (json_decode($event->evidence, true, flags: JSON_THROW_ON_ERROR) as $ref) {
             if (str_starts_with($ref['ref'], 'test-evaluations/')) {
                 $evaluation = $this->source('test_evaluations', substr($ref['ref'], 17), $run->id, $ref['sha256']);
-            } elseif (str_starts_with($ref['ref'], 'workflow-action-results/') || str_starts_with($ref['ref'], 'workflow-action-expirations/')) {
+            } elseif (str_starts_with($ref['ref'], 'workflow-action-results/') || str_starts_with($ref['ref'], 'workflow-action-expirations/') || str_starts_with($ref['ref'], 'workflow-action-rejections/')) {
                 [$kind, $sourceId] = explode('/', $ref['ref'], 2);
                 $actionResult = $this->source(str_replace('-', '_', $kind), $sourceId, $run->id, $ref['sha256']);
                 if (isset($actionResult['result']['evaluation_id'])) {
                     $evaluation = $this->source('test_evaluations', $actionResult['result']['evaluation_id'], $run->id, $actionResult['result']['evaluation_sha256']);
                     $refs[] = ['ref' => 'test-evaluations/'.$actionResult['result']['evaluation_id'], 'sha256' => $actionResult['result']['evaluation_sha256']];
+                }
+            } elseif (str_starts_with($ref['ref'], 'profile-versions/')) {
+                if ($ref['ref'] !== 'profile-versions/'.$run->profile_version_id) {
+                    throw new InvalidArgumentException('Finalization references a different profile.');
+                }
+                $referenced = DB::table('profile_versions')->where('id', $run->profile_version_id)->first();
+                if ($referenced === null || ! hash_equals($ref['sha256'], $referenced->content_hash) || ! hash_equals($referenced->content_hash, hash('sha256', $referenced->configuration))) {
+                    throw new InvalidArgumentException('Invalid finalization profile reference.');
                 }
             } else {
                 throw new InvalidArgumentException('Unsupported finalization evidence reference.');
@@ -132,7 +140,7 @@ class Reports
     private function source(string $table, string $id, string $workflowId, string $hash): array
     {
         $query = DB::table($table)->where('id', $id);
-        if (in_array($table, ['workflow_action_results', 'workflow_action_expirations'], true)) {
+        if (in_array($table, ['workflow_action_results', 'workflow_action_expirations', 'workflow_action_rejections'], true)) {
             $query->whereIn('action_id', DB::table('workflow_actions')->where('workflow_id', $workflowId)->select('id'));
         } else {
             $query->where('workflow_id', $workflowId);
@@ -172,7 +180,7 @@ class Reports
     {
         ReportData::validate($data);
         $document = CanonicalJson::encode($data);
-        DB::table('report_versions')->insert(['id' => $data['report_id'], 'workflow_id' => $data['workflow_id'], 'version' => $data['version'], 'source_key' => $sourceKey, 'supersedes_id' => $data['supersedes_id'], 'schema_version' => ReportData::VERSION, 'document' => $document, 'content_hash' => hash('sha256', $document), 'issued_at' => Carbon::parse($data['issued_at'])]);
+        DB::table('report_versions')->insert(['id' => $data['report_id'], 'workflow_id' => $data['workflow_id'], 'version' => $data['version'], 'source_key' => $sourceKey, 'supersedes_id' => $data['supersedes_id'], 'schema_version' => ReportData::VERSION, 'document' => $document, 'content_hash' => hash('sha256', $document), 'issued_at' => Carbon::parse($data['issued_at'])->format('Y-m-d H:i:s.v')]);
         $update = ['current_id' => $data['report_id']];
         if ($safetySequence !== null) {
             $update['safety_sequence'] = $safetySequence;

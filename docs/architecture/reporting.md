@@ -12,6 +12,11 @@ thresholds, timing and component interpretations. It does not evaluate or parse
 miner evidence again. Reference hashes and workflow ownership must match.
 ABORTED and BLOCKED runs without an evaluator record explicitly say evaluation
 and configuration evidence are unavailable. Other outcomes require an evaluator.
+Supported legacy profile schema 1 may lack a test-policy version. Such unevaluated
+ABORTED/BLOCKED reports mark that version unavailable. The accepted finalization
+event binds the result through its workflow and frozen evidence, without requiring
+two separately sampled wall-clock timestamps to be identical. Issuance timestamps
+use explicit millisecond SQL strings to preserve the canonical snapshot timestamp.
 
 Physical facts come from immutable chassis-fact history, never current inventory.
 A fact recorded in the same millisecond as finalization has no provable order.
