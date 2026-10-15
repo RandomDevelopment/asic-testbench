@@ -50,8 +50,15 @@ class Reports
     /** @return list<array<string, mixed>> */
     public function history(string $workflowId, string $audience): array
     {
-        $rows = DB::table('report_versions')->where('workflow_id', $workflowId)->orderBy('version')->get();
         $head = DB::table('report_heads')->where('workflow_id', $workflowId)->value('current_id');
+        if ($head === null) {
+            return [];
+        }
+        $frontier = DB::table('report_versions')->where('workflow_id', $workflowId)->where('id', $head)->first();
+        if ($frontier === null) {
+            throw new InvalidArgumentException('Report head references a missing version.');
+        }
+        $rows = DB::table('report_versions')->where('workflow_id', $workflowId)->where('version', '<=', $frontier->version)->orderBy('version')->get();
         $history = [];
         foreach ($rows as $index => $row) {
             $history[] = ['original' => $row->version === 1, 'current' => $row->id === $head, 'superseded' => $row->id !== $head, 'superseded_by_id' => $rows[$index + 1]->id ?? null, 'snapshot_sha256' => $row->content_hash, 'snapshot' => ReportData::project($this->document($row), $audience), 'artifacts' => DB::table('report_artifacts')->where('report_version_id', $row->id)->where('audience', $audience)->orderBy('format')->get(['id', 'format', 'template_version', 'content_hash', 'byte_count'])->map(fn ($artifact) => (array) $artifact)->all()];
@@ -228,6 +235,7 @@ class Reports
     {
         ReportData::validate($data);
         $document = CanonicalJson::encode($data);
+        ReportData::validate(CanonicalJson::decode($document));
         DB::table('report_versions')->insert(['id' => $data['report_id'], 'workflow_id' => $data['workflow_id'], 'version' => $data['version'], 'source_key' => $sourceKey, 'supersedes_id' => $data['supersedes_id'], 'schema_version' => ReportData::VERSION, 'document' => $document, 'content_hash' => hash('sha256', $document), 'issued_at' => Carbon::parse($data['issued_at'])->format('Y-m-d H:i:s.v')]);
         $update = ['current_id' => $data['report_id']];
         if ($safetySequence !== null) {

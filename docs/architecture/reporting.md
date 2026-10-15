@@ -136,6 +136,11 @@ not silently amend inventory or retest the miner. The service copies evaluation,
 thresholds, evidence, profile, identity, configuration, components and safety
 unchanged. It adds an immutable `report-correction-1.0` source record with actor
 ID, frozen actor name, reason, changed fields, time, hashes and version links.
+Provenance references the predecessor report and its hash instead of nesting its
+snapshot. Long correction chains therefore retain constant JSON nesting depth.
+Every new snapshot must encode and decode with the supported depth before it can
+commit. Canonical value comparison rejects numeric representation changes such
+as an unchanged rating submitted as `200.0` instead of `200`.
 
 The correction transaction locks the run's report head and compares the loaded
 current report ID. A concurrent correction or safety successor makes the edit
@@ -155,3 +160,6 @@ versions and their artifact hashes with original/current/superseded indicators.
 Those history indicators are outside the frozen snapshot, so later supersession
 cannot rewrite issued bytes. Customer exports use the same structural projection
 as customer text/PDF output. Internal exports include attribution and evidence.
+History reads capture a head ID first and include only versions through that
+frontier. A concurrent append cannot leave the export with no current version.
+The JSON export names its captured `current_report_id`; reload for newer versions.
