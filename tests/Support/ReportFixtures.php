@@ -23,7 +23,7 @@ trait ReportFixtures
             'profile' => ['id' => $id, 'version' => 1, 'schema_version' => 'profiles-1.0', 'sha256' => str_repeat('a', 64), 'test_policy' => ['version' => 'test-policy-1.0', 'duration_seconds' => 1800]],
             'firmware' => ['family' => $known('vnish'), 'version' => $known('synthetic-1.0')],
             'configuration' => $known(['verified' => true, 'reason' => 'configuration_verified']),
-            'evaluation' => $known(['evaluator_version' => 'test-evaluator-1.0', 'result' => ['outcome' => $outcome, 'faults' => [], 'summaries' => ['hashrate_ths' => ['count' => 2, 'average' => 190, 'final' => 188, 'minimum' => 188, 'maximum' => 192, 'standard_deviation' => 2, 'within_threshold_ms' => 1800000]]], 'policy' => ['thresholds' => ['min_hashrate_ths' => 180]], 'inputs' => ['timing' => ['started_at_ms' => 1792042200000, 'continuous_ms' => 1800000]], 'input_refs' => []]),
+            'evaluation' => $known(['evaluator_version' => 'evaluator-1.0', 'result' => ['outcome' => $outcome, 'faults' => [], 'summaries' => ['hashrate_ths' => ['count' => 2, 'average' => 190, 'final' => 188, 'minimum' => 188, 'maximum' => 192, 'standard_deviation' => 2, 'within_threshold_ms' => 1800000]]], 'policy' => ['thresholds' => ['min_hashrate_ths' => 180]], 'inputs' => ['timing' => ['started_at_ms' => 1792042200000, 'continuous_ms' => 1800000]], 'input_refs' => []]),
             'components' => [],
             'evidence' => [['ref' => 'workflow-events/'.$id, 'sha256' => str_repeat('a', 64)]],
             'print' => ['state' => 'unavailable', 'value' => null],

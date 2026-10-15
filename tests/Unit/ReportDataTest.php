@@ -22,6 +22,8 @@ class ReportDataTest extends TestCase
     {
         $data = $this->reportData($outcome);
         ReportData::validate($data);
+        $golden = json_decode(file_get_contents(dirname(__DIR__).'/Fixtures/reports/data-hashes.json'), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame($golden[$outcome], hash('sha256', CanonicalJson::encode($data)));
         $this->assertSame($outcome, ReportData::project($data, 'customer')['run']['outcome']);
         $this->assertSame(CanonicalJson::encode($data), CanonicalJson::encode(ReportData::project($data, 'internal')));
     }
@@ -32,7 +34,7 @@ class ReportDataTest extends TestCase
         $data['internal']['target']['pool_password'] = 'sensitive-synthetic';
         $data['configuration']['value']['worker'] = 'sensitive-synthetic';
         $data['evaluation']['value']['result']['faults'][] = ['code' => 'vendor_error_unclassified', 'severity' => 'error', 'component' => 'board', 'explanation' => 'sensitive-synthetic', 'observed' => 'sensitive-synthetic', 'source' => ['network' => 'sensitive-synthetic']];
-        $data['components'][] = ['parser_version' => 'component-evidence-1.0', 'raw' => 'sensitive-synthetic'];
+        $data['components'][] = ['schema_version' => 'component-evidence-1.0', 'parser_version' => 'asicrs-components-1.0', 'facts' => [], 'raw' => 'sensitive-synthetic'];
         $projected = ReportData::project($data, 'customer');
         $this->assertStringNotContainsString('sensitive-synthetic', CanonicalJson::encode($projected));
         $this->assertArrayNotHasKey('owner', $projected['physical_facts']);
@@ -92,5 +94,16 @@ class ReportDataTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_same_millisecond_facts_are_unavailable_instead_of_guessing_their_order(): void
+    {
+        $at = '2026-10-15T06:00:00.000Z';
+        $row = ['id' => '01K00000000000000000000001', 'schema_version' => 'chassis-facts-1.0', 'recorded_at' => $at, 'facts' => ['sticker_model' => 'S21', 'sticker_hashrate_ths' => 188, 'owner' => null, 'visual_condition' => null]];
+        $physical = ReportData::factsAt($row, $at);
+        $this->assertSame(['state' => 'unavailable', 'value' => null], $physical['facts']['sticker_hashrate_ths']);
+        $this->assertSame('unavailable', $physical['source']['state']);
+        $row['recorded_at'] = '2026-10-15T05:59:59.999Z';
+        $this->assertSame(['state' => 'known', 'value' => 188], ReportData::factsAt($row, $at)['facts']['sticker_hashrate_ths']);
     }
 }

@@ -1,0 +1,117 @@
+<?php
+
+namespace Tests\Database;
+
+use App\Application\ChassisFacts;
+use App\Application\Reports;
+use App\Application\TerminalSafety;
+use App\Application\Workflows;
+use App\Jobs\GenerateReports;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Tests\Support\WorkflowFixtures;
+use Tests\TestCase;
+
+class ReportTest extends TestCase
+{
+    use WorkflowFixtures;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Artisan::call('migrate:fresh', ['--force' => true]);
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:00.000Z'));
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    /** @return array<string, mixed> */
+    private function abortedReport(): array
+    {
+        $target = $this->workflowTarget();
+        $run = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        app(Workflows::class)->abort($target['actor'], $run, 1, (string) Str::uuid());
+
+        return $target + ['run' => $run];
+    }
+
+    public function test_finalization_is_persisted_before_reporting_and_safety_has_its_own_request(): void
+    {
+        $target = $this->abortedReport();
+        $this->assertSame('ABORTED', DB::table('workflow_runs')->where('id', $target['run'])->value('outcome'));
+        $this->assertTrue(DB::table('terminal_safety_requests')->where('workflow_id', $target['run'])->exists());
+        $this->assertSame(0, DB::table('report_versions')->count());
+        app(Reports::class)->enqueue();
+        Queue::assertPushed(GenerateReports::class);
+        app(Reports::class)->reconcile($target['run']);
+        $rows = DB::table('report_versions')->orderBy('version')->get();
+        $initial = app(Reports::class)->document($rows[0]);
+        $this->assertSame('pending', $initial['safety']['state']);
+        $this->assertSame('unavailable', $initial['evaluation']['state']);
+        $this->assertCount(2, $rows);
+        app(Reports::class)->reconcile($target['run']);
+        $this->assertSame(2, DB::table('report_versions')->count());
+        app(TerminalSafety::class)->run($target['run']);
+        app(Reports::class)->reconcile($target['run']);
+        $current = app(Reports::class)->document(DB::table('report_versions')->orderByDesc('version')->first());
+        $this->assertSame('verified_stopped', $current['safety']['state']);
+        $this->assertSame('ABORTED', $current['run']['outcome']);
+        $this->assertSame($rows[0]->document, DB::table('report_versions')->where('id', $rows[0]->id)->value('document'));
+    }
+
+    public function test_same_millisecond_correction_does_not_enter_an_aborted_snapshot(): void
+    {
+        $target = $this->abortedReport();
+        $chassis = DB::table('workflow_runs')->where('id', $target['run'])->value('chassis_id');
+        app(ChassisFacts::class)->record($target['actor'], $chassis, ['sticker_model' => 'S21', 'sticker_hashrate_ths' => 200, 'owner' => 'Synthetic', 'visual_condition' => null], 'Changed after finalization in the same millisecond.', null);
+        app(Reports::class)->reconcile($target['run']);
+        $data = app(Reports::class)->document(DB::table('report_versions')->where('version', 1)->first());
+        $this->assertSame(['state' => 'unavailable', 'value' => null], $data['physical_facts']['sticker_hashrate_ths']);
+        $this->assertSame('unavailable', $data['physical_source']['state']);
+    }
+
+    public function test_report_failure_cannot_undo_result_or_the_independent_safety_request(): void
+    {
+        $target = $this->abortedReport();
+        $reports = new class extends Reports
+        {
+            protected function append(array $data, string $sourceKey, ?int $safetySequence = null): void
+            {
+                throw new \RuntimeException('Synthetic report database failure');
+            }
+        };
+        try {
+            $reports->reconcile($target['run']);
+            $this->fail('Expected report failure.');
+        } catch (\RuntimeException) {
+            $this->assertSame('ABORTED', DB::table('workflow_runs')->where('id', $target['run'])->value('outcome'));
+            $this->assertTrue(DB::table('terminal_safety_requests')->where('workflow_id', $target['run'])->exists());
+        }
+        app(TerminalSafety::class)->run($target['run']);
+        $this->assertSame('verified_stopped', DB::table('terminal_safety_requests')->where('workflow_id', $target['run'])->value('state'));
+    }
+
+    public function test_report_rows_cannot_be_updated_or_deleted(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        foreach (['update', 'delete'] as $operation) {
+            try {
+                $query = DB::table('report_versions')->where('version', 1);
+                $operation === 'update' ? $query->update(['content_hash' => str_repeat('0', 64)]) : $query->delete();
+                $this->fail('Reports must be immutable.');
+            } catch (QueryException $failure) {
+                $this->assertStringContainsString('immutable', $failure->getMessage());
+            }
+        }
+    }
+}
