@@ -80,6 +80,47 @@ class ReportTest extends TestCase
         $this->assertSame('unavailable', $data['physical_source']['state']);
     }
 
+    public function test_nonzero_millisecond_issuance_remains_readable_through_safety_successors(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:00.123Z'));
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        foreach (DB::table('report_versions')->get() as $row) {
+            $data = app(Reports::class)->document($row);
+            $this->assertSame('2026-10-15T06:00:00.123Z', $data['issued_at']);
+        }
+        $this->assertSame(2, DB::table('report_versions')->count());
+    }
+
+    public function test_finalizing_event_remains_valid_when_its_timestamp_crosses_a_second(): void
+    {
+        $target = $this->workflowTarget();
+        $id = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        $counter = 0;
+        Carbon::setTestNow(function () use (&$counter) {
+            return Carbon::createFromTimestampMs(1792044000000 + $counter++ * 1000);
+        });
+        app(Workflows::class)->abort($target['actor'], $id, 1, (string) Str::uuid());
+        Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:30.000Z'));
+        $run = DB::table('workflow_runs')->where('id', $id)->first();
+        $event = DB::table('workflow_events')->where('workflow_id', $id)->where('to_state', 'finalizing')->first();
+        $this->assertNotSame($run->result_at, $event->recorded_at);
+        app(Reports::class)->reconcile($id);
+        $this->assertSame(2, DB::table('report_versions')->where('workflow_id', $id)->count());
+    }
+
+    public function test_blocked_finalization_accepts_the_selected_frozen_profile_reference(): void
+    {
+        $target = $this->workflowTarget();
+        $id = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
+        $hash = DB::table('profile_versions')->where('id', $target['profile'])->value('content_hash');
+        app(Workflows::class)->advance($id, 1, 'finalizing', 'internal_error', (string) Str::uuid(), [['ref' => 'profile-versions/'.$target['profile'], 'sha256' => $hash]], 'BLOCKED', (string) Str::uuid());
+        app(Reports::class)->reconcile($id);
+        $data = app(Reports::class)->document(DB::table('report_versions')->where('version', 1)->first());
+        $this->assertSame('BLOCKED', $data['run']['outcome']);
+        $this->assertSame('unavailable', $data['evaluation']['state']);
+    }
+
     public function test_report_failure_cannot_undo_result_or_the_independent_safety_request(): void
     {
         $target = $this->abortedReport();
