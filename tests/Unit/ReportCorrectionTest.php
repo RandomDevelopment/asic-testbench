@@ -15,7 +15,7 @@ class ReportCorrectionTest extends TestCase
     /** @return array<string, mixed> */
     private function attribution(int $version): array
     {
-        return ['report_id' => '01K0000000000000000000000'.$version, 'issued_at' => '2026-10-15T06:00:00.123Z', 'actor' => ['id' => 1, 'name' => 'Synthetic operator'], 'reason' => 'Inspected physical chassis label.', 'source' => ['ref' => 'report-corrections/01K0000000000000000000000'.$version, 'sha256' => str_repeat('a', 64)]];
+        return ['report_id' => sprintf('01K%023d', $version), 'issued_at' => '2026-10-15T06:00:00.123Z', 'actor' => ['id' => 1, 'name' => 'Synthetic operator'], 'reason' => 'Inspected physical chassis label.', 'source' => ['ref' => 'report-corrections/'.sprintf('01K%023d', $version), 'sha256' => str_repeat('a', 64)]];
     }
 
     public function test_multiple_corrections_copy_the_frozen_result_and_preserve_original_bytes(): void
@@ -56,5 +56,25 @@ class ReportCorrectionTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_forty_correction_versions_round_trip_without_recursive_provenance(): void
+    {
+        $data = $this->reportData();
+        foreach (range(2, 41) as $version) {
+            $previous = $data['report_id'];
+            $data = ReportCorrection::apply($data, ['owner' => 'Synthetic owner '.$version], $this->attribution($version));
+            $data = CanonicalJson::decode(CanonicalJson::encode($data));
+            $this->assertSame($version, $data['version']);
+            $this->assertSame($previous, $data['supersedes_id']);
+        }
+    }
+
+    public function test_integer_and_float_representations_of_an_unchanged_rating_are_a_noop(): void
+    {
+        $data = $this->reportData();
+        $data['physical_facts']['sticker_hashrate_ths'] = ['state' => 'known', 'value' => 200];
+        $this->expectException(\InvalidArgumentException::class);
+        ReportCorrection::apply($data, ['sticker_hashrate_ths' => 200.0], $this->attribution(2));
     }
 }
