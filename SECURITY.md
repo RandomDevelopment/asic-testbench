@@ -14,6 +14,10 @@ The maintainer will use the reply to agree on scope, communication, evidence han
 
 ## Scope
 
+The [current-state threat model](docs/architecture/threat-model.md) records implemented,
+replay-only, and planned boundaries for Compose and the appliance. It is a partial
+issue #60 assessment, pending release-candidate review and appliance validation.
+
 Reports may cover the repository, published releases, release artifacts, authentication and authorization, secret handling, firmware provenance, exact-target checks, unsafe device mutation, final-pause behavior, and update or recovery paths.
 
 The repository is currently in planning and does not contain production-safe miner-control software. That status does not make exposed secrets or unsafe executable artifacts suitable for public reporting.
