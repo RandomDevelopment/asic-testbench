@@ -87,8 +87,11 @@ production PHP image already supports DOM and mbstring, which Composer requires.
 It needs no browser, daemon, external executable or network service. The renderer
 escapes every data line and uses the exact text template's factual content. It
 does not accept caller-supplied HTML, CSS, fonts or URLs. Remote loading, JavaScript
-and embedded PHP are disabled. Only `file://` is allowed, within the bundled-font
-directory. No external assets or private firmware paths are loaded.
+and embedded PHP are disabled. Only `file://` is allowed. The configured chroot
+contains bundled fonts; Dompdf also permits its package root through `rootDir`.
+The fixed template and escaped data provide no caller-controlled asset URLs.
+No external assets or private firmware paths are loaded. Preserve those template
+constraints when adding fields or assets.
 
 The template uses A4 portrait, margins of 48/36/44/36 points, DejaVu Sans at
 8 points, a repeated report/version header and page-number footer. The bundled
@@ -98,8 +101,10 @@ font/template update. Only local dependency fonts are allowlisted. See
 
 Metadata dates come from frozen issuance time in UTC. Title, creator, producer,
 snapshot SHA256 and PDF ID derive from the frozen version and audience. PDF/A
-and font subsetting are disabled. Compression is disabled to avoid zlib-dependent
-bytes. No wall clock, random ID, current profile or current miner data enters
+and font subsetting are disabled. Page/font-stream compression is disabled;
+Dompdf still compresses CID-to-GID font maps. Byte stability therefore requires
+the same pinned PHP image and zlib runtime as well as the locked dependencies.
+No wall clock, random ID, current profile or current miner data enters
 the document. Keep the Composer lock, font files and template version together.
 Dependency or template updates must run byte, semantic and layout regressions
 before issuing a new template version. The artifact's own SHA256 and byte length

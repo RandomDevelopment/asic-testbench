@@ -68,7 +68,7 @@ final class PdfReport
         $font = $dompdf->getFontMetrics()->getFont('DejaVu Sans');
         $canvas->page_text(36, 815, $data['report_id'].' v'.$data['version'].' | {PAGE_NUM}/{PAGE_COUNT}', $font, 6);
 
-        // Disable compression to keep output independent of zlib versions.
+        // Font maps still use zlib, so byte stability requires the pinned runtime.
         return $dompdf->output(['compress' => false]);
     }
 }
