@@ -130,7 +130,7 @@ class Reports
             'change' => ['kind' => 'initial', 'actor' => null, 'reason' => 'workflow_finalized', 'at' => $issued, 'fields' => []],
             'run' => ['outcome' => $run->outcome, 'reason' => $event->reason, 'result_at' => $at], 'identity' => $identity, 'physical_facts' => $physical['facts'], 'physical_source' => $physical['source'],
             'profile' => ['id' => $profile->id, 'version' => $profile->version, 'schema_version' => (string) $profile->schema_version, 'sha256' => $profile->content_hash, 'test_policy' => $configuration['test_policy']],
-            'firmware' => ['family' => ReportData::field($readback['firmware_family'] ?? $target['firmware_family']), 'version' => ReportData::field($readback['firmware_version'] ?? $target['firmware_version'])],
+            'firmware' => ['family' => ReportData::field($readback['firmware_family'] ?? null, 'unavailable'), 'version' => ReportData::field($readback['firmware_version'] ?? null, 'unavailable')],
             'configuration' => ReportData::field($evaluation['inputs']['configuration_proof'] ?? null, 'unavailable'), 'evaluation' => ReportData::field($evaluation, 'unavailable'), 'components' => $components, 'evidence' => $refs,
             'print' => ReportData::field(null, 'unavailable'),
             'safety' => ['state' => 'pending', 'reason' => 'terminal_outcome', 'event' => null], 'internal' => ['target' => $target, 'terminal_event' => (array) $event]];
@@ -142,6 +142,8 @@ class Reports
         $query = DB::table($table)->where('id', $id);
         if (in_array($table, ['workflow_action_results', 'workflow_action_expirations', 'workflow_action_rejections'], true)) {
             $query->whereIn('action_id', DB::table('workflow_actions')->where('workflow_id', $workflowId)->select('id'));
+        } elseif ($table === 'component_evidence') {
+            $query->whereIn('sample_id', DB::table('telemetry_samples')->where('workflow_id', $workflowId)->select('id'));
         } else {
             $query->where('workflow_id', $workflowId);
         }

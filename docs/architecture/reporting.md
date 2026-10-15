@@ -10,8 +10,16 @@ evaluation and inputs, the run's immutable target, the selected profile version,
 and attributed physical facts as of finalization. It copies saved aggregates,
 thresholds, timing and component interpretations. It does not evaluate or parse
 miner evidence again. Reference hashes and workflow ownership must match.
+Component ownership follows its retained sample's workflow; component rows have
+no workflow ID of their own. The frozen component reference and document hashes
+must match, without reparsing the source capture.
 ABORTED and BLOCKED runs without an evaluator record explicitly say evaluation
 and configuration evidence are unavailable. Other outcomes require an evaluator.
+Firmware family and version come from the saved evaluator's configuration
+readback. A missing readback field is `unavailable`, including unevaluated
+ABORTED/BLOCKED runs. Intake firmware remains in `internal.target`; it cannot
+prove firmware after an installation or interrupted operation. Reports never
+fill these fields from current state or later safety evidence.
 Supported legacy profile schema 1 may lack a test-policy version. Such unevaluated
 ABORTED/BLOCKED reports mark that version unavailable. The accepted finalization
 event binds the result through its workflow and frozen evidence, without requiring
