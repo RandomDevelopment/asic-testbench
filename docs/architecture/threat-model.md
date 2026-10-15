@@ -10,6 +10,24 @@ remain outstanding. It does not establish production safety, hardware compatibil
 deployment success, or release acceptance. No hardware or external network probes
 were used to prepare it.
 
+Parallel replay implementations now exist for timing/evaluation in
+[#101](https://github.com/RandomDevelopment/asic-testbench/pull/101),
+[#102](https://github.com/RandomDevelopment/asic-testbench/pull/102),
+[#103](https://github.com/RandomDevelopment/asic-testbench/pull/103), and
+[#104](https://github.com/RandomDevelopment/asic-testbench/pull/104), bench in
+[#109](https://github.com/RandomDevelopment/asic-testbench/pull/109), firmware in
+[#111](https://github.com/RandomDevelopment/asic-testbench/pull/111), safety in
+[#112](https://github.com/RandomDevelopment/asic-testbench/pull/112), and reports in
+[#113](https://github.com/RandomDevelopment/asic-testbench/pull/113),
+[#115](https://github.com/RandomDevelopment/asic-testbench/pull/115),
+[#116](https://github.com/RandomDevelopment/asic-testbench/pull/116), and
+[#117](https://github.com/RandomDevelopment/asic-testbench/pull/117).
+Absence statements and relative source links below describe the `e78b590` baseline;
+implementation-gap statements in those PRs' linked documentation describe their
+standalone branches. The final combined revision requires a refreshed threat review.
+No canonical CI, release-candidate, appliance, hardware, vendor-tool, or real-print
+acceptance is claimed.
+
 The [project specification](../../PROJECT_SPEC.md), [feature plan](../../FEATURES.md),
 [migration decisions](migration-decisions.md), and eleven accepted records in the
 [ADR index](../adr/index.md) define the intended boundaries. An accepted ADR is a
