@@ -95,7 +95,8 @@ final class ReportData
         self::keys($data['profile'], ['id', 'version', 'schema_version', 'sha256', 'test_policy']);
         self::id($data['profile']['id']);
         self::hash($data['profile']['sha256']);
-        if (! is_int($data['profile']['version']) || $data['profile']['version'] < 1 || ! is_string($data['profile']['schema_version']) || ! is_array($data['profile']['test_policy']) || ! is_string($data['profile']['test_policy']['version'] ?? null)) {
+        $legacy = $data['profile']['schema_version'] === '1' && in_array($data['run']['outcome'], ['ABORTED', 'BLOCKED'], true) && $data['evaluation']['state'] !== 'known';
+        if (! is_int($data['profile']['version']) || $data['profile']['version'] < 1 || ! is_string($data['profile']['schema_version']) || ! is_array($data['profile']['test_policy']) || (! $legacy && ! is_string($data['profile']['test_policy']['version'] ?? null))) {
             throw new InvalidArgumentException('Invalid frozen profile version.');
         }
         self::keys($data['firmware'], ['family', 'version']);
@@ -148,7 +149,7 @@ final class ReportData
         $projected['identity'] = array_intersect_key($data['identity'], array_flip(['mac_address', 'serial_number', 'model']));
         $projected['physical_facts'] = array_intersect_key($data['physical_facts'], array_flip(['sticker_model', 'sticker_hashrate_ths']));
         $projected['profile'] = array_intersect_key($data['profile'], array_flip(['id', 'version', 'sha256']));
-        $projected['profile']['test_version'] = $data['profile']['test_policy']['version'];
+        $projected['profile']['test_version'] = isset($data['profile']['test_policy']['version']) ? $data['profile']['test_policy']['version'] : self::field(null, 'unavailable');
         $projected['change'] = ['kind' => $data['change']['kind'], 'at' => $data['change']['at']];
         $projected['safety'] = array_intersect_key($data['safety'], array_flip(['state', 'reason']));
         $event = $data['safety']['event'];
@@ -227,7 +228,7 @@ final class ReportData
         }
         if (array_key_exists('ref', $value)) {
             self::keys($value, ['ref', 'sha256']);
-            if (! is_string($value['ref']) || ! preg_match('#^(workflow-events|workflow-action-results|workflow-action-expirations|profile-versions|chassis-facts|test-evaluations|test-timing-events|telemetry-samples|component-evidence|telemetry-artifacts|target-read-artifacts|terminal-safety-events)/[0-7][0-9A-HJKMNP-TV-Z]{25}$#D', $value['ref'])) {
+            if (! is_string($value['ref']) || ! preg_match('#^(workflow-events|workflow-action-results|workflow-action-expirations|workflow-action-rejections|profile-versions|chassis-facts|test-evaluations|test-timing-events|telemetry-samples|component-evidence|telemetry-artifacts|target-read-artifacts|terminal-safety-events)/[0-7][0-9A-HJKMNP-TV-Z]{25}$#D', $value['ref'])) {
                 throw new InvalidArgumentException('Invalid report source reference.');
             }
             self::hash($value['sha256']);
