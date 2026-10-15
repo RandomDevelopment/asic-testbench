@@ -99,6 +99,7 @@ flowchart TB
     browser -.-> ingress
     ingress -.-> proxy
     proxy -->|"FastCGI"| web
+    replay -->|"Peer FastCGI to web:9000, current risk"| web
     web --> db
     queue --> db
     scheduler --> db
@@ -137,6 +138,7 @@ implement the appliance paths in the lower part of the diagram.
 | Boundary | Current behavior and retained risk |
 | --- | --- |
 | Browser to proxy to Laravel | nginx listens on container port 8080 and sends FastCGI to web:9000. No host port or TLS ingress is supplied. Routes require login except login and stateless health. An authorized ingress override creates a new exposure boundary requiring TLS and forwarding-header review. |
+| Internal peers to PHP-FPM | The replay agent and web share the application network. FPM listens on port 9000 without a client allowlist. A compromised peer can send FastCGI directly instead of going through nginx. `clear_env = no` retains application credentials in FPM workers; withholding those credentials from the agent environment does not isolate the peer from application execution. See T01 and E9. |
 | Laravel, worker, scheduler to MariaDB | The application image and database credentials are shared. MariaDB stores durable workflow state, queue hints, cache, locks, sessions, and audit/evidence rows. It has no published port, but every service on the internal application network can reach its listener. This is no per-service database isolation. |
 | Application processes to storage and host | Named database and application-storage volumes persist. Application UID 65534, proxy UID 101, dropped application/proxy capabilities, and no-new-privileges reduce privilege. The proxy and replay agent use read-only filesystems; the application root filesystem is not read-only. The database has its own entrypoint/user behavior. No runtime socket, device mount, privileged mode, or host network is supplied. Volume access and host backups remain privileged. |
 | Laravel to HTTP miner agent | Optional `replay-agent` uses the fixed `http://miner-agent:8081/v1/read` destination, bearer authentication, no redirects, and bounded JSON. It has no database credentials, application key, or persistent volume. The HTTP service accepts only the six version 1.0 fixture reads. Internal HTTP is not encrypted. |
@@ -162,6 +164,19 @@ Current routes use authentication, application commands use named gates, and
 `safety-mutation` is always denied. `replay-mutation` authorizes synthetic effects
 only. Exact-target execution rechecks the approving user and current permissions.
 Evidence E1 and E4 cover these boundaries.
+
+A compromised miner agent or other application-network peer can reach `web:9000`
+and construct its own FastCGI requests, bypassing nginx's fixed `SCRIPT_FILENAME`
+and cleared `HTTP_PROXY` parameters. The FPM listener has no client restriction,
+and `clear_env = no` retains `APP_KEY` and database credentials in the web workers.
+This exposes application execution, secrets, and persisted state to lateral access;
+agent token authentication and a read-only agent filesystem do not isolate FPM.
+Evidence E9 links the current configuration. [Issue #50](https://github.com/RandomDevelopment/asic-testbench/issues/50)
+must define network/listener isolation and verify that the authorized proxy still
+works while unauthorized peers cannot submit FastCGI requests. [Issue #59](https://github.com/RandomDevelopment/asic-testbench/issues/59)
+must review that configuration and isolated allow/deny evidence at the release candidate.
+This risk follows from committed configuration; no exploit probe or passing isolation
+test is claimed here.
 
 All existing operators have broad shared access; there is no tenant or per-customer
 authorization. Console access permits account recovery and is privileged authority,
@@ -410,7 +425,7 @@ prove that the planned paths above exist or that a current release passed CI.
 | E6 | [Workflow state](../../app/Domain/WorkflowState.php), [workflow commands](../../app/Application/Workflows.php), [state/safety limits](../development/workflows.md). The baseline lacks automatic independent terminal pause. | [WorkflowStateTest](../../tests/Unit/WorkflowStateTest.php), [WorkflowTest](../../tests/Database/WorkflowTest.php), `test_unknown_print_submission_does_not_block_new_or_queued_final_pause` in WorkflowSchedulerTest, and pause readback in ExactTargetTest. None is all-terminal-path #29 proof. | [ADR-0008](../adr/ADR-0008-deterministic-profile-versioned-evaluation.md), [ADR-0009](../adr/ADR-0009-independent-report-and-print-state.md), [ADR-0010](../adr/ADR-0010-independent-final-pause-safety-workflow.md). |
 | E7 | [Schema guide](../development/schema.md), [workflow triggers](../../database/migrations/2026_10_12_000000_create_workflows.php), [target-evidence triggers](../../database/migrations/2026_10_12_020000_create_exact_targets.php), [retained history](../development/history.md), [fact amendments](../development/chassis-facts.md), [profile versions](../development/profiles.md), [fixture manifest](../../tests/fixtures/manifest.json). | [CoreSchemaTest](../../tests/Database/CoreSchemaTest.php), [ChassisFactsTest](../../tests/Database/ChassisFactsTest.php), [ProfileTest](../../tests/Database/ProfileTest.php), [fixture validator](../../tests/scripts/validate-fixtures.py), [fixture corpus regressions](../../tests/test_fixture_corpus.py). | [ADR-0006](../adr/ADR-0006-raw-evidence-and-normalized-facts.md), ADR-0007, ADR-0008. |
 | E8 | [Source policy](../../app/Infrastructure/SourcePolicy.php), [policy command](../../scripts/testing/policy.php), [quality limits](../development/quality.md), [build context](../../.dockerignore), [dependency locks](../../composer.lock), [frontend lock](../../package-lock.json), [CI workflow](../../.github/workflows/ci-fleet-experimental.yml). | [QualityPolicyTest](../../tests/Unit/QualityPolicyTest.php), [container configuration tests](../../tests/test_container_environment.py), [CI workflow contract tests](../../tests/test_ci_workflow_contract.py). | [ADR-0011](../adr/ADR-0011-third-party-provenance-outside-executable-code.md). |
-| E9 | [Compose](../../compose.yaml), [application image](../../Dockerfile), [proxy config](../../docker/nginx.conf), [test launcher](../../scripts/testing/run.sh), [lifecycle checks](../../scripts/testing/containers.sh), [CI gate](../../scripts/ci/gate.py), [CI evidence guide](../development/ci-gate.md). | [DatabaseLifecycleTest](../../tests/Database/DatabaseLifecycleTest.php), [container configuration tests](../../tests/test_container_environment.py), [lifecycle launcher tests](../../tests/test_test_lifecycle.py), [exact-head gate tests](../../tests/test_ci_gate.py). Disposable persistence/cleanup is narrower than production recovery. | ADR-0002, ADR-0005, ADR-0011. |
+| E9 | [Compose](../../compose.yaml), [application image](../../Dockerfile), [proxy config](../../docker/nginx.conf), [FPM listener and environment](../../docker/php-fpm.conf), [test launcher](../../scripts/testing/run.sh), [lifecycle checks](../../scripts/testing/containers.sh), [CI gate](../../scripts/ci/gate.py), [CI evidence guide](../development/ci-gate.md). | [DatabaseLifecycleTest](../../tests/Database/DatabaseLifecycleTest.php), [container configuration tests](../../tests/test_container_environment.py), [lifecycle launcher tests](../../tests/test_test_lifecycle.py), [exact-head gate tests](../../tests/test_ci_gate.py). Disposable persistence/cleanup is narrower than production recovery; these tests do not prove peer-to-FPM isolation. | ADR-0002, ADR-0005, ADR-0011. |
 
 ## Operator controls and remaining acceptance gates
 
