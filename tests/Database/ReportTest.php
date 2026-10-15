@@ -8,12 +8,17 @@ use App\Application\Reports;
 use App\Application\TerminalSafety;
 use App\Application\Workflows;
 use App\Jobs\GenerateReports;
+use App\Livewire\ReportIndex;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Tests\Support\WorkflowFixtures;
 use Tests\TestCase;
 
@@ -200,5 +205,99 @@ class ReportTest extends TestCase
         }
         app(TerminalSafety::class)->run($target['run']);
         $this->assertSame('verified_stopped', DB::table('terminal_safety_requests')->where('workflow_id', $target['run'])->value('state'));
+    }
+
+    public function test_multiple_corrections_keep_prior_versions_artifacts_and_export_lineage(): void
+    {
+        $target = $this->abortedReport();
+        $reports = app(Reports::class);
+        $reports->reconcile($target['run']);
+        app(ReportArtifacts::class)->render($target['run']);
+        $before = DB::table('report_versions')->orderBy('version')->get();
+        $artifacts = DB::table('report_artifacts')->orderBy('id')->get();
+        $current = $before->last();
+        $a = $reports->correct($target['actor'], $target['run'], $current->id, ['sticker_hashrate_ths' => 200], 'Read physical label.');
+        $b = $reports->correct($target['actor'], $target['run'], $a, ['owner' => 'Synthetic corrected owner'], 'Checked owner record.');
+        $history = $reports->history($target['run'], 'internal');
+        $this->assertTrue($history[0]['original']);
+        $this->assertTrue($history[0]['superseded']);
+        $this->assertTrue($history[array_key_last($history)]['current']);
+        $this->assertSame($b, $history[array_key_last($history)]['snapshot']['report_id']);
+        foreach ($before as $row) {
+            $this->assertSame($row->document, DB::table('report_versions')->where('id', $row->id)->value('document'));
+        }
+        $this->assertEquals($artifacts, DB::table('report_artifacts')->orderBy('id')->get());
+        $latest = $reports->document(DB::table('report_versions')->where('id', $b)->first());
+        $this->assertSame($reports->document($current)['evaluation'], $latest['evaluation']);
+        $this->assertSame($reports->document($current)['profile'], $latest['profile']);
+        $this->assertSame(2, DB::table('report_corrections')->count());
+        $this->assertSame(0, DB::table('workflow_actions')->whereIn('operation', ['print', 'resume'])->count());
+        $url = route('reports.history', ['workflow' => $target['run'], 'audience' => 'customer']);
+        $this->get($url)->assertRedirect('/login');
+        $this->actingAs($target['actor'])->get($url)->assertOk()->assertJsonPath('versions.0.original', true)->assertDontSee('Synthetic corrected owner');
+        Livewire::actingAs($target['actor'])->test(ReportIndex::class)->call('inspect', $target['run'])->assertSee('Superseded, original')->assertSee('Current')->assertSee('Checked owner record.');
+    }
+
+    public function test_stale_correction_is_rejected_after_another_writer_advances_the_head(): void
+    {
+        $target = $this->abortedReport();
+        $reports = app(Reports::class);
+        $reports->reconcile($target['run']);
+        $current = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $reports->correct($target['actor'], $target['run'], $current, ['sticker_hashrate_ths' => 188], 'First operator entry.');
+        try {
+            $reports->correct($target['actor'], $target['run'], $current, ['sticker_hashrate_ths' => 200], 'Concurrent stale entry.');
+            $this->fail('A stale concurrent correction must not fork history.');
+        } catch (ValidationException) {
+            $this->assertSame(1, DB::table('report_corrections')->count());
+            $this->assertSame(3, DB::table('report_versions')->count());
+        }
+    }
+
+    public function test_correction_authorization_and_retained_attribution_do_not_depend_on_a_live_user_name(): void
+    {
+        $target = $this->abortedReport();
+        $reports = app(Reports::class);
+        $reports->reconcile($target['run']);
+        $current = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $actor = $this->operator();
+        $name = $actor->name;
+        $new = $reports->correct($actor, $target['run'], $current, ['owner' => 'Synthetic'], 'Confirmed owner.');
+        $actor->update(['name' => 'Changed display name']);
+        $this->assertSame($name, $reports->document(DB::table('report_versions')->where('id', $new)->first())['change']['actor']['name']);
+        try {
+            $actor->delete();
+            $this->fail('Attributed report history must retain the actor.');
+        } catch (QueryException) {
+            $this->assertTrue(DB::table('users')->where('id', $actor->getKey())->exists());
+        }
+        Gate::define('report-correction', fn () => false);
+        $this->expectException(AuthorizationException::class);
+        $reports->correct($actor, $target['run'], $new, ['owner' => 'Unauthorized'], 'Should be rejected.');
+    }
+
+    public function test_history_heads_corrections_and_artifacts_reject_rollback_or_mutation(): void
+    {
+        $target = $this->abortedReport();
+        $reports = app(Reports::class);
+        $reports->reconcile($target['run']);
+        $original = DB::table('report_versions')->where('version', 1)->value('id');
+        $current = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $reports->correct($target['actor'], $target['run'], $current, ['owner' => 'Synthetic'], 'Confirmed owner.');
+        app(ReportArtifacts::class)->render($target['run']);
+        foreach (['report_heads', 'report_corrections', 'report_artifacts'] as $table) {
+            try {
+                $table === 'report_heads' ? DB::table($table)->update(['current_id' => $original]) : DB::table($table)->delete();
+                $this->fail('Issued history cannot be rolled back or deleted.');
+            } catch (QueryException $failure) {
+                $this->assertStringContainsString('45000', $failure->getMessage());
+            }
+        }
+        try {
+            DB::table('report_artifacts')->update(['byte_count' => 0]);
+            $this->fail('Issued artifacts cannot be rewritten.');
+        } catch (QueryException $failure) {
+            $this->assertStringContainsString('immutable', $failure->getMessage());
+        }
     }
 }

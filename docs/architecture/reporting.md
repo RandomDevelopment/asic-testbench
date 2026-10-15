@@ -115,3 +115,38 @@ It retains PDF, extracted text and PNG pages under `/artifacts/report-pages-*`.
 The ordinary pure tests also check repeatable PDF hashes, metadata, escaping and
 offline options. Hosts without Poppler explicitly skip the page test; that skip
 does not establish canonical rendering success.
+
+## Attributed corrections and history
+
+`/reports` lists issued versions. Each run shows original, current and superseded
+versions, issuance time, report ID, predecessor/successor links, attribution,
+reason and downloads. Each version displays its own frozen print/safety state.
+Those fields are historical, not live printer or miner status.
+
+An authenticated operator with `report-correction` permission can correct only
+sticker model, sticker rating in TH/s, owner/customer and visual condition. The
+form requires a reason and confirmation from physical evidence or owner records.
+Empty values mean unknown. This corrects the report's physical facts. It does
+not silently amend inventory or retest the miner. The service copies evaluation,
+thresholds, evidence, profile, identity, configuration, components and safety
+unchanged. It adds an immutable `report-correction-1.0` source record with actor
+ID, frozen actor name, reason, changed fields, time, hashes and version links.
+
+The correction transaction locks the run's report head and compares the loaded
+current report ID. A concurrent correction or safety successor makes the edit
+stale. Reload and review the new version before saving. A unique predecessor link
+prevents forks. Database triggers prohibit head rollback, history deletion and
+record/artifact mutation. Foreign keys retain attributed users; renaming an
+account does not change its frozen attribution.
+
+Correction snapshots commit before asynchronous artifact rendering. Downloads of
+older versions retain their original bytes, including already printed reports.
+Missing artifacts recover through the ordinary report reconciler. No correction
+dispatches evaluation, firmware, resume or print actions. Reprinting requires a
+separate explicit print workflow.
+
+Authorized exports at `/reports/{workflow}/history/{audience}` include all frozen
+versions and their artifact hashes with original/current/superseded indicators.
+Those history indicators are outside the frozen snapshot, so later supersession
+cannot rewrite issued bytes. Customer exports use the same structural projection
+as customer text/PDF output. Internal exports include attribution and evidence.

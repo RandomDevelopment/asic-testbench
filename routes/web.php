@@ -2,10 +2,12 @@
 
 use App\Application\Telemetry;
 use App\Http\Controllers\ReportDownloadController;
+use App\Http\Controllers\ReportHistoryController;
 use App\Http\Controllers\SessionController;
 use App\Livewire\Bench;
 use App\Livewire\Inventory;
 use App\Livewire\ProfileEditor;
+use App\Livewire\ReportIndex;
 use App\Livewire\WorkflowIndex;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -22,6 +24,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/profiles', ProfileEditor::class)->name('profiles');
     Route::get('/inventory', Inventory::class)->name('inventory');
     Route::get('/workflows', WorkflowIndex::class)->name('workflows');
+    Route::get('/reports', ReportIndex::class)->name('reports');
+    Route::get('/reports/{workflow}/history/{audience}', ReportHistoryController::class)
+        ->whereUlid('workflow')->whereIn('audience', ['customer', 'internal'])->name('reports.history');
     Route::get('/reports/{report}/artifacts/{audience}/{format}', ReportDownloadController::class)
         ->whereUlid('report')->whereIn('audience', ['customer', 'internal'])->whereIn('format', ['text', 'pdf'])->name('reports.download');
     Route::get('/workflows/{workflow}/samples/{sample}/raw', function (string $workflow, string $sample) {
@@ -32,7 +37,7 @@ Route::middleware('auth')->group(function () {
 
         return response($raw, 200, ['Content-Type' => 'application/octet-stream', 'Content-Disposition' => 'attachment; filename="telemetry-'.$sample.'.bin"', 'X-Content-Type-Options' => 'nosniff']);
     })->whereUlid(['workflow', 'sample'])->name('workflow.sample.raw');
-    foreach (['reports' => 'Reports', 'printers' => 'Printers', 'appliance' => 'Appliance status', 'administration' => 'Administration'] as $path => $title) {
+    foreach (['printers' => 'Printers', 'appliance' => 'Appliance status', 'administration' => 'Administration'] as $path => $title) {
         Route::view('/'.$path, 'placeholder', ['title' => $title])->name($path)->middleware($path === 'administration' ? 'can:administrative-configuration' : []);
     }
 
