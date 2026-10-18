@@ -54,7 +54,7 @@ if [[ -n ${CI_RESOURCE_REGISTRY:-} ]]; then
   printf '%s\n' "$COMPOSE_PROJECT_NAME" >> "$CI_RESOURCE_REGISTRY"
 fi
 printf 'Source revision %s, container project %s\n' "$(git rev-parse HEAD)" "$COMPOSE_PROJECT_NAME"
-./scripts/testing/run.sh unit &
+./scripts/testing/run.sh unit tests/Unit/TestDatabaseGuardTest.php &
 guard_pid=$!
 "${compose[@]}" --profile coordination build web proxy
 guard_status=0

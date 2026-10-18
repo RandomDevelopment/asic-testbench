@@ -8,10 +8,15 @@ describe the pinned containers and their cleanup evidence. Detailed shard verifi
 verified shard statuses through the GitHub API. Neither requires host
 Python or the GitHub CLI.
 
-Every same-repository pull request runs the full `scripts/ci/plan.json` inventory,
-including drafts and PR retargeting, without path filters. Planning and
+Every eligible same-repository pull request runs the required selection from
+`scripts/ci/plan.json`, including drafts and PR retargeting.
+[Selection and periodic full coverage](ci-fleet.md#avoiding-repeated-work) describe
+the six conditional infrastructure scenarios. The trusted final verifier independently
+computes that selection from the exact base/head diff; all other tasks remain required. Planning and
 commit/title validation exclude fork pull requests before requesting a private
-runner. The final `Full CI gate` always runs. For forks only, it selects
+runner. The final `Full CI gate` runs even when required planning or task jobs fail.
+Ordinary metadata edits and closed PR events skip validation under the different
+`CI metadata edit` check name, preserving the existing required gate result. For forks only, it selects
 `ubuntu-latest` and immediately exits 1 with a workflow-owned rejection message,
 before checkout or helper execution.
 Eligible repository branches still run the gate on `docker-ci`.
@@ -79,7 +84,7 @@ an extra accepted record. Duplicate records fail the final gate.
 
 The final gate requires successful plan and matrix prerequisites, reads the exact
 run attempt's jobs and their check annotations, and requires exactly the expected
-full-plan matrix names on `docker-ci`. Every expected job must have completed
+selected-plan matrix names on `docker-ci`. Every expected job must have completed
 successfully with the current source revision, run and attempt and exactly one
 matching record. Repository and database inventory fingerprints must agree across
 shards, preserving the exactly-once partition checks without transferring raw
@@ -90,6 +95,9 @@ misrouted jobs and missing, malformed or conflicting records fail acceptance.
 Unknown task jobs and API errors also fail. A partial retry lacks complete current-
 attempt coverage; retry the complete workflow. Ordinary task tokens stay read-only;
 only the final gate receives `actions: read` and `checks: read` for this lookup.
+
+The combined quality task additionally requires separate successful format, syntax
+and policy result records and nonempty output for each command.
 
 Helper cleanup still runs before a job can succeed and prints its payload and
 cleanup exit codes. A helper cleanup failure invalidates its job even if it already
@@ -136,11 +144,12 @@ The immutable PR base is the first candidate. Additional exact commit SHAs come
 only from `.github/ci-trusted-producers` at that base, never from the proposed
 head or a caller input. The bootstrap adds reviewed commit
 `db48243eaf840d58ef1deb33512e12fe7d363ad7` only when the base predates the gate.
-Before execution, both the task and final gate select the first candidate whose
+Before matrix expansion, planning selects the first candidate. Workers and the
+final gate independently select the first candidate whose
 protected producer contents exactly match the tested revision. Those contents
 include CI/testing scripts and `scripts/validate-adrs.py`, Dockerfiles, Compose
 definitions, tool dependencies and test
-configuration. No match fails before the task executes. The final verifier and
+configuration. No match fails before the task executes. The final verifier, selection policy and
 plan are extracted from the same selected commit, so the PR cannot redefine
 verification expectations without prior trusted approval.
 

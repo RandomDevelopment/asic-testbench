@@ -4,8 +4,8 @@ cd "$(dirname "$0")/../.."
 task=${1:-test}
 shift || true
 case "$task" in
-  unit|health|test|database|format|analyse|syntax|policy|security|browser) ;;
-  *) echo 'usage: scripts/testing/run.sh <unit|health|test|database|format|analyse|syntax|policy|security|browser> [PHPUnit arguments]' >&2; exit 64;;
+  unit|health|test|application|database|quality|format|analyse|syntax|policy|security|browser) ;;
+  *) echo 'usage: scripts/testing/run.sh <unit|health|test|application|database|quality|format|analyse|syntax|policy|security|browser> [PHPUnit arguments]' >&2; exit 64;;
 esac
 source ./scripts/testing/source-inputs.sh
 tested_revision=$(git rev-parse HEAD)
@@ -98,7 +98,7 @@ printf 'Task %s uses disposable project %s\n' "$task" "$COMPOSE_PROJECT_NAME"
 "${compose[@]}" build test 2>&1 | tee "$TEST_ARTIFACT_DIR/build.log"
 if [[ "$task" == browser ]]; then
   "${compose[@]}" build browser 2>&1 | tee -a "$TEST_ARTIFACT_DIR/build.log"
-  "${compose[@]}" run --rm --no-deps -T test vendor/bin/phpunit --testsuite Unit --log-junit /artifacts/guard-junit.xml 2>&1 | tee "$TEST_ARTIFACT_DIR/guard.log"
+  "${compose[@]}" run --rm --no-deps -T test vendor/bin/phpunit tests/Unit/TestDatabaseGuardTest.php --log-junit /artifacts/guard-junit.xml 2>&1 | tee "$TEST_ARTIFACT_DIR/guard.log"
   "${compose[@]}" up -d --wait --wait-timeout 60 database
   "${compose[@]}" run --rm --no-deps -T test artisan migrate --force
   "${compose[@]}" run --rm --no-deps -T test tests/Fixtures/browser-seed.php
@@ -107,13 +107,30 @@ if [[ "$task" == browser ]]; then
   exit $?
 fi
 case "$task" in
-  database|test)
+  database|test|application)
     # Guards must pass without a database before provisioning any service.
-    "${compose[@]}" run --rm --no-deps -T test vendor/bin/phpunit --testsuite Unit --log-junit /artifacts/guard-junit.xml 2>&1 | tee "$TEST_ARTIFACT_DIR/guard.log"
+    "${compose[@]}" run --rm --no-deps -T test vendor/bin/phpunit tests/Unit/TestDatabaseGuardTest.php --log-junit /artifacts/guard-junit.xml 2>&1 | tee "$TEST_ARTIFACT_DIR/guard.log"
     "${compose[@]}" up -d --wait --wait-timeout 60 database
     ;;
 esac
+if [[ "$task" == quality ]]; then
+  for check in format syntax policy; do
+    case "$check" in
+      format) command=(vendor/bin/pint --test --format=json);;
+      syntax) command=(scripts/testing/syntax.php);;
+      policy) command=(scripts/testing/policy.php);;
+    esac
+    status=0
+    "${compose[@]}" run --rm --no-deps -T test "${command[@]}" > "$TEST_ARTIFACT_DIR/$check.stdout.log" 2> "$TEST_ARTIFACT_DIR/$check.stderr.log" || status=$?
+    tee -a "$TEST_ARTIFACT_DIR/output.log" < "$TEST_ARTIFACT_DIR/$check.stdout.log"
+    cat "$TEST_ARTIFACT_DIR/$check.stderr.log" >&2
+    printf '{"exit_code":%s}\n' "$status" > "$TEST_ARTIFACT_DIR/$check.result.json"
+    (( status == 0 )) || exit "$status"
+  done
+  exit 0
+fi
 case "$task" in
+  application) command=(vendor/bin/phpunit --testsuite "Unit,Feature" --log-junit /artifacts/junit.xml);;
   unit) command=(vendor/bin/phpunit --testsuite Unit --log-junit /artifacts/junit.xml);;
   health) command=(vendor/bin/phpunit --filter HealthTest --log-junit /artifacts/junit.xml);;
   test) command=(vendor/bin/phpunit --log-junit /artifacts/junit.xml);;

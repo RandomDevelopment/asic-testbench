@@ -4,19 +4,19 @@ Reviewed ci-fleet revision `02b7f53cf2197c6162aa29cc2eed13677d12b459`, its norma
 
 `./scripts/ci/run.sh fast` and `full` expand the same plan used remotely. Direct reproduction uses `./scripts/ci/run.sh database --shard 1/6`, or `repository-contract --shard 1/4` through `4/4`. All application code, dependency tools, browsers, and fixture validation run in project-owned pinned containers. Host requirements are Linux, Bash, Git, Docker, and Compose. The plan parser also runs in a project container.
 
-The repository regression task uses the reviewed existing deterministic partition from `b724d4cf78101f4acc940b8baff393c735480437`. Sorted discovered test IDs belong to exactly one of four shards. The application task runs unit/feature tests; the database task owns all MariaDB tests and migrations. Independent tasks cover formatting, static analysis, syntax, policy, advisory audit, browser checks, persistent container startup/restart, and controlled-failure, cancellation, and concurrent lifecycle checks. No repository concurrency cap encodes fleet capacity.
+The repository regression task uses the reviewed existing deterministic partition from `b724d4cf78101f4acc940b8baff393c735480437`. Sorted discovered test IDs belong to exactly one of four shards. The application task runs unit/feature tests once against its disposable MariaDB; the database task owns all MariaDB tests and migrations. One quality task shares a build and setup for formatting, syntax and policy. Static analysis, advisory audit and browser checks remain separate. Infrastructure scenarios cover persistent container startup/restart and controlled-failure, cancellation and concurrent lifecycle checks. No repository concurrency cap encodes fleet capacity.
 
 Every task writes a source revision, shard, exit code, and measured duration under `artifacts/ci`. Application commands retain their own JUnit/tool output under `artifacts/testing`. Each shard verifies these files locally before reporting its verified status; raw results are temporary and are not uploaded as GitHub artifacts. No generated passwords, encryption keys, database environment, or customer data belong in artifacts. MariaDB always uses newly generated test credentials, a fresh project, and disposable storage. No fixed host ports, container names, hardware, host networking, or socket mounts exist.
 
 Ordinary jobs stop at five minutes. The adapter bounds each task payload to 225 seconds and reserves the remaining time for cleanup, local verification and status reporting. Timeout returns exit 124; it is a failing check. Full aggregates are local sequential reproductions and can exceed five minutes; the fleet schedules individual task shards. Record measured task durations and split a task if its payload exceeds 225 seconds. Passing evidence applies only to its exact source revision. A canceled job is incomplete and must be rerun after correction.
 
-The workflow runs automatically on same-repository pull requests and supports manual dispatch. [The stable final gate](ci-gate.md) validates exact-head full-plan and cleanup evidence. Native merge enforcement remains blocked by the private-repository capability restriction. No runner access, credentials, fleet capacity, controller configuration, release, or deployment changes are included. Rollback keeps the prior manual runner route and reverts consuming-project scripts/workflow changes; it does not alter fleet hosts. Earlier timed-out run 37794114362 is rejected as passing application evidence.
+The workflow runs automatically on same-repository pull requests and supports manual dispatch. [The stable final gate](ci-gate.md) validates exact-head selected-plan and cleanup evidence. Native merge enforcement remains blocked by the private-repository capability restriction. No runner access, credentials, fleet capacity, controller configuration, release, or deployment changes are included. Rollback keeps the prior manual runner route and reverts consuming-project scripts/workflow changes; it does not alter fleet hosts. Earlier timed-out run 37794114362 is rejected as passing application evidence.
 
 Artifacts use a run-owned Docker volume. Cleanup copies its contents through the Docker API before removing the volume, so runner and daemon filesystems need not coincide. The four repository shards reserve more time for cold image construction. Hard runner cancellation can bypass traps; resources retain project identity for fleet-owned recovery.
 
 The test service initializes the shared artifact volume with writable permissions before the browser starts. The browser image therefore needs no extra filesystem-preparation layer. This avoids an unnecessary image-layer commit on the fleet classic builder while preserving non-root browser execution.
 
-Lifecycle checks use three deterministic shards for controlled failure cleanup, concurrent disposable databases, and cancellation. `./scripts/testing/lifecycle.sh` runs all three locally. Reproduce each fleet payload with `./scripts/ci/run.sh lifecycle --shard 1/3`, `2/3`, or `3/3`. Container image construction overlaps the no-database guard suite, and no database starts until that suite passes.
+Lifecycle checks use three deterministic shards for controlled failure cleanup, concurrent disposable databases, and cancellation. `./scripts/testing/lifecycle.sh` runs all three locally. Reproduce each fleet payload with `./scripts/ci/run.sh lifecycle --shard 1/3`, `2/3`, or `3/3`. Before database setup, only `TestDatabaseGuardTest.php` repeats without MariaDB. No database starts until those guards pass. Full unit coverage belongs to the application task.
 
 Container checks use three deterministic shards. `containers --shard 1/3` verifies the production queue timeout and worker and scheduler commands. `containers --shard 2/3` verifies service restart and database persistence after container replacement. `containers --shard 3/3` verifies proxy recovery after FPM address replacement. Each shard provisions and removes its own project and database.
 
@@ -58,8 +58,7 @@ can affect that rejection path and cannot provide accepted validation evidence.
 
 Issue [#118](https://github.com/RandomDevelopment/asic-testbench/issues/118) moves
 plan generation, `Full CI gate`, commit/PR-title validation and version-tag
-validation to `runs-on: docker-ci`. Application shards retain their existing
-route and plan. On 2026-10-15, the reviewed current ci-fleet contract was
+validation to `runs-on: docker-ci`. Application shards retain that route. On 2026-10-15, the reviewed current ci-fleet contract was
 [`4b65e8ddc7e4617dbb0ff2239a15bc2ea7bcb84a`](https://github.com/RandomDevelopment/ci-fleet/blob/4b65e8ddc7e4617dbb0ff2239a15bc2ea7bcb84a/docs/PROJECT-STANDARD.md).
 Delivery configuration at
 [`60c81b9fc97dfa1cb343cc71e2eead5648fab11a`](https://github.com/RandomDevelopment/rd-delivery-config/blob/60c81b9fc97dfa1cb343cc71e2eead5648fab11a/fleet.json)
@@ -104,8 +103,7 @@ verification shares that window with task execution and cleanup, measured before
 checkout; an exhausted window fails without creating another container. Each helper has
 a five-second termination grace and a 35-second cleanup deadline with its
 own five-second grace. Each job still stops at five minutes. The task adapter's
-225/35/5/5 deadlines and all task/shard counts are unchanged. No concurrency
-limit represents fleet capacity.
+225/35/5/5 deadlines and database partitioning and scenario shard counts are unchanged. Superseded-run cancellation does not set a fleet capacity limit.
 
 Local helper regressions and safe tag replay need Python for the test harness:
 
@@ -156,3 +154,21 @@ Record run/job IDs, task and cleanup exit codes and verified-status records. Saf
 replay is separate from an actual tag-trigger run, which requires separately
 authorized release activity. This migration does not satisfy #93's native merge
 enforcement prerequisite or authorize auto-merge, billing or host changes.
+
+## Avoiding repeated work
+
+Related issue: [#129](https://github.com/RandomDevelopment/asic-testbench/issues/129).
+
+Validation runs on opened, reopened and synchronized PRs, including drafts. Marking an already validated draft ready for review does not repeat validation. An edit validates only when the target base changes. Title and description edits do not request Full CI workers or cancel active validation. Their skipped gate is named `CI metadata edit`, so it does not publish a skipped success under the required `Full CI gate` name. Closed PR events also use that name and cannot cancel default-branch work. New validation runs cancel obsolete validation for the same PR. Commit/title checks have their own cancellation group.
+
+Planning verifies the protected producer files against the immutable base and its approved revisions before expanding the matrix. Workers and the final gate retain their producer checks. An unapproved producer therefore fails planning instead of scheduling workers that cannot execute.
+
+The canonical full plan has 21 workers. Ordinary PRs limited to known application and documentation inputs omit only the six container/lifecycle workers, leaving 15. The reviewed selector is `scripts/ci/selection.py`. It allows domain/application, Livewire, HTTP, model, view/resource, route, database/feature/unit-test and documentation changes to omit scenarios. Database safety guard and quality-policy tests remain exceptions. Any infrastructure, dependency, configuration, test-support, CI or unknown input requires all scenarios, including mixed changes. Empty diffs also require the full plan. Deletions and both sides of renames count as changed inputs.
+
+The plan job and final gate independently compute the NUL-delimited diff between the exact base and head, with external diff helpers and rename detection disabled. Both load the selection policy and canonical plan from the selected trusted producer. The gate does not trust the matrix or a reduced-plan output from the plan job. It rejects missing or unexpected jobs for its independently selected plan. Every selected worker still validates its own cleanup, output and exact revision before emitting evidence.
+
+A weekly full validation runs Monday at 05:17 UTC on the default branch. Manual default-branch dispatch and local `./scripts/ci/run.sh full` also use every canonical task. Application/browser/MariaDB coverage and dependency audits remain required for ordinary PRs; only the infrastructure scenarios are conditional. Scheduled coverage does not provide evidence for another PR head or replace fresh required PR validation.
+
+`./scripts/ci/run.sh quality --shard 1/1` runs formatting, syntax and policy using one application image and one owned project. Each command retains its own stdout, stderr and exit record. The first failure stops the task and still performs canonical cleanup. The verifier requires successful evidence for all three commands. Static analysis remains separate to preserve the existing task budget. Individual `scripts/testing/run.sh format`, `syntax` and `policy` commands remain available for focused reproduction.
+
+All four repository shards retain their disjoint regression inventories. Shared contract regressions and fixture validation execute only in shard 1. A standalone unsharded `python3 scripts/ci/check-repository.py` still runs everything. No task, cleanup, termination-grace or five-minute deadline is increased. Job-count reductions are derived from the plan; runtime savings require hosted measurement. Database workload balancing remains separate in issue [#124](https://github.com/RandomDevelopment/asic-testbench/issues/124).

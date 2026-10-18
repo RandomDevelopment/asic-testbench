@@ -19,7 +19,7 @@ class ContainerEnvironment(unittest.TestCase):
             (scripts / 'remove-images.sh').write_text((ROOT / 'scripts/testing/remove-images.sh').read_text())
             (scripts / 'remove-images.sh').chmod(0o755)
             runner = scripts / 'run.sh'
-            runner.write_text('#!/bin/sh\nexit 0\n')
+            runner.write_text('#!/bin/sh\n[ "$*" = "unit tests/Unit/TestDatabaseGuardTest.php" ] || exit 19\n')
             runner.chmod(0o755)
             parent = root / 'shared-parent'
             parent.touch()
@@ -122,7 +122,7 @@ exit 0
                 (scripts / 'remove-images.sh').write_text((ROOT / 'scripts/testing/remove-images.sh').read_text())
                 (scripts / 'remove-images.sh').chmod(0o755)
                 runner = scripts / 'run.sh'
-                runner.write_text('#!/bin/sh\nexit 0\n')
+                runner.write_text('#!/bin/sh\n[ "$*" = "unit tests/Unit/TestDatabaseGuardTest.php" ] || exit 19\n')
                 runner.chmod(0o755)
                 docker = root / 'docker'
                 docker.write_text('''#!/bin/sh

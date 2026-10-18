@@ -18,7 +18,8 @@ class HelperMigrationTests(unittest.TestCase):
                 self.assertEqual(workflow.count('timeout-minutes: 5'), count)
                 self.assertNotIn('actions/setup-python', workflow)
                 self.assertNotIn('max-parallel', workflow)
-                self.assertNotIn('concurrency:', workflow)
+                self.assertIn('cancel-in-progress: true', workflow)
+                self.assertIn('github.event.pull_request.number || github.ref', workflow)
 
     def test_forks_receive_failure_before_checkout_on_a_hosted_runner(self):
         full = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
@@ -26,7 +27,7 @@ class HelperMigrationTests(unittest.TestCase):
         gate = full.split('  gate:\n', 1)[1]
         header, steps = gate.split('    steps:\n', 1)
         fork = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
-        self.assertIn('    if: always()\n', header)
+        self.assertIn('    if: always() &&', header)
         self.assertIn("runs-on: ${{ " + fork + " && 'ubuntu-latest' || 'docker-ci' }}", header)
         first = steps.split('      - name:', 2)[1]
         self.assertIn('Reject fork pull request', first)

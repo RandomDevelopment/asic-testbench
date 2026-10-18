@@ -29,7 +29,7 @@ case "$task" in
   lifecycle) expected=3;;
   containers) expected=3;;
   database) expected=6;;
-  application|format|analyse|syntax|policy|security|browser) expected=1;;
+  application|quality|format|analyse|syntax|policy|security|browser) expected=1;;
   *) usage;;
 esac
 [[ ${1:-} == --shard && ${2:-} =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ && $# -eq 2 ]] || usage
@@ -99,7 +99,7 @@ case "$task" in
     run_bounded "${compose[@]}" build test 2>&1 | tee "$artifact/build.log"
     run_bounded "${compose[@]}" run --rm -T test --shard "$index/$total" 2>&1 | tee "$artifact/output.log"
     ;;
-  application) run_bounded ./scripts/testing/run.sh test --testsuite Unit,Feature 2>&1 | tee "$artifact/output.log";;
+  application) run_bounded ./scripts/testing/run.sh application 2>&1 | tee "$artifact/output.log";;
   containers)
     case "$index" in 1) mode=runtime;; 2) mode=persistence;; 3) mode=proxy-recovery;; esac
     run_bounded ./scripts/testing/containers.sh "$mode" 2>&1 | tee "$artifact/output.log";;

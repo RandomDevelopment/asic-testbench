@@ -9,6 +9,10 @@ on:
       # "V1.2.3") are validated and rejected by commitlint.py.
       - "**"
 
+concurrency:
+  group: commitlint-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

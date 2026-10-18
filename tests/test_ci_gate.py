@@ -36,7 +36,7 @@ class GateTests(unittest.TestCase):
         (self.result.parent / 'cleanup.log').write_text('owned project cleanup verified\n')
         self.nested = self.root / 'results-application-1-2/testing/test-probe/result.json'
         self.nested.parent.mkdir(parents=True)
-        self.nested_data = dict(revision='a' * 40, task='test', exit_code=0,
+        self.nested_data = dict(revision='a' * 40, task='application', exit_code=0,
                                 cleanup_exit_code=0, source_dirty=False)
         self.nested.write_text(json.dumps(self.nested_data))
         junit = self.nested.parent / 'container/junit.xml'
@@ -53,6 +53,32 @@ class GateTests(unittest.TestCase):
 
     def test_complete_current_head_passes(self):
         self.assertEqual(self.verify(), 1)
+
+    def test_quality_requires_all_three_successful_results_and_outputs(self):
+        bundle = self.root / 'results-quality-1-2'
+        self.result.parents[2].rename(bundle)
+        self.result = bundle / 'ci/application-1-token/result.json'
+        self.nested = bundle / 'testing/test-probe/result.json'
+        self.plan['tasks'][0]['id'] = 'quality'
+        self.data['task'] = 'quality'
+        self.write()
+        self.nested_data['task'] = 'quality'
+        self.nested.write_text(json.dumps(self.nested_data))
+        for check in ('format', 'syntax', 'policy'):
+            (self.nested.parent / f'{check}.result.json').write_text('{"exit_code":0}')
+            (self.nested.parent / f'{check}.stdout.log').write_text('check passed\n')
+        self.assertEqual(self.verify(), 1)
+        for check in ('format', 'syntax', 'policy'):
+            result = self.nested.parent / f'{check}.result.json'
+            for value in (1, False, None):
+                result.write_text(json.dumps({'exit_code': value}))
+                with self.assertRaises(ValueError):
+                    self.verify()
+            result.write_text('{"exit_code":0}')
+            result.unlink()
+            with self.assertRaises(OSError):
+                self.verify()
+            result.write_text('{"exit_code":0}')
 
     def test_local_shard_verification_preserves_nested_checks(self):
         receipt = self.gate.verify_shard(self.plan, self.root, 'a' * 40, '123', '2',
@@ -79,12 +105,12 @@ class GateTests(unittest.TestCase):
         plan = self.root / 'source-plan.json'
         plan.write_text(json.dumps(self.plan))
         shim = self.root / 'git'
-        shim.write_text('#!/bin/sh\ncase "$1" in cat-file|diff) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *plan.json) cat "$SOURCE_PLAN";; *ci-trusted-producers) :;; esac;; *) exit 64;; esac\n')
+        shim.write_text('#!/bin/sh\ncase "$1" in cat-file|diff) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *selection.py) cat "$SOURCE_SELECTION";; *plan.json) cat "$SOURCE_PLAN";; *ci-trusted-producers) :;; esac;; *) exit 64;; esac\n')
         shim.chmod(0o755)
         env = dict(os.environ, PATH=str(self.root) + ':' + os.environ['PATH'],
                    BASE_REVISION='b' * 40, TESTED_REVISION='a' * 40,
                    GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='2', TASK='application', SHARD='1/1',
-                   SOURCE_GATE=str(ROOT / 'scripts/ci/gate.py'), SOURCE_PLAN=str(plan),
+                   SOURCE_GATE=str(ROOT / 'scripts/ci/gate.py'), SOURCE_SELECTION=str(ROOT / 'scripts/ci/selection.py'), SOURCE_PLAN=str(plan),
                    CI_PYTHON='input=$1; shift; cd "$input"; exec "$@"')
         result = subprocess.run(['bash', '-e', '-c', block], cwd=self.root, env=env,
                                 capture_output=True, text=True, timeout=10)
@@ -353,7 +379,7 @@ class GateTests(unittest.TestCase):
         (self.root / 'scripts/ci/plan.json').write_text('{"tasks": []}')
         (self.root / 'gate-artifacts').mkdir()
         for name, script in {
-            'git': '#!/bin/sh\ncase "$1" in cat-file|diff) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *plan.json) cat "$SOURCE_PLAN";; *ci-trusted-producers) :;; esac;; *) exit 64;; esac\n',
+            'git': '#!/bin/sh\ncase "$1" in cat-file|diff) exit 0;; show) case "$2" in *gate.py) cat "$SOURCE_GATE";; *selection.py) cat "$SOURCE_SELECTION";; *plan.json) cat "$SOURCE_PLAN";; *ci-trusted-producers) :;; esac;; *) exit 64;; esac\n',
         }.items():
             path = self.root / name
             path.write_text(script)
@@ -387,7 +413,7 @@ class GateTests(unittest.TestCase):
                    PR_HEAD_REF='feature/one+two', PR_BASE_REF='main',
                    RUNNER_TEMP=str(self.root / 'runner'), GITHUB_WORKSPACE=str(self.root),
                    GITHUB_REPOSITORY='RandomDevelopment/asic-testbench', GITHUB_RUN_ID='123',
-                   GITHUB_RUN_ATTEMPT='2', SOURCE_GATE=str(ROOT / 'scripts/ci/gate.py'),
+                   GITHUB_RUN_ATTEMPT='2', SOURCE_GATE=str(ROOT / 'scripts/ci/gate.py'), SOURCE_SELECTION=str(ROOT / 'scripts/ci/selection.py'),
                    SOURCE_PLAN=str(ROOT / 'scripts/ci/plan.json'), TASK_RESULTS=json.dumps(
                        {'plan': {'result': 'success'}, 'test': {'result': 'success'}}))
         result = subprocess.run(['bash', '-e', '-c', block], cwd=self.root,
