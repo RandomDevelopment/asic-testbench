@@ -47,6 +47,7 @@ class SelectionTests(unittest.TestCase):
                      'scripts/testing/run.sh', 'scripts/ci/selection.py', 'docker/test/entrypoint.sh',
                      'tests/Fixtures/FailureProbe.php', 'tests/Support/ReusesDatabaseSchema.php',
                      'tests/Unit/TestDatabaseGuardTest.php', 'tests/Unit/QualityPolicyTest.php',
+                     'tests/Database/DatabaseLifecycleTest.php', 'tests/Database/CoordinationTest.php',
                      'app/Infrastructure/TestDatabaseGuard.php', 'app/Jobs/Probe.php',
                      'unknown-input', '/README.md', 'docs/../Dockerfile'):
             with self.subTest(path=path):
@@ -101,7 +102,7 @@ class SelectionTests(unittest.TestCase):
     def test_workflow_checks_trust_before_expansion_and_recomputes_selection(self):
         workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
         plan = workflow.split('  plan:\n', 1)[1].split('\n  test:', 1)[0]
-        gate = workflow.split('\n  gate:', 1)[1]
+        gate = workflow.split('\n  verify:', 1)[1].split('\n  gate:', 1)[0]
         self.assertLess(plan.index('Evidence producers differ'), plan.index('- id: plan'))
         self.assertIn('fetch-depth: 0', plan)
         self.assertIn('plan-path: ${{ env.SELECTED_CI_PLAN }}', plan)
@@ -186,8 +187,12 @@ class SelectionTests(unittest.TestCase):
 
         active = evaluate(group, 'synchronize')
         self.assertTrue(evaluate(gate_if, 'synchronize', succeeded=False))
-        self.assertFalse(evaluate(gate_if, 'synchronize', cancelled=True))
-        self.assertFalse(evaluate(gate_if, '', event='workflow_dispatch', cancelled=True))
+        self.assertTrue(evaluate(gate_if, 'synchronize', cancelled=True))
+        self.assertTrue(evaluate(gate_if, '', event='workflow_dispatch', cancelled=True))
+        verification = workflow.split('\n  verify:\n', 1)[1].split('\n  gate:\n', 1)[0]
+        verification_if = verification.split('    if: ', 1)[1].splitlines()[0]
+        self.assertFalse(evaluate(verification_if, 'synchronize', cancelled=True))
+        self.assertTrue(evaluate(verification_if, 'synchronize', succeeded=False))
         self.assertFalse(evaluate(plan_if, 'edited'))
         self.assertFalse(evaluate(gate_if, 'edited'))
         self.assertEqual(evaluate(gate_name, 'edited'), 'CI metadata edit')
@@ -201,6 +206,30 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(evaluate(gate_if, 'edited', state='closed'))
         self.assertNotEqual(evaluate(group, 'edited', state='closed'),
                             evaluate(group, '', event='workflow_dispatch'))
+
+    def test_required_gate_rejects_incomplete_verification_and_cancellation_without_checkout(self):
+        workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
+        gate = workflow.split('\n  gate:\n', 1)[1]
+        self.assertIn('needs: [verify]', gate)
+        self.assertNotIn('actions/checkout', gate)
+        self.assertNotIn('CI_PYTHON', gate)
+        result_step = gate.split('      - name: Require successful evidence verification\n', 1)[1]
+        result_header, result_command = result_step.split('        run: |\n', 1)
+        result_command = textwrap.dedent(result_command.split('      - name:', 1)[0])
+        self.assertIn('if: always()', result_header)
+        self.assertIn('VERIFICATION_RESULT: ${{ needs.verify.result }}', result_header)
+        for status in ('success', 'failure', 'cancelled', 'skipped', ''):
+            with self.subTest(status=status):
+                result = subprocess.run(['bash', '-e', '-c', result_command],
+                                        env=dict(os.environ, VERIFICATION_RESULT=status),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if status == 'success' else 1)
+        cancellation = gate.split('      - name: Reject cancelled validation\n', 1)[1]
+        header, command = cancellation.split('        run: |\n', 1)
+        self.assertIn('if: cancelled()', header)
+        result = subprocess.run(['bash', '-e', '-c', textwrap.dedent(command)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
 
 
 if __name__ == '__main__':

@@ -2,9 +2,10 @@
 
 Related issue: [#93](https://github.com/RandomDevelopment/asic-testbench/issues/93).
 
-Planning and `Full CI gate` use the same `docker-ci` route as task shards.
+Planning, evidence verification and the `Full CI gate` reporter use the same
+`docker-ci` route as task shards.
 The [helper isolation and reproduction instructions](ci-fleet.md#helper-jobs-on-ci-fleet)
-describe the pinned containers and their cleanup evidence. Detailed shard verification runs offline inside each runner. The final gate reads
+describe the pinned containers and their cleanup evidence. Detailed shard verification runs offline inside each runner. `Verify CI evidence` reads
 verified shard statuses through the GitHub API. Neither requires host
 Python or the GitHub CLI.
 
@@ -14,8 +15,13 @@ Every eligible same-repository pull request runs the required selection from
 the six conditional infrastructure scenarios. The trusted final verifier independently
 computes that selection from the exact base/head diff; all other tasks remain required. Planning and
 commit/title validation exclude fork pull requests before requesting a private
-runner. The final `Full CI gate` runs even when required planning or task jobs fail,
-unless the workflow is cancelled. Ordinary metadata edits, including edits to
+runner. `Verify CI evidence` runs after planning and task jobs, including prerequisite
+failures, and remains cancellable when validation is superseded or stopped manually.
+The small workflow-owned `Full CI gate` reporter uses `always()` for eligible
+validation, requires successful evidence verification, and explicitly fails on
+cancellation. It performs no checkout, container execution or API calls. This
+keeps expensive verification cancellable without publishing a skipped success
+under the required check name. Ordinary metadata edits, including edits to
 already closed PRs, skip validation under the different `CI metadata edit` check
 name, preserving the existing required gate result. Closing a PR does not trigger
 this workflow. For forks only, it selects
@@ -88,7 +94,7 @@ Workflow commands are disabled while the task runs, then restored with a random
 marker before the trusted verifier executes. Candidate test output cannot supply
 an extra accepted record. Duplicate records fail the final gate.
 
-The final gate requires successful plan and matrix prerequisites, reads the exact
+The evidence-verification job requires successful plan and matrix prerequisites, reads the exact
 run attempt's jobs and their check annotations, and requires exactly the expected
 selected-plan matrix names on `docker-ci`. Every expected job must have completed
 successfully with the current source revision, run and attempt and exactly one
@@ -100,7 +106,7 @@ without claiming full database-inventory coverage. Failed, skipped, missing, dup
 misrouted jobs and missing, malformed or conflicting records fail acceptance.
 Unknown task jobs and API errors also fail. A partial retry lacks complete current-
 attempt coverage; retry the complete workflow. Ordinary task tokens stay read-only;
-only the final gate receives `actions: read` and `checks: read` for this lookup.
+only the evidence-verification job receives `actions: read` and `checks: read` for this lookup.
 
 The combined quality task additionally requires separate successful format, syntax
 and policy result records and nonempty output for each command.

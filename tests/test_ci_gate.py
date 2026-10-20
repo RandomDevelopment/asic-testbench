@@ -94,7 +94,7 @@ class GateTests(unittest.TestCase):
     def test_workflow_verifies_local_evidence_after_restoring_commands(self):
         import shutil
         workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
-        step = workflow.split('      - name: Run isolated task shard\n', 1)[1].split('\n  gate:', 1)[0]
+        step = workflow.split('      - name: Run isolated task shard\n', 1)[1].split('\n  verify:', 1)[0]
         block = textwrap.dedent(step.split('        run: |\n', 1)[1])
         shutil.copytree(self.result.parents[2], self.root / 'artifacts')
         scripts = self.root / 'scripts/ci'
@@ -328,8 +328,8 @@ class GateTests(unittest.TestCase):
 
     def test_manual_dispatch_rejects_feature_refs_before_checkout(self):
         workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
-        for job in ('plan', 'gate'):
-            # Dispatch rejection must precede checkout, after fork rejection in the gate.
+        for job in ('plan', 'verify'):
+            # Every source-executing job rejects non-default dispatch before checkout.
             section = workflow.split(f'  {job}:\n', 1)[1]
             steps = section.split('    steps:\n', 1)[1]
             first = steps.split('      - name: Reject non-default manual dispatch', 1)[1].split('      - name:', 1)[0]
@@ -394,7 +394,7 @@ class GateTests(unittest.TestCase):
 
     def test_workflow_cannot_accept_a_pr_verifier_that_always_succeeds(self):
         workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
-        block = textwrap.dedent(workflow.rsplit('        run: |\n', 1)[1].split('\n      - name:', 1)[0])
+        block = textwrap.dedent(workflow.split('      - name: Verify current PR head and complete task evidence\n', 1)[1].split('\n  gate:', 1)[0].split('        run: |\n', 1)[1])
         (self.root / 'scripts/ci').mkdir(parents=True)
         (self.root / 'scripts/ci/gate.py').write_text('raise SystemExit(0)\n')
         (self.root / 'scripts/ci/plan.json').write_text('{"tasks": []}')
@@ -458,13 +458,13 @@ class GateTests(unittest.TestCase):
 
     def test_workflow_rejects_changed_evidence_producers_before_execution(self):
         workflow = (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text()
-        step = workflow.split('      - name: Run isolated task shard\n', 1)[1].split('\n  gate:', 1)[0]
+        step = workflow.split('      - name: Run isolated task shard\n', 1)[1].split('\n  verify:', 1)[0]
         self.assertIn('        run: |\n', step)
         block = textwrap.dedent(step.split('        run: |\n', 1)[1])
         selection = block.split('approved_revisions=', 1)[1].split('marker=', 1)[0]
         # This fixture exercises producer selection and execution, not result verification.
         block = block.split('trusted_root=$(mktemp -d)', 1)[0]
-        gate_step = textwrap.dedent(workflow.rsplit('        run: |\n', 1)[1].split('\n      - name:', 1)[0])
+        gate_step = textwrap.dedent(workflow.split('      - name: Verify current PR head and complete task evidence\n', 1)[1].split('\n  gate:', 1)[0].split('        run: |\n', 1)[1])
         self.assertIn(selection, gate_step)
         repo = self.root / 'producer-checkout'
         repo.mkdir()

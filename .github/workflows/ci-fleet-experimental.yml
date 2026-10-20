@@ -229,11 +229,11 @@ jobs:
             --revision "$TESTED_REVISION" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --task "$TASK" --shard "$SHARD"
 
-  gate:
-    name: ${{ github.event_name == 'pull_request' && (github.event.pull_request.state != 'open' || (github.event.action == 'edited' && !github.event.changes.base)) && 'CI metadata edit' || 'Full CI gate' }}
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (github.event.pull_request.state == 'open' && (github.event.action != 'edited' || github.event.changes.base))) }}
+  verify:
+    name: Verify CI evidence
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.state == 'open' && (github.event.action != 'edited' || github.event.changes.base))) }}
     needs: [plan, test]
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'docker-ci' }}
+    runs-on: docker-ci
     timeout-minutes: 5
     permissions:
       contents: read
@@ -241,11 +241,6 @@ jobs:
       actions: read
       checks: read
     steps:
-      - name: Reject fork pull request
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-        run: |
-          echo 'Trusted full validation is unavailable for fork pull requests. Move reviewed work to a same-repository branch.' >&2
-          exit 1
       - name: Reject non-default manual dispatch
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -338,3 +333,30 @@ jobs:
             python3 scripts/ci/gate.py --github-repository "$GITHUB_REPOSITORY" \
             --revision "$TESTED_REVISION" --run-id "$GITHUB_RUN_ID" \
             --attempt "$GITHUB_RUN_ATTEMPT" --needs "$TASK_RESULTS" "${selection_args[@]}"
+
+  gate:
+    name: ${{ github.event_name == 'pull_request' && (github.event.pull_request.state != 'open' || (github.event.action == 'edited' && !github.event.changes.base)) && 'CI metadata edit' || 'Full CI gate' }}
+    if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.state == 'open' && (github.event.action != 'edited' || github.event.changes.base))) }}
+    needs: [verify]
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'docker-ci' }}
+    timeout-minutes: 5
+    steps:
+      - name: Reject fork pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo 'Trusted full validation is unavailable for fork pull requests. Move reviewed work to a same-repository branch.' >&2
+          exit 1
+      - name: Require successful evidence verification
+        if: always()
+        env:
+          VERIFICATION_RESULT: ${{ needs.verify.result }}
+        run: |
+          if [[ "$VERIFICATION_RESULT" != success ]]; then
+            echo "Evidence verification did not succeed: $VERIFICATION_RESULT" >&2
+            exit 1
+          fi
+      - name: Reject cancelled validation
+        if: cancelled()
+        run: |
+          echo 'Cancelled validation cannot satisfy Full CI gate.' >&2
+          exit 1

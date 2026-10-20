@@ -16,7 +16,8 @@ def changed_paths(path):
 def select_plan(plan, paths=None):
     # Application inputs also affect the production image and proxy probes.
     safe = ('tests/Database/*', 'tests/Feature/*', 'tests/Unit/*', 'docs/*')
-    guards = ('tests/Unit/TestDatabaseGuardTest.php', 'tests/Unit/QualityPolicyTest.php')
+    guards = ('tests/Unit/TestDatabaseGuardTest.php', 'tests/Unit/QualityPolicyTest.php',
+              'tests/Database/DatabaseLifecycleTest.php', 'tests/Database/CoordinationTest.php')
     if paths and all(path not in guards and not path.startswith('/') and
                      '..' not in PurePosixPath(path).parts and
                      (('/' not in path and path.endswith('.md')) or

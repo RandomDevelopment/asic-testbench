@@ -22,7 +22,7 @@ assert f"actions/checkout@{CHECKOUT}" in workflow
 assert "runs-on: ubuntu-latest" not in workflow
 assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in workflow
 assert [line.strip() for line in workflow.splitlines() if line.strip().startswith("runs-on:")] == [
-    "runs-on: docker-ci", "runs-on: docker-ci",
+    "runs-on: docker-ci", "runs-on: docker-ci", "runs-on: docker-ci",
     "runs-on: ${{ github.event_name == 'pull_request' && "
     "github.event.pull_request.head.repo.full_name != github.repository && "
     "'ubuntu-latest' || 'docker-ci' }}",
@@ -35,6 +35,8 @@ assert "pull_request:" in workflow and "push:" not in workflow
 assert "'Full CI gate'" in workflow
 assert "needs: [plan, test]" in workflow
 assert "if: ${{ !cancelled() &&" in workflow
+assert "if: ${{ always() &&" in workflow
+assert "needs: [verify]" in workflow
 assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") == 3
 assert 'BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}' in workflow
 bootstrap_pins = re.findall(r'^\s+approved_revisions="\$approved_revisions ([a-f0-9]{40})"$', workflow, re.M)

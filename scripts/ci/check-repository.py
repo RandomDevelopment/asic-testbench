@@ -87,7 +87,7 @@ for required in [
 
 workflow = (ROOT / ".github/workflows/ci-fleet-experimental.yml").read_text()
 if [line.strip() for line in workflow.splitlines() if line.strip().startswith("runs-on:")] != [
-    "runs-on: docker-ci", "runs-on: docker-ci",
+    "runs-on: docker-ci", "runs-on: docker-ci", "runs-on: docker-ci",
     "runs-on: ${{ github.event_name == 'pull_request' && "
     "github.event.pull_request.head.repo.full_name != github.repository && "
     "'ubuntu-latest' || 'docker-ci' }}",
