@@ -7,7 +7,7 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, edited]
 
-# Metadata edits must not cancel validation, and closed PR events must not share main's group.
+# Metadata edits must not cancel validation, and edits to closed PRs must not share main's group.
 concurrency:
   group: full-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && (github.event.pull_request.state != 'open' || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || 'validation' }}
   cancel-in-progress: true
@@ -222,7 +222,7 @@ jobs:
 
   gate:
     name: ${{ github.event_name == 'pull_request' && (github.event.pull_request.state != 'open' || (github.event.action == 'edited' && !github.event.changes.base)) && 'CI metadata edit' || 'Full CI gate' }}
-    if: always() && (github.event_name != 'pull_request' || (github.event.pull_request.state == 'open' && (github.event.action != 'edited' || github.event.changes.base)))
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (github.event.pull_request.state == 'open' && (github.event.action != 'edited' || github.event.changes.base))) }}
     needs: [plan, test]
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'docker-ci' }}
     timeout-minutes: 5

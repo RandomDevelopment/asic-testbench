@@ -21,10 +21,8 @@ class SelectionTests(unittest.TestCase):
     def setUp(self):
         self.plan = json.loads((ROOT / 'scripts/ci/plan.json').read_text())
 
-    def test_known_application_and_document_changes_omit_only_six_scenarios(self):
-        for path in ('app/Domain/Probe.php', 'app/Models/Miner.php', 'app/Livewire/Bench.php',
-                     'app/Http/Controllers/Probe.php', 'resources/views/bench.blade.php',
-                     'routes/web.php', 'tests/Database/Probe.php', 'tests/Feature/Probe.php',
+    def test_known_test_and_document_changes_omit_only_six_scenarios(self):
+        for path in ('tests/Database/Probe.php', 'tests/Feature/Probe.php',
                      'tests/Unit/Probe.php', 'docs/development/ci-fleet.md', 'README.md'):
             with self.subTest(path=path):
                 selected = selection.select_plan(self.plan, [path])
@@ -33,6 +31,15 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(sum(t['shards'] for t in self.plan['tasks']) -
                                  sum(t['shards'] for t in selected['tasks']), 6)
                 self.assertIn('containers', [task['id'] for task in self.plan['tasks']])
+
+    def test_production_inputs_keep_container_coverage_even_with_matching_tests(self):
+        for path in ('app/Domain/Probe.php', 'app/Application/Probe.php',
+                     'app/Models/Miner.php', 'app/Livewire/Bench.php',
+                     'app/Http/Controllers/Probe.php', 'resources/views/bench.blade.php',
+                     'routes/web.php', 'public/robots.txt', 'config/runtime.md'):
+            with self.subTest(path=path):
+                selected = selection.select_plan(self.plan, [path, 'tests/Feature/HealthTest.php'])
+                self.assertEqual(selected, self.plan)
 
     def test_infrastructure_guards_unknown_and_mixed_changes_require_full_plan(self):
         for path in ('Dockerfile.test', 'compose.test.yaml', '.dockerignore', 'composer.lock',
@@ -157,7 +164,8 @@ class SelectionTests(unittest.TestCase):
         gate_name = gate.split('    name: ', 1)[1].splitlines()[0]
         group = workflow.split('  group: ', 1)[1].splitlines()[0]
 
-        def evaluate(text, action, state='open', retarget=False, event='pull_request'):
+        def evaluate(text, action, state='open', retarget=False, event='pull_request',
+                     cancelled=False, succeeded=True):
             github = SimpleNamespace(event_name=event, ref='refs/heads/main', run_id='456',
                                      repository='owner/repo', event=SimpleNamespace(action=action,
                                      changes=SimpleNamespace(base={} if not retarget else {'ref': 'old-base'}),
@@ -166,12 +174,20 @@ class SelectionTests(unittest.TestCase):
             def expression(value):
                 value = value.replace('&&', ' and ').replace('||', ' or ')
                 value = re.sub(r'!(?!=)', ' not ', value)
-                return eval(value, {'__builtins__': {}, 'github': github, 'always': lambda: True})
+                return eval(value, {'__builtins__': {}, 'github': github,
+                                    'always': lambda: True, 'cancelled': lambda: cancelled,
+                                    'success': lambda: succeeded})
             if '${{' not in text:
                 return expression(text)
+            whole = re.fullmatch(r'\$\{\{ (.*?) \}\}', text)
+            if whole:
+                return expression(whole.group(1))
             return re.sub(r'\$\{\{ (.*?) \}\}', lambda m: str(expression(m.group(1))), text)
 
         active = evaluate(group, 'synchronize')
+        self.assertTrue(evaluate(gate_if, 'synchronize', succeeded=False))
+        self.assertFalse(evaluate(gate_if, 'synchronize', cancelled=True))
+        self.assertFalse(evaluate(gate_if, '', event='workflow_dispatch', cancelled=True))
         self.assertFalse(evaluate(plan_if, 'edited'))
         self.assertFalse(evaluate(gate_if, 'edited'))
         self.assertEqual(evaluate(gate_name, 'edited'), 'CI metadata edit')

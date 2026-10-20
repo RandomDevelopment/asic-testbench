@@ -107,7 +107,7 @@ The full plan has 45 task shards, including thirty case-balanced database shards
 
 The automatic PR and manually dispatched `.github/workflows/ci-fleet-experimental.yml` workflow uses the reviewed plan action at `02b7f53cf2197c6162aa29cc2eed13677d12b459`. Individual jobs have a five-minute limit and task payloads stop at 225 seconds. The current `main` deployment contract requests `docker-ci` alone in the `trusted-ci` pool through existing `rd-delivery-config` authorization and `trusted-private-ci` selected-repository access. Dispatch needs separate operator approval, which the user supplied for this work. Fleet policy owns capacity; this repository does not administer runners or infrastructure.
 
-The stable `Full CI gate` checks every required shard at the current PR head and run attempt, including cleanup. The canonical full plan has 45 workers; known application/documentation changes omit six infrastructure scenarios. Manual and weekly scheduled default-branch validation include those scenarios and their intentional failure/cancellation evidence. See [merge enforcement and evidence](docs/development/ci-gate.md).
+The stable `Full CI gate` checks every required shard at the current PR head and run attempt, including cleanup. The canonical full plan has 45 workers; eligible test-only and documentation-only changes omit six infrastructure scenarios. Manual and weekly scheduled default-branch validation include those scenarios and their intentional failure/cancellation evidence. See [merge enforcement and evidence](docs/development/ci-gate.md).
 
 See [ci-fleet commands and reviewed source revisions](docs/development/ci-fleet.md) and [application test isolation](docs/development/application.md).
 

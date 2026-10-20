@@ -27,7 +27,7 @@ class HelperMigrationTests(unittest.TestCase):
         gate = full.split('  gate:\n', 1)[1]
         header, steps = gate.split('    steps:\n', 1)
         fork = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
-        self.assertIn('    if: always() &&', header)
+        self.assertIn('    if: ${{ !cancelled() &&', header)
         self.assertIn("runs-on: ${{ " + fork + " && 'ubuntu-latest' || 'docker-ci' }}", header)
         first = steps.split('      - name:', 2)[1]
         self.assertIn('Reject fork pull request', first)

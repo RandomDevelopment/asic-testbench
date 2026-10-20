@@ -14,14 +14,13 @@ def changed_paths(path):
 
 
 def select_plan(plan, paths=None):
-    # Only known application/document changes can omit infrastructure scenarios.
-    safe = ('app/Domain/*', 'app/Application/*', 'app/Livewire/*',
-            'app/Http/*', 'app/Models/*', 'resources/*', 'routes/*',
-            'tests/Database/*', 'tests/Feature/*', 'tests/Unit/*', 'docs/*', '*.md')
+    # Application inputs also affect the production image and proxy probes.
+    safe = ('tests/Database/*', 'tests/Feature/*', 'tests/Unit/*', 'docs/*')
     guards = ('tests/Unit/TestDatabaseGuardTest.php', 'tests/Unit/QualityPolicyTest.php')
     if paths and all(path not in guards and not path.startswith('/') and
                      '..' not in PurePosixPath(path).parts and
-                     any(fnmatch.fnmatchcase(path, pattern) for pattern in safe)
+                     (('/' not in path and path.endswith('.md')) or
+                      any(fnmatch.fnmatchcase(path, pattern) for pattern in safe))
                      for path in paths):
         plan = copy.deepcopy(plan)
         plan['tasks'] = [task for task in plan['tasks']

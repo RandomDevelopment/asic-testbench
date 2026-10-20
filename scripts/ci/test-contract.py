@@ -34,7 +34,7 @@ assert "actions/download-artifact" not in workflow
 assert "pull_request:" in workflow and "push:" not in workflow
 assert "'Full CI gate'" in workflow
 assert "needs: [plan, test]" in workflow
-assert "if: always()" in workflow
+assert "if: ${{ !cancelled() &&" in workflow
 assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") == 3
 assert 'BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}' in workflow
 bootstrap_pins = re.findall(r'^\s+approved_revisions="\$approved_revisions ([a-f0-9]{40})"$', workflow, re.M)

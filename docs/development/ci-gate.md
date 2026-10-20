@@ -14,9 +14,11 @@ Every eligible same-repository pull request runs the required selection from
 the six conditional infrastructure scenarios. The trusted final verifier independently
 computes that selection from the exact base/head diff; all other tasks remain required. Planning and
 commit/title validation exclude fork pull requests before requesting a private
-runner. The final `Full CI gate` runs even when required planning or task jobs fail.
-Ordinary metadata edits and closed PR events skip validation under the different
-`CI metadata edit` check name, preserving the existing required gate result. For forks only, it selects
+runner. The final `Full CI gate` runs even when required planning or task jobs fail,
+unless the workflow is cancelled. Ordinary metadata edits, including edits to
+already closed PRs, skip validation under the different `CI metadata edit` check
+name, preserving the existing required gate result. Closing a PR does not trigger
+this workflow. For forks only, it selects
 `ubuntu-latest` and immediately exits 1 with a workflow-owned rejection message,
 before checkout or helper execution.
 Eligible repository branches still run the gate on `docker-ci`.

@@ -206,7 +206,7 @@ esac
         self.assertNotIn('max-parallel', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
         self.assertIn('--task "$TASK" --shard "$SHARD"', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
         self.assertNotIn('upload-artifact', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
-        self.assertIn('if: always()', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
+        self.assertIn('if: ${{ !cancelled() &&', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
 
     def test_slow_cleanup_preserves_payload_result_within_job_budget(self):
         for payload_status, cleanup_status in ((0, 0), (17, 0), (0, 124), (17, 124)):
