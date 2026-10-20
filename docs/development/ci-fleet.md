@@ -14,6 +14,10 @@ The workflow runs automatically on same-repository pull requests and supports ma
 
 Artifacts use a run-owned Docker volume. Cleanup copies its contents through the Docker API before removing the volume, so runner and daemon filesystems need not coincide. The four repository shards reserve more time for cold image construction. Hard runner cancellation can bypass traps; resources retain project identity for fleet-owned recovery.
 
+Compose project names and workflow-owned helper names include compact repository and task components, the full run ID and attempt, shard index and total, and a random ownership suffix. These names stay within a 63-character budget; Compose resource names and direct helper names use the project prefix. If the readable identity exceeds that budget, a digest of the complete repository/run/attempt/task/shard identity replaces its middle fields. Truncation never removes the ownership suffix.
+
+Compose containers, built images, networks and volumes, and directly created helpers carry the exact `io.randomdevelopment.ci-fleet.repository`, `.run-id`, `.run-attempt`, `.task` and `.shard` labels. Shards use `INDEX/TOTAL`; local runs default to repository `local/asic-testbench`, run `local`, attempt `1` and shard `1/1`. These labels support diagnosis and fleet-owned recovery. They do not authorize removing running or shared workloads; project collision checks and existing ownership checks still govern cleanup.
+
 The test service initializes the shared artifact volume with writable permissions before the browser starts. The browser image therefore needs no extra filesystem-preparation layer. This avoids an unnecessary image-layer commit on the fleet classic builder while preserving non-root browser execution.
 
 Lifecycle checks use three deterministic shards for controlled failure cleanup, concurrent disposable databases, and cancellation. `./scripts/testing/lifecycle.sh` runs all three locally. Reproduce each fleet payload with `./scripts/ci/run.sh lifecycle --shard 1/3`, `2/3`, or `3/3`. Before database setup, only `TestDatabaseGuardTest.php` repeats without MariaDB. No database starts until those guards pass. Full unit coverage belongs to the application task.
@@ -98,8 +102,8 @@ validation use the base revision's validator, with the existing workflow-embedde
 bootstrap reference when that file is absent. Tag validation still uses the
 tagged revision's validator. No tag is created by validation.
 
-Each helper invocation has a unique repository/run/attempt/job/random container
-name and ownership label. Cleanup verifies that ownership before removal and
+Each workflow helper invocation has a unique repository/run/attempt/task/shard/random
+container name and ownership label, with the job name used when no task is set. Cleanup verifies that ownership before removal and
 checks container absence afterward. It accepts the exact container-specific
 `Error: No such container: NAME` and `Error response from daemon: No such container: NAME`
 responses. Other daemon errors cannot prove absence.

@@ -135,7 +135,7 @@ for required in [
         errors.append(f"Dockerfile missing: {required}")
 
 runner = (ROOT / "scripts/ci/run.sh").read_text()
-for required in ["fast|full", "COMPOSE_PROJECT_NAME", "trap cleanup EXIT", "./scripts/ci/cleanup-repository.sh", "cut -c1-63", "tr '[:upper:]' '[:lower:]'"]:
+for required in ["fast|full", "COMPOSE_PROJECT_NAME", "trap cleanup EXIT", "./scripts/ci/cleanup-repository.sh", "source ./scripts/testing/identity.sh", "set_ci_identity ci"]:
     if required not in runner:
         errors.append(f"run.sh missing: {required}")
 for forbidden in ["docker system prune", "container_name", "network_mode: host"]:

@@ -8,6 +8,7 @@ case "$task" in
   *) echo 'usage: scripts/testing/run.sh <unit|health|test|application|database|quality|format|analyse|syntax|policy|security|browser> [PHPUnit arguments]' >&2; exit 64;;
 esac
 source ./scripts/testing/source-inputs.sh
+source ./scripts/testing/identity.sh
 tested_revision=$(git rev-parse HEAD)
 if [[ -n ${SOURCE_REVISION:-} && "$SOURCE_REVISION" != "$tested_revision" ]]; then
   echo 'SOURCE_REVISION does not match the checkout' >&2
@@ -19,13 +20,8 @@ export DB_DATABASE="tbtest${run_token}" DB_USERNAME="tbtest${run_token}"
 export DB_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 export MARIADB_ROOT_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 export APP_KEY="base64:$(head -c32 /dev/urandom | base64 -w0)"
-repo_component="${GITHUB_REPOSITORY:-local/asic-testbench}"
-repo_component="${repo_component##*/}"
-repo_component=$(printf '%s' "$repo_component" | cut -c1-12)
-task_component=$(printf '%s' "${CI_FLEET_TASK:-$task}" | cut -c1-12)
-identity="${repo_component}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${task_component}-${CI_FLEET_SHARD_INDEX:-1}of${CI_FLEET_SHARD_TOTAL:-1}"
-identity=$(printf '%s' "$identity" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '-' | cut -c1-42)
-export COMPOSE_PROJECT_NAME="test-${identity}-${run_token}"
+export CI_FLEET_TASK="${CI_FLEET_TASK:-$task}"
+set_ci_identity test "$run_token"
 export TEST_ARTIFACT_DIR="${CI_ARTIFACT_ROOT:-$PWD/artifacts}/testing/$COMPOSE_PROJECT_NAME"
 mkdir -p "$TEST_ARTIFACT_DIR"
 printf '%q ' "$0" "$task" "$@" > "$TEST_ARTIFACT_DIR/invocation.txt"
@@ -56,7 +52,7 @@ cleanup() {
   local artifact_volume="${COMPOSE_PROJECT_NAME}_artifacts"
   if docker volume inspect "$artifact_volume" >/dev/null 2>&1; then
     local helper="${COMPOSE_PROJECT_NAME}-artifact-export"
-    if docker create --name "$helper" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    if docker create --name "$helper" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" "${CI_DOCKER_LABELS[@]}" \
       --mount "type=volume,source=$artifact_volume,target=/artifacts" \
       --entrypoint /bin/true "${COMPOSE_PROJECT_NAME}-test" >/dev/null; then
       mkdir -p "$TEST_ARTIFACT_DIR/container"
