@@ -72,7 +72,7 @@ This phase is bounded by ADR-0008 and ADR-0010: evaluation is profile-versioned 
 
 - [ ] Define the firmware-driver interface.
 - [ ] Implement stock Bitmain detection. Issue #31's read-only parser and synthetic tests are included in this change; production compatibility remains unverified.
-- [ ] Detect MegaMiner VNish, other VNish distributions, Braiins OS, LuxOS, and unknown firmware without guessing.
+- [ ] Detect MegaMiner VNish, other VNish distributions, Braiins OS, LuxOS, and unknown firmware without guessing. Issue #32 adds [saved-evidence classification](docs/development/firmware-classification.md) and intake/profile-plan review in this change; production compatibility remains unverified.
 - [ ] Implement a profile-selected firmware catalog with user-supplied firmware support.
 - [ ] Implement the HashCore Toolkit Linux adapter.
 - [ ] Implement the Braiins Toolbox restore adapter.
