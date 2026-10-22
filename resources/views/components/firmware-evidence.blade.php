@@ -16,7 +16,7 @@
             <p role="alert">Firmware detection needs review. Missing or conflicting evidence cannot approve a transition.</p>
         @endif
         <p>Model and control-board compatibility are unverified. Detection does not authorize firmware changes.</p>
-        <details>
+        <details style="overflow-wrap: anywhere">
             <summary>Firmware evidence details</summary>
             <p>Source {{ $detection['evidence']['ref'] }}. SHA-256 {{ $detection['evidence']['sha256'] }}.</p>
             <p>Evidence class {{ $detection['evidence']['source_class'] }}. Source parser {{ $detection['evidence']['parser_version'] }}. Classifier {{ $detection['parser_version'] }}.</p>
