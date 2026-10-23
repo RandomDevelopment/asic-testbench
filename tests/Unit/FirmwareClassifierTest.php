@@ -26,6 +26,12 @@ class FirmwareClassifierTest extends TestCase
     {
         yield 'stock' => [['make' => 'Bitmain', 'model' => 'Antminer S21', 'firmware' => 'Stock', 'firmware_version' => 'FR-1.12(251009-S21)'], 'asicrs', 'stock', null, 'confirmed'];
         yield 'stock system-info' => [['fw_name' => 'stock', 'minertype' => 'Antminer S21', 'system_filesystem_version' => 'FR-1.12(251009-S21)'], 'bitmain-system-info', 'stock', null, 'confirmed'];
+        yield 'stock wrapper without family' => [['make' => 'Bitmain', 'model' => 'Antminer S21', 'firmware' => null, 'firmware_version' => 'FR-1.12(251009-S21)'], 'asicrs', 'stock', null, 'probable'];
+        yield 'stock system-info without family' => [['manufacturer' => 'Bitmain', 'minertype' => 'Antminer S21', 'system_filesystem_version' => 'FR-1.12(251009-S21)'], 'bitmain-system-info', 'stock', null, 'probable'];
+        yield 'stock wrapper model conflict without family' => [['make' => 'Bitmain', 'model' => 'Antminer S19', 'firmware_version' => 'FR-1.12(251009-S21)'], 'asicrs', null, null, 'conflicting'];
+        yield 'stock system-info model conflict without family' => [['manufacturer' => 'Bitmain', 'minertype' => 'Antminer S19', 'system_filesystem_version' => 'FR-1.12(251009-S21)'], 'bitmain-system-info', null, null, 'conflicting'];
+        yield 'manufacturer alone is not stock evidence' => [['make' => 'Bitmain', 'model' => 'Antminer S21'], 'asicrs', null, null, 'unknown'];
+        yield 'VNish format does not borrow a stock version field' => [['make' => 'Bitmain', 'model' => 'Antminer S21', 'firmware_version' => 'FR-1.12(251009-S21)', 'fw_version' => '1.2.3'], 'vnish-info', null, null, 'unknown'];
         yield 'generic VNish' => [['firmware' => 'VNish', 'firmware_version' => '1.2.3'], 'asicrs', 'vnish', null, 'confirmed'];
         yield 'Braiins' => [['firmware' => 'Braiins OS', 'firmware_version' => '24.1.0'], 'asicrs', 'braiins', null, 'confirmed'];
         yield 'LuxOS' => [['firmware' => 'LuxOS', 'firmware_version' => '2026.10.1'], 'asicrs', 'luxos', null, 'confirmed'];
@@ -55,7 +61,7 @@ class FirmwareClassifierTest extends TestCase
     {
         $json = '{"fw_name":"vnish","fw_version":"1.2.3","build_name":"MegaMiner","model":"S21","platform":"synthetic-board"}';
         $result = FirmwareClassifier::parse($json, $this->artifact($json), 'vnish-info');
-        $this->assertSame('firmware-classifier-1.0', $result['parser_version']);
+        $this->assertSame('firmware-classifier-1.1', $result['parser_version']);
         $this->assertSame('$.fw_version', $result['fields']['version']['path']);
         $this->assertSame('MegaMiner', $result['fields']['build_name']['raw']);
         $this->assertSame('synthetic-board', $result['control_board']);

@@ -8,7 +8,7 @@ final class FirmwareClassifier
 {
     public const VERSION = 'firmware-detection-1.0';
 
-    public const PARSER = 'firmware-classifier-1.0';
+    public const PARSER = 'firmware-classifier-1.1';
 
     /** @param array<string, mixed> $artifact
      * @return array<string, mixed>
@@ -71,6 +71,11 @@ final class FirmwareClassifier
             $family = null;
         } elseif ($family === null) {
             $confidence = 'unknown';
+            if (! $unknown && in_array($format, ['asicrs', 'bitmain-system-info'], true)
+                && in_array($stock['confidence'], ['probable', 'conflicting'], true)) {
+                $confidence = $stock['confidence'];
+                $family = $stock['family'];
+            }
         } elseif ($family === 'stock') {
             $confidence = $stock['confidence'];
             if (in_array($confidence, ['conflicting', 'unknown'], true)) {
