@@ -8,7 +8,7 @@ final class FirmwareClassifier
 {
     public const VERSION = 'firmware-detection-1.0';
 
-    public const PARSER = 'firmware-classifier-1.1';
+    public const PARSER = 'firmware-classifier-1.2';
 
     /** @param array<string, mixed> $artifact
      * @return array<string, mixed>
@@ -77,7 +77,7 @@ final class FirmwareClassifier
                 $family = $stock['family'];
             }
         } elseif ($family === 'stock') {
-            $confidence = $stock['confidence'];
+            $confidence = $format === 'vnish-info' ? 'unsupported' : $stock['confidence'];
             if (in_array($confidence, ['conflicting', 'unknown'], true)) {
                 $family = null;
             }
