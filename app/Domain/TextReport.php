@@ -46,7 +46,8 @@ final class TextReport
                 ksort($value, SORT_STRING);
             }
             foreach ($value as $key => $child) {
-                self::flatten($lines, $path.'.'.$key, $child);
+                $segment = substr(json_encode((string) $key, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 1, -1);
+                self::flatten($lines, $path.'.'.$segment, $child);
             }
 
             return;

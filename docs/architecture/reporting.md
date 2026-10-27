@@ -61,8 +61,8 @@ versions, invalid references and inconsistent metadata fail closed.
 
 Schema and template changes require new version identifiers and compatibility
 tests. Existing versions retain their original contract. The initial renderer
-identifiers are `report-text-1.0` and `report-pdf-1.0`; their implementations follow
-in dependent changes. Unit fixtures are synthetic, not compatibility evidence
+identifiers are `report-text-1.0` and `report-pdf-1.0`. The text renderer is
+implemented; PDF rendering follows separately. Unit fixtures are synthetic, not compatibility evidence
 for a physical miner.
 
 The schema accepts retained evaluator versions `evaluator-1.0` through
@@ -85,7 +85,7 @@ python3 scripts/validate-adrs.py
 
 `report-text-1.0` has customer and internal templates. Both use the frozen
 projection, fixed section order, sorted object keys, preserved evidence/fault
-order, UTF-8, LF line endings and a final LF. Literal control characters in data
+order, UTF-8, LF line endings and a final LF. Literal control characters in keys and values
 are escaped so operator text cannot introduce report headings. Values use
 TH/s, W, C, ms and s. Explicit states print as `[unknown]`, `[unavailable]`,
 `[blocked]` and `[not_applicable]`. Empty lists print `[none]`. The renderer
@@ -103,3 +103,9 @@ version at `/reports/{report}/artifacts/{audience}/text`. Available audiences ar
 bytes, use private/no-store caching and never render against current state.
 This follows the application's current single-operator authorization model.
 Future role-based access must also restrict internal exports.
+
+Text rendering runs without a browser or printer. It reads only frozen report
+data. Keep schema and template versions pinned when reproducing an export.
+The canonical report unit suite checks golden text for every terminal outcome,
+internal detail and corrections. The MariaDB suite verifies immutable bytes,
+authorized downloads, cache headers and independent recovery after rendering failure.
