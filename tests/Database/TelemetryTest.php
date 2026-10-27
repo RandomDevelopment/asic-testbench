@@ -2,11 +2,14 @@
 
 namespace Tests\Database;
 
+use App\Application\ExactTargets;
+use App\Application\FirmwareTransitions;
 use App\Application\Telemetry;
 use App\Application\TimedTests;
 use App\Application\WorkflowScheduler;
 use App\Domain\ComponentEvidence;
 use App\Domain\TargetManifest;
+use App\Domain\TelemetrySample;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\ReplayTelemetry;
 use App\Livewire\WorkflowIndex;
@@ -22,10 +25,52 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\TimedWorkflowFixtures;
 use Tests\TestCase;
+use Tests\Unit\FirmwareDriverTest;
 
 class TelemetryTest extends TestCase
 {
     use TimedWorkflowFixtures;
+
+    /** @return array<string, array{bool}> */
+    public static function reportedFaultPhases(): array
+    {
+        return ['startup' => [false], 'timed interval' => [true]];
+    }
+
+    #[DataProvider('reportedFaultPhases')]
+    public function test_reported_faults_cannot_receive_healthy_timing_credit(bool $afterStartup): void
+    {
+        $target = $this->timedWorkflow();
+        $start = now()->getTimestampMs();
+        $this->app->instance(ReplayTelemetry::class, new class($start + ($afterStartup ? 90000 : 0)) extends ReplayTelemetry
+        {
+            public function __construct(private int $faultAt) {}
+
+            public function collect(string $runId, int $remainingMs, \Closure $cancelled): array
+            {
+                $capture = parent::collect($runId, $remainingMs, $cancelled);
+                if ($capture['observed_at_ms'] >= $this->faultAt) {
+                    $raw = json_decode($capture['raw'], true);
+                    $raw['faults'] = ['dead_board'];
+                    $capture['raw'] = json_encode($raw, JSON_THROW_ON_ERROR);
+                }
+
+                return $capture;
+            }
+        });
+        foreach ([0, 30000, 60000, 90000] as $offset) {
+            $this->timingClock($target['run'], $start + $offset);
+            app(Telemetry::class)->scheduleNext($target['run']);
+            app(WorkflowScheduler::class)->run(DB::table('workflow_actions')->where('operation', 'sample')->where('state', 'pending')->value('id'));
+        }
+        $sample = app(Telemetry::class)->document(DB::table('telemetry_samples')->orderByDesc('sequence')->first());
+        $this->assertTrue($sample['complete']);
+        $this->assertSame(['dead_board'], $sample['fields']['faults']['value']);
+        $timing = app(TimedTests::class)->document(DB::table('test_timing_events')->orderByDesc('sequence')->first());
+        $this->assertFalse($timing['healthy']);
+        $this->assertSame(0, $timing['state']['elapsed_ms']);
+        $this->assertSame($afterStartup ? 'contaminated' : 'waiting', $timing['state']['status']);
+    }
 
     public function test_flat_share_counts_cannot_complete_stabilization(): void
     {
@@ -132,7 +177,7 @@ class TelemetryTest extends TestCase
     /** @return array<string, array{string}> */
     public static function duplicateRecoveryModes(): array
     {
-        return ['late finalization' => ['finalize'], 'expired restart' => ['expired'], 'exhausted restart' => ['exhausted'], 'incompatible component schema' => ['schema'], 'invalid sample' => ['bad_sample'], 'invalid component' => ['bad_component']];
+        return ['late finalization' => ['finalize'], 'expired restart' => ['expired'], 'exhausted restart' => ['exhausted'], 'cancellation' => ['cancel'], 'incompatible component schema' => ['schema'], 'invalid sample' => ['bad_sample'], 'invalid component' => ['bad_component']];
     }
 
     #[DataProvider('duplicateRecoveryModes')]
@@ -187,8 +232,12 @@ class TelemetryTest extends TestCase
                 $table = $mode === 'bad_sample' ? 'telemetry_samples' : 'component_evidence';
                 $this->importEvidence($table, fn () => DB::table($table)->where($mode === 'bad_sample' ? 'id' : 'sample_id', $sample->id)->update(['document' => '{}', 'content_hash' => hash('sha256', '{}')]));
             }
-            Carbon::setTestNow($mode === 'expired' ? Carbon::parse($action->expires_at)->addSecond() : now()->addSeconds(11));
-            app(WorkflowScheduler::class)->reconcile();
+            if ($mode === 'cancel') {
+                app(WorkflowScheduler::class)->cancel($target['actor'], $id);
+            } else {
+                Carbon::setTestNow($mode === 'expired' ? Carbon::parse($action->expires_at)->addSecond() : now()->addSeconds(11));
+                app(WorkflowScheduler::class)->reconcile();
+            }
         }
         if (in_array($mode, ['schema', 'bad_sample', 'bad_component'], true)) {
             $this->assertSame('failed', DB::table('workflow_actions')->where('id', $id)->value('state'));
@@ -237,6 +286,39 @@ class TelemetryTest extends TestCase
                 $this->assertSame('malformed_result', $failure->getMessage());
             }
         }
+    }
+
+    public function test_sample_documents_reject_duplicate_object_members(): void
+    {
+        $target = $this->timedWorkflow();
+        app(Telemetry::class)->scheduleNext($target['run']);
+        app(WorkflowScheduler::class)->run(DB::table('workflow_actions')->where('operation', 'sample')->value('id'));
+        $original = DB::table('telemetry_samples')->first();
+        foreach ([TelemetrySample::PARSER, 'historical-telemetry-0.9'] as $parser) {
+            $row = clone $original;
+            $document = json_decode($row->document, true);
+            $row->parser_version = $document['parser_version'] = $parser;
+            $reordered = array_reverse($document, true);
+            $row->document = json_encode($reordered, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT);
+            $row->content_hash = hash('sha256', $row->document);
+            $this->assertSame($reordered, app(Telemetry::class)->document($row));
+            $valid = json_encode($document, JSON_THROW_ON_ERROR);
+            foreach ([
+                '{"complete":false,'.substr($valid, 1),
+                '{"comple\\u0074e":false,'.substr($valid, 1),
+                str_replace('"fields":{', '"fields":{"mining":{"value":false},', $valid),
+            ] as $ambiguous) {
+                $row->document = $ambiguous;
+                $row->content_hash = hash('sha256', $ambiguous);
+                try {
+                    app(Telemetry::class)->document($row);
+                    $this->fail('Ambiguous telemetry document members must be rejected.');
+                } catch (WorkflowFailure $failure) {
+                    $this->assertSame('malformed_result', $failure->getMessage());
+                }
+            }
+        }
+        $this->assertSame((array) $original, (array) DB::table('telemetry_samples')->first());
     }
 
     public function test_historical_sample_shape_is_checked_before_display(): void
@@ -703,6 +785,54 @@ class TelemetryTest extends TestCase
         app(Telemetry::class)->scheduleNext($target['run']);
         $next = DB::table('workflow_actions')->where('operation', 'sample')->where('state', 'pending')->first();
         $this->assertSame($start + 90000, Carbon::parse($next->due_at)->getTimestampMs());
+    }
+
+    public static function postTransitionFirmwareCases(): array
+    {
+        return [
+            'verified destination' => ['verified', null],
+            'unapproved destination' => ['wrong_firmware', 'firmware_conflict'],
+            'damaged proof cannot approve the original firmware' => ['damaged_proof', 'firmware_conflict'],
+            'swapped identity' => ['wrong_identity', 'identity_conflict'],
+        ];
+    }
+
+    #[DataProvider('postTransitionFirmwareCases')]
+    public function test_telemetry_uses_verified_firmware_without_rewriting_intake(string $mode, ?string $warning): void
+    {
+        $target = $this->timedWorkflow(false);
+        $snapshot = DB::table('workflow_runs')->where('id', $target['run'])->value('target_snapshot');
+        $observations = DB::table('miner_observations')->orderBy('id')->get()->toJson();
+        $request = FirmwareDriverTest::request('vnish');
+        $manifest = app(FirmwareTransitions::class)->plan($target['actor'], $target['run'], $request, (string) Str::uuid());
+        $this->assertSame('verified', app(ExactTargets::class)->execute($manifest)['state']);
+        $resume = app(ExactTargets::class)->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+        $this->assertSame('verified', app(ExactTargets::class)->execute($resume)['state']);
+        $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
+        if ($mode === 'wrong_firmware') {
+            $state['identity']['firmware_version'] = 'synthetic-unapproved';
+        } elseif ($mode === 'damaged_proof') {
+            $state['identity']['firmware_version'] = json_decode($snapshot, true)['firmware_version'];
+            $verification = DB::table('target_evidence')->where('manifest_id', $manifest)->where('phase', 'firmware_verification')->first();
+            DB::table('target_evidence')->insert(['id' => (string) Str::ulid(), 'manifest_id' => $manifest, 'phase' => 'firmware_verification', 'document' => $verification->document, 'content_hash' => str_repeat('0', 64), 'recorded_at' => now()]);
+        } elseif ($mode === 'wrong_identity') {
+            $state['identity']['mac_address'] = '020000000099';
+        }
+        DB::table('replay_target_states')->where('workflow_id', $target['run'])->update(['state' => json_encode($state)]);
+        app(Telemetry::class)->scheduleNext($target['run']);
+        app(WorkflowScheduler::class)->run(DB::table('workflow_actions')->where('operation', 'sample')->where('state', 'pending')->value('id'));
+        $sample = app(Telemetry::class)->document(DB::table('telemetry_samples')->orderByDesc('sequence')->first());
+        $this->assertSame($warning === null, $sample['complete']);
+        if ($warning === null) {
+            $this->assertNotContains('firmware_conflict', $sample['warnings']);
+            $this->assertSame('synthetic-2.0', $sample['target_identity']['firmware_version']);
+            $evaluation = json_decode(DB::table('test_evaluations')->orderByDesc('recorded_at')->value('document'), true);
+            $this->assertFalse($evaluation['inputs']['configuration_proof']['verified'], 'Firmware proof does not replace the missing profile-bound settings contract.');
+        } else {
+            $this->assertContains($warning, $sample['warnings']);
+        }
+        $this->assertSame($snapshot, DB::table('workflow_runs')->where('id', $target['run'])->value('target_snapshot'));
+        $this->assertSame($observations, DB::table('miner_observations')->orderBy('id')->get()->toJson());
     }
 
     public function test_unapproved_firmware_cannot_credit_timing(): void

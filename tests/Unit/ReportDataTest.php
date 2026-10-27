@@ -53,6 +53,36 @@ class ReportDataTest extends TestCase
         ReportData::validate($data);
     }
 
+    #[DataProvider('savedVersions')]
+    public function test_retained_evaluator_and_parser_versions_remain_readable(string $evaluator, string $parser): void
+    {
+        $data = $this->reportData();
+        $data['evaluation']['value']['evaluator_version'] = $evaluator;
+        $data['components'][] = ['schema_version' => 'component-evidence-1.0', 'parser_version' => $parser, 'facts' => []];
+        $this->assertSame($evaluator, ReportData::project($data, 'customer')['evaluation']['value']['evaluator_version']);
+        $this->assertSame($parser, ReportData::project($data, 'customer')['components'][0]['parser_version']);
+    }
+
+    public static function savedVersions(): array
+    {
+        return [['evaluator-1.0', 'asicrs-components-1.0'], ['evaluator-1.1', 'asicrs-components-1.1'], ['evaluator-1.2', 'asicrs-components-1.2'], ['evaluator-1.3', 'asicrs-components-1.3'], ['evaluator-1.3', 'asicrs-components-1.4'], ['evaluator-1.3', 'asicrs-components-1.5']];
+    }
+
+    #[DataProvider('unknownVersions')]
+    public function test_unknown_evaluator_and_parser_versions_are_rejected(string $evaluator, string $parser): void
+    {
+        $data = $this->reportData();
+        $data['evaluation']['value']['evaluator_version'] = $evaluator;
+        $data['components'][] = ['schema_version' => 'component-evidence-1.0', 'parser_version' => $parser, 'facts' => []];
+        $this->expectException(\InvalidArgumentException::class);
+        ReportData::validate($data);
+    }
+
+    public static function unknownVersions(): array
+    {
+        return [['evaluator-99.0', 'asicrs-components-1.0'], ['evaluator-1.0', 'asicrs-components-99.0']];
+    }
+
     public function test_unknown_unavailable_blocked_and_not_applicable_remain_distinct(): void
     {
         $data = $this->reportData();

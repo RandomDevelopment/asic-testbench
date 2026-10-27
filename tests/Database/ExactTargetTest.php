@@ -16,7 +16,6 @@ use App\Infrastructure\MinerAgent\ReplayMutations;
 use App\Livewire\WorkflowIndex;
 use App\Models\User;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
@@ -25,17 +24,18 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
+use Tests\Support\ReusesDatabaseSchema;
 use Tests\Support\WorkflowFixtures;
 use Tests\TestCase;
 
 class ExactTargetTest extends TestCase
 {
+    use ReusesDatabaseSchema;
     use WorkflowFixtures;
 
     protected function setUp(): void
     {
         parent::setUp();
-        Artisan::call('migrate:fresh', ['--force' => true]);
         Queue::fake();
     }
 
@@ -871,32 +871,38 @@ class ExactTargetTest extends TestCase
 
     public function test_identity_registry_is_locked_during_initial_and_final_guard_checks(): void
     {
+        // Lock probes must not consume the application clock used by deadline tests.
         Carbon::setTestNow(Carbon::createFromTimestampMs(Carbon::now()->getTimestampMs()));
-        $target = $this->workflow();
-        $service = app(ExactTargets::class);
-        $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
-        $leases = new class extends WorkflowLeases
-        {
-            public array $unlocked = [];
-
-            private int $calls = 0;
-
-            public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage, bool $allowPostStageLoss = false): mixed
+        try {
+            $target = $this->workflow();
+            $service = app(ExactTargets::class);
+            $id = $service->plan($target['actor'], $target['run'], 'resume', [], (string) Str::uuid());
+            $leases = new class extends WorkflowLeases
             {
-                if (in_array(++$this->calls, [1, 5], true)) {
-                    $probe = new Process([PHP_BINARY, base_path('tests/Fixtures/probe-identity-lock.php')]);
-                    $probe->setTimeout(5);
-                    if ($probe->run() !== 0) {
-                        $this->unlocked[] = $this->calls;
-                    }
-                }
+                public array $unlocked = [];
 
-                return parent::run($claimId, $macFence, $slotFence, $stage, $allowPostStageLoss);
-            }
-        };
-        $this->app->instance(WorkflowLeases::class, $leases);
-        $this->assertSame('verified', $service->execute($id)['state']);
-        $this->assertSame([], $leases->unlocked);
+                private int $calls = 0;
+
+                public function run(string $claimId, int $macFence, int $slotFence, \Closure $stage, bool $allowPostStageLoss = false): mixed
+                {
+                    if (in_array(++$this->calls, [1, 5], true)) {
+                        $probe = new Process([PHP_BINARY, base_path('tests/Fixtures/probe-identity-lock.php')]);
+                        $probe->setTimeout(5);
+                        if ($probe->run() !== 0) {
+                            $this->unlocked[] = $this->calls;
+                        }
+                    }
+
+                    return parent::run($claimId, $macFence, $slotFence, $stage, $allowPostStageLoss);
+                }
+            };
+            $this->app->instance(WorkflowLeases::class, $leases);
+            $result = $service->execute($id);
+            $this->assertSame('verified', $result['state'], json_encode($result, JSON_THROW_ON_ERROR));
+            $this->assertSame([], $leases->unlocked);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_scheduler_budget_prevents_a_command_after_its_original_deadline(): void

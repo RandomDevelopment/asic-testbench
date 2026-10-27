@@ -4,10 +4,12 @@ namespace App\Application;
 
 use App\Domain\CanonicalJson;
 use App\Domain\ComponentEvidence;
+use App\Domain\TelemetrySample;
 use App\Domain\WorkflowFailure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class Components
 {
@@ -28,8 +30,11 @@ class Components
             if ($action !== null && ($sample->action_id !== $action->id || $sample->workflow_id !== $action->workflow_id || $sample->workflow_version !== $action->workflow_version)) {
                 throw new WorkflowFailure('stale');
             }
+            if ($action !== null && ($sample->parser_version !== TelemetrySample::PARSER || $sample->schema_version !== TelemetrySample::VERSION)) {
+                throw new WorkflowFailure('unsupported');
+            }
             $run = DB::table('workflow_runs')->where('id', $sample->workflow_id)->first();
-            if ($run === null || $sample->profile_version_id !== $run->profile_version_id || ! in_array($sample->ordering, ['ordered', 'duplicate', 'conflicting', 'out_of_order'], true)) {
+            if ($run === null || $run->id !== $sample->workflow_id || $sample->profile_version_id !== $run->profile_version_id || ! in_array($sample->ordering, ['ordered', 'duplicate', 'conflicting', 'out_of_order'], true)) {
                 throw new WorkflowFailure('malformed_result');
             }
             if ($action !== null && ($run->version !== $action->workflow_version || $run->outcome !== null || ! in_array($run->state, ['resuming', 'stabilizing', 'testing'], true))) {
@@ -86,9 +91,13 @@ class Components
             throw new WorkflowFailure('unsupported');
         }
         try {
-            $document = json_decode($row->document, true, flags: JSON_THROW_ON_ERROR);
+            $shape = CanonicalJson::decode($row->document, false);
+            $document = json_decode($row->document, true, 32, JSON_THROW_ON_ERROR);
         } catch (\JsonException $failure) {
             throw new WorkflowFailure('malformed_result', previous: $failure);
+        }
+        if (! is_object($shape) || ! is_array($shape->facts ?? null) || array_filter($shape->facts, fn ($fact) => ! is_object($fact)) || ! is_object($shape->groups ?? null) || ! is_array($shape->warnings ?? null) || ! is_object($shape->location ?? null) || ! is_object($shape->location->identify_light ?? null) || ! is_array($shape->location->warnings ?? null)) {
+            throw new WorkflowFailure('malformed_result');
         }
         if (! is_array($document) || ! is_array($document['facts'] ?? null) || ! array_is_list($document['facts']) || ! is_array($document['location']['identify_light'] ?? null)) {
             throw new WorkflowFailure('malformed_result');
@@ -126,7 +135,11 @@ class Components
             }
         }
         if ($row->parser_version === ComponentEvidence::PARSER) {
-            $policy ??= app(Profiles::class)->configuration($run->profile_version_id)['test_policy'];
+            try {
+                $policy ??= app(Profiles::class)->configuration($run->profile_version_id)['test_policy'];
+            } catch (ValidationException $failure) {
+                throw new WorkflowFailure('malformed_result', previous: $failure);
+            }
             $expected = ComponentEvidence::parse($raw->raw, $raw->source_at_ms, $measurement['collected_at_ms'], $policy['max_gap_seconds'] * 1000, $sample->ordering);
             $expected += ['raw_ref' => 'telemetry-artifacts/'.$raw->id, 'sample_id' => $sample->id, 'profile_version_id' => $sample->profile_version_id, 'agent_version' => $raw->agent_version, 'source_class' => $raw->source_class];
             if (CanonicalJson::encode($document) !== CanonicalJson::encode($expected)) {
@@ -145,7 +158,7 @@ class Components
             throw new WorkflowFailure('malformed_result');
         }
         $row = DB::table('component_evidence')->where('id', substr($reference['ref'], strlen('component-evidence/')))->where('sample_id', $sampleId)->first();
-        if ($row === null || $row->content_hash !== ($reference['sha256'] ?? null)) {
+        if ($row === null || $reference['ref'] !== 'component-evidence/'.$row->id || $row->sample_id !== $sampleId || $row->content_hash !== ($reference['sha256'] ?? null)) {
             throw new WorkflowFailure('malformed_result');
         }
         $this->document($row);

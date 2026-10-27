@@ -11,7 +11,7 @@
         "fast",
         "full"
       ],
-      "shards": 4,
+      "shards": 8,
       "estimated_minutes_per_shard": 2
     },
     {
@@ -28,38 +28,20 @@
       "groups": [
         "full"
       ],
-      "shards": 6,
+      "shards": 30,
       "estimated_minutes_per_shard": 2
     },
     {
-      "id": "format",
+      "id": "quality",
       "groups": [
         "fast",
         "full"
       ],
       "shards": 1,
-      "estimated_minutes_per_shard": 1
+      "estimated_minutes_per_shard": 2
     },
     {
       "id": "analyse",
-      "groups": [
-        "fast",
-        "full"
-      ],
-      "shards": 1,
-      "estimated_minutes_per_shard": 1
-    },
-    {
-      "id": "syntax",
-      "groups": [
-        "fast",
-        "full"
-      ],
-      "shards": 1,
-      "estimated_minutes_per_shard": 1
-    },
-    {
-      "id": "policy",
       "groups": [
         "fast",
         "full"

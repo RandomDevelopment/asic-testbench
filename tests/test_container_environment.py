@@ -2,6 +2,7 @@ import json
 """Static container safety checks precede lifecycle execution."""
 from pathlib import Path
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -15,11 +16,12 @@ class ContainerEnvironment(unittest.TestCase):
             root = Path(directory)
             scripts = root / 'scripts/testing'
             scripts.mkdir(parents=True)
-            (scripts / 'containers.sh').write_text((ROOT / 'scripts/testing/containers.sh').read_text())
-            (scripts / 'remove-images.sh').write_text((ROOT / 'scripts/testing/remove-images.sh').read_text())
+            for name in ('containers.sh', 'identity.sh', 'remove-images.sh', 'cleanup-timing.sh',
+                         'container-probe.php', 'queue-timeout.php', 'agent-probe.php'):
+                (scripts / name).write_text((ROOT / 'scripts/testing' / name).read_text())
             (scripts / 'remove-images.sh').chmod(0o755)
             runner = scripts / 'run.sh'
-            runner.write_text('#!/bin/sh\nexit 0\n')
+            runner.write_text('#!/bin/sh\n[ "$*" = "unit tests/Unit/TestDatabaseGuardTest.php" ] || exit 19\n')
             runner.chmod(0o755)
             parent = root / 'shared-parent'
             parent.touch()
@@ -42,6 +44,9 @@ exit 0
 ''')
             docker.chmod(0o755)
             env = dict(os.environ, PATH=f'{root}:{os.environ["PATH"]}',
+                       GITHUB_REPOSITORY='RandomDevelopment/asic-testbench',
+                       GITHUB_RUN_ID='12345678901', GITHUB_RUN_ATTEMPT='12',
+                       CI_FLEET_TASK='containers', CI_FLEET_SHARD_INDEX='2', CI_FLEET_SHARD_TOTAL='3',
                        SOURCE_REVISION='cache-proof', MOCK_PARENT=str(parent),
                        MOCK_REMOVED=str(root / 'removed'), MOCK_DATABASE=str(root / 'database'))
             result = subprocess.run(['bash', str(scripts / 'containers.sh'), 'persistence'],
@@ -51,6 +56,8 @@ exit 0
             self.assertTrue((root / 'removed').exists())
             result_file, = (root / 'artifacts/containers').glob('*/result.json')
             self.assertEqual(json.loads(result_file.read_text())['cleanup_exit_code'], 0)
+            self.assertLessEqual(len(result_file.parent.name), 63)
+            self.assertIn('-12345678901-12-containers-2of3-', result_file.parent.name)
 
     def test_every_built_image_has_project_identity_in_its_metadata(self):
         for name in ('compose.yaml', 'compose.test.yaml', 'compose.ci.yaml'):
@@ -71,6 +78,9 @@ exit 0
         for service in ('web', 'worker', 'scheduler', 'database', 'proxy', 'miner-agent', 'firmware-worker'):
             self.assertIn('  '+service+':', compose)
         self.assertIn('profiles: [disabled-adapters]', compose)
+        disabled = compose.split('  firmware-worker:\n', 1)[1].split('\nvolumes:', 1)[0]
+        for private in ('*application', 'environment:', 'volumes:', 'DB_PASSWORD', 'APP_KEY'):
+            self.assertNotIn(private, disabled)
         self.assertIn('internal: true', compose)
         for unsafe in ('container_name:', 'network_mode: host', 'privileged:', 'devices:', 'ports:', 'external:', '/var/run/docker.sock'):
             self.assertNotIn(unsafe, compose)
@@ -84,9 +94,23 @@ exit 0
         self.assertIn('COPY public /workspace/public', proxy)
         nginx = (ROOT / 'docker/nginx.conf').read_text()
         self.assertIn('try_files $uri /index.php?$query_string;', nginx)
-        self.assertIn('resolver 127.0.0.11 valid=5s ipv6=off;', nginx)
-        self.assertIn('fastcgi_pass $web_upstream;', nginx)
+        self.assertIn('fastcgi_pass unix:/run/testbench-fpm/php-fpm.sock;', nginx)
         self.assertIn('access_log /dev/stdout combined if=$loggable;', nginx)
+
+    def test_fastcgi_socket_is_shared_only_by_web_and_read_only_proxy(self):
+        fpm = (ROOT / 'docker/php-fpm.conf').read_text()
+        self.assertIn('listen = /run/testbench-fpm/php-fpm.sock', fpm)
+        self.assertIn('listen.mode = 0660', fpm)
+        self.assertNotRegex(fpm, r'listen\s*=\s*(?:\d|\[|[a-zA-Z])')
+        compose = (ROOT / 'compose.yaml').read_text()
+        web = compose.split('  web:\n', 1)[1].split('  worker:\n', 1)[0]
+        proxy = compose.split('  proxy:\n', 1)[1].split('  miner-agent:\n', 1)[0]
+        self.assertIn('fpm-socket:/run/testbench-fpm', web)
+        self.assertIn('fpm-socket:/run/testbench-fpm:ro', proxy)
+        self.assertIn('group_add: ["65534"]', proxy)
+        self.assertNotIn('fpm-socket', compose.split('services:\n', 1)[0])
+        for name in ('Dockerfile', 'Dockerfile.proxy'):
+            self.assertIn('/run/testbench-fpm', (ROOT / name).read_text())
 
     def test_runtime_is_pinned_and_non_root(self):
         dockerfile = (ROOT / 'Dockerfile').read_text()
@@ -94,6 +118,34 @@ exit 0
         self.assertIn('USER 65534:65534', dockerfile)
         self.assertIn('composer install', dockerfile)
         self.assertIn('--no-dev', dockerfile)
+
+    def test_runtime_payload_excludes_project_development_and_build_tools(self):
+        dockerfile = (ROOT / 'Dockerfile').read_text()
+        runtime = dockerfile.split(' AS runtime\n', 1)[1]
+        for forbidden in ('COPY . .', 'apk add', 'composer install', 'COPY scripts', 'COPY docs',
+                          'COPY tests/Unit', 'COPY tests/Database', '/usr/local/bin/composer'):
+            self.assertNotIn(forbidden, runtime)
+        self.assertIn('COPY --from=build /workspace/vendor', runtime)
+        self.assertIn('COPY tests/fixtures/s21/healthy-pass.json', runtime)
+        self.assertNotIn('scripts/testing', (ROOT / 'Dockerfile.agent').read_text())
+
+    def test_php_security_baseline_covers_every_runtime_and_composer_metadata(self):
+        composer = json.loads((ROOT / 'composer.json').read_text())
+        lock = json.loads((ROOT / 'composer.lock').read_text())
+        baseline = composer['config']['platform']['php']
+        self.assertGreaterEqual(tuple(map(int, baseline.split('.'))), (8, 5, 12))
+        self.assertEqual(composer['require']['php'], '^' + baseline)
+        self.assertEqual(lock['platform']['php'], composer['require']['php'])
+        self.assertEqual(lock['platform-overrides']['php'], baseline)
+        bases = []
+        for name in ('Dockerfile', 'Dockerfile.agent', 'Dockerfile.test'):
+            source = (ROOT / name).read_text()
+            base = source.splitlines()[0].split()[1]
+            self.assertRegex(base, rf'^php:{re.escape(baseline)}-fpm-alpine@sha256:[a-f0-9]{{64}}$')
+            bases.append(base)
+            if name != 'Dockerfile.agent':
+                self.assertRegex(source, r'COPY --from=composer:[^\s]+@sha256:[a-f0-9]{64} /usr/bin/composer ')
+        self.assertEqual(len(set(bases)), 1)
 
     def test_replay_agent_has_its_own_secret_free_read_only_package(self):
         compose = (ROOT / 'compose.yaml').read_text().split('  miner-agent:\n', 1)[1].split('  firmware-worker:\n', 1)[0]
@@ -110,7 +162,8 @@ exit 0
         self.assertNotIn('vendor', dockerfile)
         for path in ['!Dockerfile.agent', '!miner-agent/**']:
             self.assertIn(path, (ROOT / '.dockerignore').read_text())
-        self.assertIn('php scripts/testing/agent-probe.php', (ROOT / 'scripts/testing/containers.sh').read_text())
+        self.assertIn('miner-agent php /dev/stdin < scripts/testing/agent-probe.php',
+                      (ROOT / 'scripts/testing/containers.sh').read_text())
 
     def test_queue_timeout_and_persistence_modes_run_separate_checks(self):
         for mode, image_status in [('runtime', 0), ('persistence', 0), ('persistence', 7)]:
@@ -118,11 +171,12 @@ exit 0
                 root = Path(directory)
                 scripts = root / 'scripts/testing'
                 scripts.mkdir(parents=True)
-                (scripts / 'containers.sh').write_text((ROOT / 'scripts/testing/containers.sh').read_text())
-                (scripts / 'remove-images.sh').write_text((ROOT / 'scripts/testing/remove-images.sh').read_text())
+                for name in ('containers.sh', 'identity.sh', 'remove-images.sh', 'cleanup-timing.sh',
+                             'container-probe.php', 'queue-timeout.php', 'agent-probe.php'):
+                    (scripts / name).write_text((ROOT / 'scripts/testing' / name).read_text())
                 (scripts / 'remove-images.sh').chmod(0o755)
                 runner = scripts / 'run.sh'
-                runner.write_text('#!/bin/sh\nexit 0\n')
+                runner.write_text('#!/bin/sh\n[ "$*" = "unit tests/Unit/TestDatabaseGuardTest.php" ] || exit 19\n')
                 runner.chmod(0o755)
                 docker = root / 'docker'
                 docker.write_text('''#!/bin/sh
@@ -134,7 +188,7 @@ case "$*" in
     fi
     for tag; do :; done
     echo "Error response from daemon: No such image: $tag" >&2; exit 1;;
-  *"queue-timeout.php work"*) exit 137;;
+  *"exec -T web php /dev/stdin work"*) exit 137;;
   *"ps -q database"*)
     if [ -f "$MOCK_STATE" ]; then echo replacement; else touch "$MOCK_STATE"; echo original; fi;;
 esac
@@ -150,8 +204,13 @@ esac
                 metadata = json.loads(artifacts[0].read_text())
                 self.assertEqual(metadata['cleanup_exit_code'], 1 if image_status else 0)
                 calls = (root / 'docker.log').read_text()
-                self.assertEqual('queue-timeout.php work' in calls, mode == 'runtime')
+                self.assertEqual('exec -T web php /dev/stdin work' in calls, mode == 'runtime')
                 self.assertEqual('rm -f -v database' in calls, mode == 'persistence')
+                cleanup_calls = calls.splitlines()
+                down = next(i for i, call in enumerate(cleanup_calls) if 'down --remove-orphans' in call)
+                for marker in ('cleanup-start ', 'cleanup-finish '):
+                    self.assertEqual(sum(line.startswith(marker) for line in result.stderr.splitlines()),
+                                     len(cleanup_calls[down:]), result.stderr)
 
 
 if __name__ == '__main__':

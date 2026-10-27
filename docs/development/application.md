@@ -4,7 +4,7 @@ The application is Laravel. The bootstrap comes from `laravel/laravel` revision 
 
 ## Supported tools
 
-The selected framework is Laravel 13.35.0. [Laravel 13 release requirements](https://laravel.com/docs/13.x/releases) and the framework's Composer manifest require PHP 8.3 or later. The skeleton uses PHPUnit 12.5. PHP 8.5.11, Composer 2.10.3, and PHPUnit 12.5 meet those constraints. Composer resolves and locks transitive dependencies against PHP 8.5.11.
+The selected framework is Laravel 13.35.0. [Laravel 13 release requirements](https://laravel.com/docs/13.x/releases) and the framework's Composer manifest require PHP 8.3 or later. The skeleton uses PHPUnit 12.5. The application requires PHP 8.5.12 or later in the PHP 8 series. PHP 8.5.12, Composer 2.10.3, and PHPUnit 12.5 are the selected baseline. Composer resolves and locks transitive dependencies against PHP 8.5.12.
 
 Node 24.21.0 is an LTS release. Playwright 1.64.0 requires Node 20 or later. These are the selected browser tooling versions for the later shell issue. The foundation has no JavaScript assets and does not install unused frontend tools.
 
@@ -15,6 +15,8 @@ Run application checks inside project containers. The host needs Bash, Docker En
 ```sh
 ./scripts/testing/run.sh health
 ./scripts/testing/run.sh unit
+./scripts/testing/run.sh application
+./scripts/testing/run.sh quality
 ./scripts/testing/run.sh test
 ./scripts/testing/run.sh database
 ./scripts/testing/run.sh test --filter HealthTest
@@ -28,7 +30,7 @@ The `.env.example` contains invalid database credentials on purpose. The test ru
 
 ## Database lifecycle
 
-Every invocation creates a random run token and a unique Compose project. Database-backed commands first run the isolation unit suite without MariaDB. Only passing guards permit startup of a newly created MariaDB service with a tmpfs data directory. The database and user names contain only letters and digits, so MariaDB grants cannot interpret underscore or percent wildcards. The root credential is generated for that container only.
+Every invocation creates a random run token and a unique Compose project. Database-backed commands first run `tests/Unit/TestDatabaseGuardTest.php` without MariaDB. The separate `application` command runs all unit/feature coverage once against disposable MariaDB. Only passing guards permit startup of a newly created MariaDB service with a tmpfs data directory. The database and user names contain only letters and digits, so MariaDB grants cannot interpret underscore or percent wildcards. The root credential is generated for that container only.
 
 The PHP guard rejects a non-MariaDB driver, external hostname, socket, URL override, unexpected port, empty password, root user, or database/user name inconsistent with the token. Laravel tests check the resolved connection before a database operation. Tests verify literal grants and transaction rollback. Fixture migration tests migrate up, repeat, migrate down, and rebuild.
 
@@ -43,6 +45,10 @@ Use `tests/Unit` for logic without Laravel or database connections, `tests/Featu
 Use `App\Domain` for domain rules, `App\Application` for application services, `App\Infrastructure` for adapters, `App\Jobs` for bounded jobs, and `App\Livewire` for browser components when those implementations exist. Empty feature classes and placeholder services are unnecessary.
 
 The existing `tests/fixtures` corpus is replay evidence with its own manifest and redaction contract. Never copy executable archived implementations into the application. Synthetic fixtures prove software behavior only.
+
+Data-only workflow, duplicate-detection and exact-target tests use `Tests\Support\ReusesDatabaseSchema`. It runs the normal migrations once per test class, then uses Laravel's `DatabaseTruncation` before each later case. It restores both migration-seeded registry lock rows and clears the migration/table cache at class boundaries. Every case still starts with empty application tables and the original seed rows. The fixture opens no surrounding transaction, so real commits, independent connection reads and concurrency probes keep their existing meaning. Migration, schema-change and other database tests retain their fresh rebuilds. Use this fixture only for classes that do not change the schema.
+
+The fixture regression compares fresh data with two subsequent resets, including altered registry rows, independent-connection visibility, unchanged trigger definitions and restored foreign-key enforcement. This test setup change is intended to reduce repeated DDL under the existing CI budget. Canonical PHP 8.5/MariaDB timings and complete cleanup/verification evidence are required before claiming a budget improvement. It does not approve the separate thirty-shard producer proposal or change any deadline.
 
 ## Behavior test evidence
 

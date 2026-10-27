@@ -1,8 +1,11 @@
 <?php
 
+use App\Application\FirmwareTransitions;
 use App\Http\Controllers\ReportDownloadController;
 use App\Http\Controllers\SessionController;
+use App\Livewire\Administration;
 use App\Livewire\Bench;
+use App\Livewire\FirmwareCatalogView;
 use App\Livewire\Inventory;
 use App\Livewire\ProfileEditor;
 use App\Livewire\WorkflowIndex;
@@ -17,15 +20,22 @@ Route::post('/login', [SessionController::class, 'store'])->middleware('guest');
 Route::post('/logout', [SessionController::class, 'destroy'])->middleware('auth');
 Route::middleware('auth')->group(function () {
     Route::redirect('/', '/bench');
+    Route::get('/administration', Administration::class)->middleware('can:administrative-configuration')->name('administration');
     Route::get('/bench', Bench::class)->name('bench');
     Route::get('/profiles', ProfileEditor::class)->name('profiles');
+    Route::get('/firmware-catalog', FirmwareCatalogView::class)->middleware('can:administrative-configuration')->name('firmware-catalog');
     Route::get('/inventory', Inventory::class)->name('inventory');
     Route::get('/workflows', WorkflowIndex::class)->name('workflows');
     Route::get('/reports/{report}/artifacts/{audience}/{format}', ReportDownloadController::class)
         ->whereUlid('report')->whereIn('audience', ['customer', 'internal'])->whereIn('format', ['text', 'pdf'])->name('reports.download');
+    Route::get('/workflows/{workflow}/firmware/diagnostics', function (string $workflow) {
+        $bundle = app(FirmwareTransitions::class)->diagnosticBundle(auth()->user(), $workflow);
+
+        return response()->json($bundle)->header('Content-Disposition', 'attachment; filename="firmware-'.$workflow.'.json"')->header('X-Content-Type-Options', 'nosniff');
+    })->whereUlid('workflow')->name('workflow.firmware.diagnostics');
     Route::get('/workflows/{workflow}/samples/{sample}/raw', function (string $workflow, string $sample) {
         $row = DB::table('telemetry_samples')->where('workflow_id', $workflow)->where('id', $sample)->first();
-        abort_unless($row !== null, 404);
+        abort_unless($row !== null && $row->id === $sample && $row->workflow_id === $workflow, 404);
         $artifact = DB::table('telemetry_artifacts')
             ->join('workflow_actions', 'workflow_actions.id', '=', 'telemetry_artifacts.action_id')
             ->where('telemetry_artifacts.id', $row->artifact_id)
@@ -34,13 +44,13 @@ Route::middleware('auth')->group(function () {
             ->where('workflow_actions.workflow_id', $workflow)
             ->where('workflow_actions.workflow_version', $row->workflow_version)
             ->where('workflow_actions.operation', 'sample')
-            ->select('telemetry_artifacts.*', 'workflow_actions.workflow_id as source_workflow_id', 'workflow_actions.workflow_version as source_workflow_version', 'workflow_actions.operation as source_operation')->first();
-        abort_unless($artifact !== null && $artifact->source_workflow_id === $row->workflow_id && $artifact->source_workflow_version === $row->workflow_version && $artifact->source_operation === 'sample' && hash_equals($artifact->content_hash, hash('sha256', $artifact->raw)), 404);
+            ->select('telemetry_artifacts.*', 'workflow_actions.id as source_action_id', 'workflow_actions.workflow_id as source_workflow_id', 'workflow_actions.workflow_version as source_workflow_version', 'workflow_actions.operation as source_operation')->first();
+        abort_unless($artifact !== null && $artifact->id === $row->artifact_id && $artifact->workflow_id === $row->workflow_id && $artifact->action_id === $row->action_id && $artifact->source_action_id === $row->action_id && $artifact->source_workflow_id === $row->workflow_id && $artifact->source_workflow_version === $row->workflow_version && $artifact->source_operation === 'sample' && hash_equals($artifact->content_hash, hash('sha256', $artifact->raw)), 404);
 
         return response($artifact->raw, 200, ['Content-Type' => 'application/octet-stream', 'Content-Disposition' => 'attachment; filename="telemetry-'.$sample.'.bin"', 'X-Content-Type-Options' => 'nosniff']);
     })->whereUlid(['workflow', 'sample'])->name('workflow.sample.raw');
-    foreach (['reports' => 'Reports', 'printers' => 'Printers', 'appliance' => 'Appliance status', 'administration' => 'Administration'] as $path => $title) {
-        Route::view('/'.$path, 'placeholder', ['title' => $title])->name($path)->middleware($path === 'administration' ? 'can:administrative-configuration' : []);
+    foreach (['reports' => 'Reports', 'printers' => 'Printers', 'appliance' => 'Appliance status'] as $path => $title) {
+        Route::view('/'.$path, 'placeholder', ['title' => $title])->name($path);
     }
 
 });
