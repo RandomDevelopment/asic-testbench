@@ -6,6 +6,8 @@ A site owns named slots. The pair of site ID and slot name is unique. A slot's n
 
 Use chronological `YYYY_MM_DD_HHMMSS` migration names. Create referenced tables before dependent tables; reverse that order on rollback. Every schema change needs MariaDB up/down/rebuild behavior tests through the disposable lifecycle. Do not use SQLite to claim MariaDB relationship or uniqueness behavior.
 
+Historical rollback tests install only their migration and its prerequisites before exercising rollback and rebuild. They must not roll back later immutable report history. The current report migration deliberately refuses destructive rollback; disposable full-schema resets use `migrate:fresh` instead. Never use that reset against an existing installation.
+
 User attribution and audit actions belong to #12. Versioned profiles belong to #13. Workflow states and events belong to #23 and #24. Telemetry and artifacts belong to #26 through #28. Firmware records belong to #33 through #40. Reports and print state belong to #41 through #48. Those issues add their own tables and behavior; this migration does not preempt them.
 
 ```sh
