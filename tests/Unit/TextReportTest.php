@@ -57,4 +57,13 @@ class TextReportTest extends TestCase
         $this->assertStringContainsString('FAIL', $bytes);
         $this->assertStringContainsString($data['supersedes_id'], $bytes);
     }
+
+    public function test_control_characters_in_diagnostic_keys_cannot_inject_report_lines(): void
+    {
+        $data = $this->reportData();
+        $data['internal']["note\nrun.outcome"] = 'FAIL';
+        $bytes = TextReport::render($data, 'internal');
+        $this->assertStringNotContainsString("\nrun.outcome: FAIL", $bytes);
+        $this->assertStringContainsString('internal.note\\nrun.outcome: FAIL', $bytes);
+    }
 }
