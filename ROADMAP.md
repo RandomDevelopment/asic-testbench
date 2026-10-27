@@ -86,7 +86,7 @@ This phase is bounded by ADR-0003, ADR-0004, and ADR-0011: firmware operations a
 
 ## Phase 5: Reports and Printing
 
-- [ ] Define deterministic report schemas.
+- [x] Define deterministic report schemas. Issue #41, [PR #113](https://github.com/RandomDevelopment/asic-testbench/pull/113). Frozen replay data and independent safety versions do not establish hardware compatibility.
 - [ ] Render text reports.
 - [ ] Render PDF reports.
 - [ ] Preserve immutable report history.

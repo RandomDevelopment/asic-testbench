@@ -64,3 +64,19 @@ tests. Existing versions retain their original contract. The initial renderer
 identifiers are `report-text-1.0` and `report-pdf-1.0`; their implementations follow
 in dependent changes. Unit fixtures are synthetic, not compatibility evidence
 for a physical miner.
+
+The schema accepts retained evaluator versions `evaluator-1.0` through
+`evaluator-1.3` and component parser versions `asicrs-components-1.0` through
+`asicrs-components-1.5`. This permits reading their saved results without
+reevaluation. Unknown versions fail closed. A later evaluator or parser needs an
+explicit report compatibility change before its output can be issued.
+
+Run the canonical checks through the disposable PHP 8.5/MariaDB lifecycle:
+
+```sh
+./scripts/testing/run.sh unit --filter Report
+./scripts/testing/run.sh database --filter ReportTest
+./scripts/testing/run.sh quality
+./scripts/testing/run.sh analyse
+python3 scripts/validate-adrs.py
+```

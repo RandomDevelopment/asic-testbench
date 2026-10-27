@@ -13,21 +13,21 @@ use App\Infrastructure\MinerAgent\ReplayTelemetry;
 use App\Jobs\GenerateReports;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\Support\TimedWorkflowFixtures;
+use Tests\Support\ReusesDatabaseSchema;
 use Tests\TestCase;
 
 class ReportTest extends TestCase
 {
+    use ReusesDatabaseSchema;
     use TimedWorkflowFixtures;
 
     protected function setUp(): void
     {
         parent::setUp();
-        Artisan::call('migrate:fresh', ['--force' => true]);
         Queue::fake();
         Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:00.000Z'));
     }
@@ -135,7 +135,7 @@ class ReportTest extends TestCase
         $id = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
         $counter = 0;
         Carbon::setTestNow(function () use (&$counter) {
-            return Carbon::createFromTimestampMs(1792044000000 + $counter++ * 1000);
+            return new \DateTimeImmutable('@'.(1792044000 + $counter++));
         });
         app(Workflows::class)->abort($target['actor'], $id, 1, (string) Str::uuid());
         Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:30.000Z'));
