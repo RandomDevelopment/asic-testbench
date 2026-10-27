@@ -9,9 +9,9 @@
     ],
     "license": "Unlicense",
     "require": {
-        "php": "^8.5",
+        "php": "^8.5.12",
         "laravel/framework": "13.35.0",
-        "livewire/livewire": "4.4.7"
+        "livewire/livewire": "4.4.8"
     },
     "require-dev": {
         "laravel/pint": "^1.27",
@@ -48,7 +48,7 @@
         "sort-packages": true,
         "allow-plugins": {},
         "platform": {
-            "php": "8.5.11"
+            "php": "8.5.12"
         }
     },
     "minimum-stability": "stable",

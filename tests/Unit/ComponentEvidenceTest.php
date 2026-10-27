@@ -131,6 +131,36 @@ class ComponentEvidenceTest extends TestCase
         }
     }
 
+    public function test_sensor_identity_errors_are_scoped_to_reporting_boards(): void
+    {
+        foreach ([
+            [[[]], 'malformed'],
+            [[['chain' => null]], 'unreadable'],
+            [[['chain' => 'bad']], 'malformed'],
+            [[['chain' => 2, 'boardId' => 3]], 'conflicting'],
+            [[['chain' => 2], ['chain' => 2]], 'conflicting'],
+        ] as [$unrelatedBoards, $state]) {
+            foreach (['chip_temp_c' => 50, 'pcb_temp_c' => 0] as $sensor => $value) {
+                $boards = [...$unrelatedBoards, ['chain' => 1, $sensor => $value]];
+                foreach ([$boards, array_reverse($boards)] as $orderedBoards) {
+                    $result = ComponentEvidence::parse(json_encode(['boards' => $orderedBoards]), 0, 0, 45000);
+                    $this->assertSame($state, $result['groups']['boards']);
+                    $this->assertSame('present', $result['groups']['sensors']);
+                    $reading = array_values(array_filter($result['facts'], fn ($fact) => $fact['field'] === 'temperature' && $fact['state'] === 'present'))[0];
+                    $this->assertSame($value, $reading['value']);
+                }
+            }
+        }
+        foreach ([[], [4000]] as $fans) {
+            $boards = [['chain' => 1, 'chip_temp_c' => 50, 'fan_rpm' => $fans], ['chain' => 1, 'boardId' => 2]];
+            foreach ([$boards, array_reverse($boards)] as $orderedBoards) {
+                $result = ComponentEvidence::parse(json_encode(['boards' => $orderedBoards]), 0, 0, 45000);
+                $this->assertSame('conflicting', $result['groups']['sensors']);
+                $this->assertSame('conflicting', $result['groups']['fans']);
+            }
+        }
+    }
+
     public function test_chip_and_sensor_groups_remain_absent_without_measurements(): void
     {
         $parsed = ComponentEvidence::parse('{"boards":[{"boardId":1,"active":true}]}', 0, 0, 45000);
@@ -139,6 +169,30 @@ class ComponentEvidenceTest extends TestCase
         $parsed = ComponentEvidence::parse('{"boards":[{"boardId":1,"asic_count":0,"chip_temp_c":null}]}', 0, 0, 45000);
         $this->assertSame('present', $parsed['groups']['chips']);
         $this->assertSame('unreadable', $parsed['groups']['sensors']);
+    }
+
+    public function test_chip_identity_errors_are_scoped_to_components_reporting_counts(): void
+    {
+        foreach (['boards', 'chains'] as $group) {
+            foreach ([[], ['chain' => null], ['chain' => 'bad'], ['chain' => 2, 'boardId' => 3]] as $unrelated) {
+                foreach (['asic_count', 'asicCount', 'chipCount', 'expectedChipCount'] as $field) {
+                    $items = [$unrelated, ['chain' => 1, $field => 0]];
+                    foreach ([$items, array_reverse($items)] as $ordered) {
+                        $parsed = ComponentEvidence::parse(json_encode([$group => $ordered]), 0, 0, 45000);
+                        $this->assertSame('present', $parsed['groups']['chips']);
+                        $counts = array_values(array_filter($parsed['facts'], fn ($fact) => $fact['field'] === ($field === 'expectedChipCount' ? 'expected_chips' : 'observed_chips') && $fact['state'] === 'present'));
+                        $this->assertSame(0, $counts[0]['value']);
+                    }
+                }
+            }
+            foreach ([['chain' => 1], ['chain' => 1, 'boardId' => 2]] as $overlap) {
+                $items = [['chain' => 1, 'asicCount' => 108], $overlap];
+                foreach ([$items, array_reverse($items)] as $ordered) {
+                    $parsed = ComponentEvidence::parse(json_encode([$group => $ordered]), 0, 0, 45000);
+                    $this->assertSame('conflicting', $parsed['groups']['chips']);
+                }
+            }
+        }
     }
 
     public function test_later_valid_fans_cannot_clear_malformed_collection_state(): void
@@ -183,6 +237,77 @@ class ComponentEvidenceTest extends TestCase
         $this->assertSame('malformed', $result['groups']['chips']);
         $result = ComponentEvidence::parse('{"boards":[{"chain":0,"fan_rpm":["bad"]}]}', 0, 0, 45000);
         $this->assertContains('$.boards[0].fan_rpm[0]:malformed', $result['warnings']);
+    }
+
+    public function test_empty_board_fan_collections_inherit_identity_errors(): void
+    {
+        foreach ([
+            [[['fan_rpm' => []]], 'malformed'],
+            [[['chain' => null, 'fan_rpm' => []]], 'unreadable'],
+            [[['chain' => 'bad', 'fan_rpm' => []]], 'malformed'],
+            [[['chain' => 0, 'boardId' => 1, 'fan_rpm' => []]], 'conflicting'],
+            [[['chain' => 0, 'fan_rpm' => []], ['chain' => 0, 'fan_rpm' => []]], 'conflicting'],
+        ] as [$boards, $state]) {
+            foreach ([false, true] as $standalone) {
+                $raw = ['boards' => $boards];
+                if ($standalone) {
+                    $raw['fans'] = [['fan' => 99, 'rpm' => 4000]];
+                }
+                $result = ComponentEvidence::parse(json_encode($raw), 0, 0, 45000);
+                $this->assertSame($state, $result['groups']['fans']);
+                $this->assertEmpty(array_filter($result['facts'], fn ($fact) => $fact['kind'] === 'fan' && str_starts_with($fact['component'], 'board/')));
+            }
+        }
+        foreach ([['boards' => [['chain' => 0, 'fan_rpm' => []]]], ['boards' => [['chain' => 0, 'active' => 'bad', 'fan_rpm' => []]]], ['boards' => [[]], 'fans' => [['fan' => 99, 'rpm' => 4000]]]] as $raw) {
+            $this->assertSame('present', ComponentEvidence::parse(json_encode($raw), 0, 0, 45000)['groups']['fans']);
+        }
+    }
+
+    public function test_fan_identity_errors_are_scoped_to_reporting_boards(): void
+    {
+        foreach ([
+            [[[]], 'malformed'],
+            [[['chain' => null]], 'unreadable'],
+            [[['chain' => 'bad']], 'malformed'],
+            [[['chain' => 2, 'boardId' => 3]], 'conflicting'],
+            [[['chain' => 2], ['chain' => 2]], 'conflicting'],
+        ] as [$unrelatedBoards, $state]) {
+            foreach ([[], [4000]] as $fans) {
+                $boards = [...$unrelatedBoards, ['chain' => 1, 'fan_rpm' => $fans]];
+                foreach ([$boards, array_reverse($boards)] as $orderedBoards) {
+                    $result = ComponentEvidence::parse(json_encode(['boards' => $orderedBoards]), 0, 0, 45000);
+                    $this->assertSame($state, $result['groups']['boards']);
+                    $this->assertSame('present', $result['groups']['fans']);
+                }
+            }
+        }
+        foreach ([[], [4000]] as $fans) {
+            $boards = [['chain' => 1], ['chain' => 1, 'fan_rpm' => $fans]];
+            foreach ([$boards, array_reverse($boards)] as $orderedBoards) {
+                $result = ComponentEvidence::parse(json_encode(['boards' => $orderedBoards]), 0, 0, 45000);
+                $this->assertSame('conflicting', $result['groups']['fans']);
+            }
+        }
+    }
+
+    public function test_conflicting_alias_candidates_taint_overlapping_fan_reporters(): void
+    {
+        foreach ([['chain' => 1, 'boardId' => 2], ['chain' => 2, 'boardId' => 1], ['chainId' => 1, 'boardId' => 2], ['chain' => null, 'boardId' => 1]] as $ambiguous) {
+            foreach ([[], [4000]] as $fans) {
+                $boards = [['chain' => 1, 'fan_rpm' => $fans], $ambiguous];
+                foreach ([$boards, array_reverse($boards)] as $orderedBoards) {
+                    $result = ComponentEvidence::parse(json_encode(['boards' => $orderedBoards]), 0, 0, 45000);
+                    $this->assertSame('conflicting', $result['groups']['fans']);
+                    $ids = array_filter($result['facts'], fn ($fact) => $fact['field'] === 'id' && $fact['state'] === 'conflicting');
+                    $this->assertCount(1, $ids);
+                    $this->assertNull(array_values($ids)[0]['value']);
+                    foreach (array_filter($result['facts'], fn ($fact) => $fact['kind'] === 'fan') as $fan) {
+                        $this->assertSame('conflicting', $fan['state']);
+                        $this->assertNull($fan['value']);
+                    }
+                }
+            }
+        }
     }
 
     public function test_unusable_board_identity_taints_derived_measurements(): void
@@ -240,6 +365,46 @@ class ComponentEvidenceTest extends TestCase
             $this->assertSame(false, $parsed['location']['identify_light']['value']);
             $this->assertNotEmpty($parsed['location']['warnings']);
             $this->assertSame('absent', ComponentEvidence::parse('{}', 0, 0, 45000, $ordering)['location']['identify_light']['state']);
+        }
+    }
+
+    public function test_standalone_fan_identity_errors_taint_only_their_own_facts(): void
+    {
+        $reading = ['rpm' => 4000, 'required' => true, 'status' => 'running'];
+        foreach ([
+            [[$reading], 'malformed'],
+            [[['fan' => null] + $reading], 'unreadable'],
+            [[['fan' => 'bad'] + $reading], 'malformed'],
+            [[['fan' => 0] + $reading, ['fan' => 0, 'rpm' => 0, 'required' => false, 'status' => 'failed']], 'conflicting'],
+        ] as [$fans, $state]) {
+            foreach ([$fans, array_reverse($fans)] as $ordered) {
+                foreach ([false, true] as $wrapped) {
+                    $data = ['fans' => [...$ordered, ['fan' => 99, 'rpm' => 0, 'required' => false, 'status' => 'running']]];
+                    $raw = $wrapped ? ['apiVersion' => 'synthetic-miner-status-v1', 'minerStatus' => $data] : $data;
+                    $result = ComponentEvidence::parse(json_encode($raw), 1000, 1000, 45000);
+                    $this->assertSame($state, $result['groups']['fans']);
+                    $facts = array_filter($result['facts'], fn ($fact) => $fact['kind'] === 'fan' && $fact['component'] !== 'fan/99' && $fact['field'] !== 'id');
+                    $this->assertNotEmpty($facts);
+                    foreach ($facts as $fact) {
+                        $this->assertSame($state, $fact['state']);
+                        $this->assertNull($fact['value']);
+                        $this->assertSame(1000, $fact['source_at_ms']);
+                        $this->assertContains($fact['path'].':'.$state, $result['warnings']);
+                    }
+                    $valid = array_column(array_filter($result['facts'], fn ($fact) => $fact['component'] === 'fan/99'), null, 'field');
+                    $this->assertSame(0, $valid['rpm']['value']);
+                    $this->assertSame(false, $valid['required']['value']);
+                    $this->assertSame('present', $valid['rpm']['state']);
+                    $this->assertSame('present', $valid['required']['state']);
+                    $this->assertArrayNotHasKey('outcome', $result);
+                }
+            }
+        }
+        $empty = ComponentEvidence::parse('{"fans":[{}]}', 0, 0, 45000);
+        $this->assertSame('malformed', $empty['groups']['fans']);
+        foreach ($empty['facts'] as $fact) {
+            $this->assertSame('absent', $fact['state']);
+            $this->assertNull($fact['value']);
         }
     }
 

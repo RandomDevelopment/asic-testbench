@@ -24,6 +24,8 @@ Validation:
 
 #28 consumes immutable raw artifacts for component facts. #27 must require complete, nonconflicting saved evidence before PASS, record evaluator versions, and freeze terminal faults independently of #29's final-pause safety work.
 
+A nonempty reported fault list cannot earn healthy timing credit, even when mining, power, hashrate and shares look healthy. The normalized sample and raw fault values remain intact; parser completeness means readable evidence, not healthy hardware. This sampling gate does not classify a vendor string as a hardware diagnosis. The deterministic evaluator owns supported fault classification and immediate terminal transitions before timing is credited.
+
 Timing append atomically rechecks the action token/deadline and cancellation state. A cancelled worker cannot append interval state after retaining raw capture evidence. Missing or incompatible required source API provenance makes a sample incomplete. Artifact references must match the workflow, operation and immutable read bytes. Both replay reads share the original bounded action deadline.
 
 Exhausted or expired sampling/evaluation reads use the existing fenced failure finalization and freeze BLOCKED with safety pending. Their action results retain the actual timeout/error codes; no hardware fault or safety success is invented. Lost target ownership still requires reviewed recovery.
@@ -40,7 +42,7 @@ Committed sampling watchdogs freeze exact sample and component references and ha
 
 Cadence follows immutable raw-capture collection time, independent of later interpretation insertion time. Replay selection follows the first action's frozen sample_at_ms, independent of retry due_at changes. Normalized empty pools come from the hash-verified fake configuration; nonempty decrypted pool details are redacted before persistence and remain unreadable; the corpus pool remains in source_payload and provenance labels the distinction.
 
-Sample completeness requires unchanged approved firmware and pool/worker evidence matching both its own readback and the frozen configuration. A self-consistent observation does not approve configuration drift. Firmware transitions and nonempty worker-template bindings need their owner's verified configuration contract before they can be credited. Rejected observations remain retained with explicit conflict warnings.
+Sample completeness requires firmware matching the frozen intake or a destination authenticated by the [retained transition proof](firmware-drivers.md). Telemetry uses the same proof validation as subsequent exact-target controls without rewriting the intake snapshot. Missing or damaged proof and an unapproved firmware version retain the observation with `firmware_conflict`; a damaged proof cannot approve a return to the original firmware. Pool/worker evidence must still match both its own readback and the frozen configuration. A self-consistent observation does not approve configuration drift. Nonempty configuration still needs its separately approved profile binding before timing can be credited.
 
 The recent panel orders raw captures by immutable collection time and displays the latest interpretation of each capture. Interpretation time remains labelled separately. Failed sample/evaluation stages are reconsidered during reconciliation; restored reviewed ownership permits BLOCKED finalization and independent final pause without another sample or write.
 
@@ -56,7 +58,7 @@ Reads of the current telemetry parser require its supported schema and reproduce
 
 Raw JSON duplicate object members, including escaped-equivalent names, are malformed evidence. Committed timing is recovered before a same-worker post-return timeout discards success. Generated shares accrue only over consecutive mining sample windows, remain fixed while paused, and do not catch up when a new mining window begins.
 
-Validated duplicate captures are committed sampling no-ops even when no watchdog event is needed. Late finalization and expired/exhausted restart recovery retain their sample IDs and hashes, complete the action without timing credit, and schedule ordinary fenced progress/cadence reconciliation. Failed evidence validation prevents this recovery.
+Validated duplicate captures are committed sampling no-ops even when no watchdog event is needed. Cancellation, late finalization and expired/exhausted restart recovery retain their sample IDs and hashes, complete the action without timing credit, and schedule ordinary fenced progress/cadence reconciliation. Failed evidence validation prevents this recovery.
 
 Timing freezes the accepted-share count with each observation. When `shares_must_increase` is enabled, the first valid count establishes a stabilization baseline and each subsequent qualifying observation must increase it. Flat, reset, missing or malformed counts cannot complete stabilization or extend an interval. Disabling the criterion removes this timing gate. Watchdogs retain the last saved count and never create share progression.
 

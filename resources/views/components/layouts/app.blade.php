@@ -6,7 +6,7 @@
     <title>{{ $title ?? "ASIC Testbench" }} | ASIC Testbench</title>
     @livewireStyles
     <style>
-        body { font: 1rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 75rem; padding: 1rem; color: #18212b; }
+        body { font: 1rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 75rem; padding: 1rem; color: #18212b; overflow-wrap: anywhere; }
         nav { display: flex; flex-wrap: wrap; gap: 1rem; padding-block: 1rem; border-block: 1px solid #ccd2d8; }
         a { color: #174b7a; } a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #18212b; outline-offset: 3px; }
         main { padding-block: 1rem; } label { display: block; } input, button, select { font: inherit; padding: .5rem; max-width: 100%; box-sizing: border-box; }
@@ -19,13 +19,13 @@
 <a href="#main">Skip to content</a>
 <header><h1>ASIC Testbench</h1>
 <nav aria-label="Application">
-@foreach (['bench' => 'Bench', 'inventory' => 'Inventory', 'workflows' => 'Workflows', 'profiles' => 'Profiles', 'reports' => 'Reports', 'printers' => 'Printers', 'appliance' => 'Appliance status', 'administration' => 'Administration'] as $path => $label)
+@foreach (['bench' => 'Bench', 'inventory' => 'Inventory', 'workflows' => 'Workflows', 'profiles' => 'Profiles', 'firmware-catalog' => 'Firmware catalog', 'reports' => 'Reports', 'printers' => 'Printers', 'appliance' => 'Appliance status', 'administration' => 'Administration'] as $path => $label)
     <a href="/{{ $path }}" @if(request()->is($path)) aria-current="page" @endif>{{ $label }}</a>
 @endforeach
 </nav>
 @auth<form method="post" action="/logout">@csrf<button type="submit">Log out</button></form>@endauth
 </header>
-@unless(request()->routeIs('bench', 'profiles', 'inventory'))<x-feedback />@endunless
+@unless(request()->routeIs('bench', 'profiles', 'inventory', 'firmware-catalog', 'administration'))<x-feedback />@endunless
 <main id="main">{{ $slot }}</main>
 @livewireScripts
 </body>
