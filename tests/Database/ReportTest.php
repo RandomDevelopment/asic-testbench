@@ -14,21 +14,21 @@ use App\Infrastructure\MinerAgent\ReplayTelemetry;
 use App\Jobs\GenerateReports;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Tests\Support\ReusesDatabaseSchema;
 use Tests\Support\TimedWorkflowFixtures;
 use Tests\TestCase;
 
 class ReportTest extends TestCase
 {
+    use ReusesDatabaseSchema;
     use TimedWorkflowFixtures;
 
     protected function setUp(): void
     {
         parent::setUp();
-        Artisan::call('migrate:fresh', ['--force' => true]);
         Queue::fake();
         Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:00.000Z'));
     }
@@ -136,7 +136,7 @@ class ReportTest extends TestCase
         $id = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
         $counter = 0;
         Carbon::setTestNow(function () use (&$counter) {
-            return Carbon::createFromTimestampMs(1792044000000 + $counter++ * 1000);
+            return new \DateTimeImmutable('@'.(1792044000 + $counter++));
         });
         app(Workflows::class)->abort($target['actor'], $id, 1, (string) Str::uuid());
         Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:30.000Z'));
@@ -195,6 +195,29 @@ class ReportTest extends TestCase
         }
     }
 
+    public function test_history_rejects_head_rewind_and_destructive_rollback(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        $rows = DB::table('report_versions')->orderBy('version')->get();
+        foreach ([['current_id' => $rows[0]->id], ['current_id' => null], ['safety_sequence' => 0]] as $update) {
+            try {
+                DB::table('report_heads')->where('workflow_id', $target['run'])->update($update);
+                $this->fail('Report history must not rewind.');
+            } catch (QueryException $failure) {
+                $this->assertStringContainsString('successor', $failure->getMessage());
+            }
+        }
+        $migration = require database_path('migrations/2026_10_15_020000_create_reports.php');
+        try {
+            $migration->down();
+            $this->fail('Rollback must preserve issued reports.');
+        } catch (\RuntimeException $failure) {
+            $this->assertStringContainsString('forward recovery', $failure->getMessage());
+        }
+        $this->assertSame($rows->pluck('document')->all(), DB::table('report_versions')->orderBy('version')->pluck('document')->all());
+        $this->assertSame($rows[1]->id, DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id'));
+    }
     public function test_text_artifacts_are_stable_integrity_checked_and_authorized(): void
     {
         $target = $this->abortedReport();

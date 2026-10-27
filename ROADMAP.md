@@ -1,5 +1,19 @@
 # ASIC Testbench Roadmap
 
+## Current status
+
+Reconciled on 2026-10-27 against `main` at `ce2136b` and the report-schema implementation, merged implementation PRs, and open GitHub issues. A checked item means its bounded implementation is merged. It does not mean hardware compatibility or release acceptance. Many implementation issues remain open after their PRs merged, so issue state alone does not determine completion.
+
+Phases 1 and 2 are merged. Their miner-agent, discovery, identity, and mutation paths use synthetic replay. Phase 3 is merged, including workflow, scheduling, timing, telemetry, component evidence, evaluation, and independent terminal pause in [PR #112](https://github.com/RandomDevelopment/asic-testbench/pull/112). These remain replay implementations; physical stopped-state verification is unproven.
+
+The firmware interface, profile-selected artifact catalog, synthetic HashCore/Braiins adapters, immutable transition evidence, and bounded post-transition readback are merged together in [PR #111](https://github.com/RandomDevelopment/asic-testbench/pull/111). Frozen report schemas are implemented in [PR #113](https://github.com/RandomDevelopment/asic-testbench/pull/113). Text/PDF rendering and corrections remain under review in [PR #115](https://github.com/RandomDevelopment/asic-testbench/pull/115), [#116](https://github.com/RandomDevelopment/asic-testbench/pull/116), and [#117](https://github.com/RandomDevelopment/asic-testbench/pull/117). These remain unchecked until merged.
+
+The stock Bitmain [read-only evidence parser](docs/development/stock-firmware-detection.md) and synthetic golden tests are merged in [PR #134](https://github.com/RandomDevelopment/asic-testbench/pull/134). Issue #31 remains open for reviewed captures and compatibility evidence. Saved-evidence family/distributor classification and advisory intake/profile-plan review from [issue #32](https://github.com/RandomDevelopment/asic-testbench/issues/32) are merged in [PR #137](https://github.com/RandomDevelopment/asic-testbench/pull/137). The current implementation bundle extends the replay-only firmware pipeline in #30, #33, #34, #35, #37, #38, and #39. Its [24-case replay inventory](docs/development/firmware-replay.md) also covers the remaining evidence contracts in #31, #32, and #40, whose capture-dependent acceptance work remains open. Live adapters, source-backed compatibility, firmware operations, printing, and appliance publication still require their own work and authorization.
+
+Replay bench setup and intake are merged through [issue #107](https://github.com/RandomDevelopment/asic-testbench/issues/107) and [PR #109](https://github.com/RandomDevelopment/asic-testbench/pull/109). The standalone destination-admission policy is implemented for [issue #108](https://github.com/RandomDevelopment/asic-testbench/issues/108). Live transport enforcement and threat-model linkage remain open.
+
+The PHP 8.5.12 runtime security update is merged in [PR #136](https://github.com/RandomDevelopment/asic-testbench/pull/136). The CI migration, database workload bounds, and duplicate-run reduction are merged through [PR #119](https://github.com/RandomDevelopment/asic-testbench/pull/119), [#125](https://github.com/RandomDevelopment/asic-testbench/pull/125), and [#130](https://github.com/RandomDevelopment/asic-testbench/pull/130). Bounded CI evidence refresh and cleanup failure reporting are merged in [PR #138](https://github.com/RandomDevelopment/asic-testbench/pull/138), with separate producer approval in [PR #139](https://github.com/RandomDevelopment/asic-testbench/pull/139). Their issues remain open. The threat-model draft is under review in [PR #110](https://github.com/RandomDevelopment/asic-testbench/pull/110); the Phase 7 review and appliance gates remain pending.
+
 ## Phase 0: Planning
 
 - [x] Approve the ASIC Testbench name and `RandomDevelopment/asic-testbench` repository.
@@ -18,61 +32,61 @@ The [ADR index](docs/adr/index.md) contains eleven separate ADRs. Every record i
 
 ## Phase 1: Application Foundation
 
-- [ ] Create the Laravel application.
-- [ ] Add MariaDB migrations.
-- [ ] Add database-backed queues, cache, and locks.
-- [ ] Create Docker development and production environments.
-- [ ] Add Livewire application shell.
-- [ ] Implement users and authentication.
-- [ ] Implement selectable MegaMiner, Random Development, and generic/custom configuration profiles.
-- [ ] Integrate the project with ci-fleet.
-- [ ] Add formatting, static analysis, and unit-test jobs.
+- [x] Create the Laravel application. Issue #7, [PR #78](https://github.com/RandomDevelopment/asic-testbench/pull/78).
+- [x] Add MariaDB migrations. Issue #8, [PR #81](https://github.com/RandomDevelopment/asic-testbench/pull/81).
+- [x] Add database-backed queues, cache, and locks. Issue #9, [PR #81](https://github.com/RandomDevelopment/asic-testbench/pull/81).
+- [x] Create Docker development and production environments. Issue #10, [PR #79](https://github.com/RandomDevelopment/asic-testbench/pull/79).
+- [x] Add Livewire application shell. Issue #11, [PR #83](https://github.com/RandomDevelopment/asic-testbench/pull/83).
+- [x] Implement users and authentication. Issue #12, [PR #84](https://github.com/RandomDevelopment/asic-testbench/pull/84).
+- [x] Implement selectable MegaMiner, Random Development, and generic/custom configuration profiles. Issue #13, [PR #85](https://github.com/RandomDevelopment/asic-testbench/pull/85).
+- [x] Integrate the project with ci-fleet. Issue #14, [PR #86](https://github.com/RandomDevelopment/asic-testbench/pull/86).
+- [x] Add formatting, static analysis, and unit-test jobs. Issue #15, [PR #82](https://github.com/RandomDevelopment/asic-testbench/pull/82).
 
-This phase, if approved, is bounded by ADR-0001, ADR-0002, and ADR-0004: Laravel owns orchestration, MariaDB owns persisted workflow state, and internal agents use typed versioned APIs.
+This phase is bounded by ADR-0001, ADR-0002, and ADR-0004: Laravel owns orchestration, MariaDB owns persisted workflow state, and internal agents use typed versioned APIs.
 
 ## Phase 2: Miner Identity
 
-- [ ] Create the ASIC.rs miner-agent service.
-- [ ] Implement discovery.
-- [ ] Implement miner identity records.
-- [ ] Track MAC, serial, model, board, firmware, and IP history.
-- [ ] Add owner and sticker-rating records.
-- [ ] Add duplicate and prior-test detection.
-- [ ] Add per-MAC and per-slot locks.
+- [x] Create the read-only miner-agent contract and replay service for the future ASIC.rs adapter. Issue #16, [PR #87](https://github.com/RandomDevelopment/asic-testbench/pull/87).
+- [x] Implement discovery. Issue #17, [PR #88](https://github.com/RandomDevelopment/asic-testbench/pull/88).
+- [x] Implement miner identity records. Issue #18, [PR #89](https://github.com/RandomDevelopment/asic-testbench/pull/89).
+- [x] Track MAC, serial, model, board, firmware, and IP history. Issue #19, [PR #90](https://github.com/RandomDevelopment/asic-testbench/pull/90).
+- [x] Add owner and sticker-rating records. Issue #20, [PR #91](https://github.com/RandomDevelopment/asic-testbench/pull/91).
+- [x] Add duplicate and prior-test detection. Issue #21, [PR #97](https://github.com/RandomDevelopment/asic-testbench/pull/97).
+- [x] Add per-MAC and per-slot locks. Issue #22, [PR #92](https://github.com/RandomDevelopment/asic-testbench/pull/92).
 
-This phase, if approved, is bounded by ADR-0003 and ADR-0007: mutations require exact-target identity, and miner, chassis, controller, and location identities remain separate historical records.
+This phase is bounded by ADR-0003 and ADR-0007: mutations require exact-target identity, and miner, chassis, controller, and location identities remain separate historical records.
 
 ## Phase 3: Test Workflow
 
-- [ ] Implement persisted workflow states.
-- [ ] Implement bounded, restart-safe workflow jobs.
-- [ ] Add stabilization and timed test profiles.
-- [ ] Save periodic telemetry samples.
-- [ ] Detect startup and runtime failures.
-- [ ] Extract board, chain, chip, fan, and temperature evidence.
-- [ ] Implement terminal pause verification.
+- [x] Implement persisted workflow states. Issue #23, [PR #95](https://github.com/RandomDevelopment/asic-testbench/pull/95).
+- [x] Implement bounded, restart-safe workflow jobs. Issue #24, [PR #96](https://github.com/RandomDevelopment/asic-testbench/pull/96).
+- [x] Add stabilization and timed test profiles. Issue #25, [PR #101](https://github.com/RandomDevelopment/asic-testbench/pull/101).
+- [x] Save periodic telemetry samples. Issue #26, [PR #102](https://github.com/RandomDevelopment/asic-testbench/pull/102).
+- [x] Detect startup and runtime failures. Issue #27, [PR #104](https://github.com/RandomDevelopment/asic-testbench/pull/104).
+- [x] Extract board, chain, chip, fan, and temperature evidence. Issue #28, [PR #103](https://github.com/RandomDevelopment/asic-testbench/pull/103).
+- [x] Implement terminal pause verification. Issue #29, [PR #112](https://github.com/RandomDevelopment/asic-testbench/pull/112).
 
-This phase, if approved, is bounded by ADR-0008 and ADR-0010: evaluation is profile-versioned and deterministic, while final pause is an independent persisted safety workflow.
+This phase is bounded by ADR-0008 and ADR-0010: evaluation is profile-versioned and deterministic, while final pause is an independent persisted safety workflow.
 
 ## Phase 4: Firmware Drivers
 
-- [ ] Define the firmware-driver interface.
-- [ ] Implement stock Bitmain detection.
-- [ ] Detect MegaMiner VNish, other VNish distributions, Braiins OS, LuxOS, and unknown firmware without guessing.
-- [ ] Implement a profile-selected firmware catalog with user-supplied firmware support.
-- [ ] Implement the HashCore Toolkit Linux adapter.
-- [ ] Implement the Braiins Toolbox restore adapter.
-- [ ] Add exact target manifests.
-- [ ] Add image version and hash verification.
-- [ ] Add transition logs and result artifacts.
-- [ ] Add post-transition identity and firmware verification.
-- [ ] Add captured success and failure fixtures.
+- [x] Define the firmware-driver interface. Issue #30, merged in PR #111.
+- [ ] Implement stock Bitmain detection. Issue #31's read-only parser and synthetic tests are merged in [PR #134](https://github.com/RandomDevelopment/asic-testbench/pull/134); reviewed captures and production compatibility remain unverified.
+- [ ] Detect MegaMiner VNish, other VNish distributions, Braiins OS, LuxOS, and unknown firmware without guessing. Issue #32's [saved-evidence classification](docs/development/firmware-classification.md) and intake/profile-plan review are merged in PR #137; reviewed captures and production compatibility remain unverified.
+- [x] Implement a profile-selected firmware catalog with user-supplied firmware support. Issue #33, merged in PR #111.
+- [x] Implement the HashCore Toolkit Linux adapter. Issue #34, synthetic adapter merged in PR #111.
+- [x] Implement the Braiins Toolbox restore adapter. Issue #35, synthetic adapter merged in PR #111.
+- [x] Add exact target manifests. Issue #36, [PR #98](https://github.com/RandomDevelopment/asic-testbench/pull/98).
+- [x] Add image version and hash verification. Issue #37, merged in PR #111.
+- [x] Add transition logs and result artifacts. Issue #38, merged in PR #111.
+- [x] Add post-transition identity and firmware verification. Issue #39, replay readback merged in PR #111.
+- [ ] Add captured success and failure fixtures. Issue #40, typed synthetic replay coverage in PR #111; reviewed vendor captures remain unavailable.
 
-This phase, if approved, is bounded by ADR-0003, ADR-0004, and ADR-0011: firmware operations are exact-target, typed, and supported by third-party provenance outside executable code.
+This phase is bounded by ADR-0003, ADR-0004, and ADR-0011: firmware operations are exact-target, typed, and supported by third-party provenance outside executable code.
 
 ## Phase 5: Reports and Printing
 
-- [ ] Define deterministic report schemas.
+- [x] Define deterministic report schemas. Issue #41, [PR #113](https://github.com/RandomDevelopment/asic-testbench/pull/113). Frozen replay data and independent safety versions do not establish hardware compatibility.
 - [ ] Render text reports.
 - [ ] Render PDF reports.
 - [ ] Preserve immutable report history.
@@ -81,7 +95,7 @@ This phase, if approved, is bounded by ADR-0003, ADR-0004, and ADR-0011: firmwar
 - [ ] Prevent duplicate printing.
 - [ ] Add printer recovery procedures.
 
-This phase, if approved, is bounded by ADR-0009: report snapshots and print jobs have independent state, and a printer failure cannot rerun a miner test.
+This phase is bounded by ADR-0009: report snapshots and print jobs have independent state, and a printer failure cannot rerun a miner test.
 
 ## Phase 6: Appliance Distribution
 
@@ -96,14 +110,14 @@ This phase, if approved, is bounded by ADR-0009: report snapshots and print jobs
 - [ ] Add database backup and rollback.
 - [ ] Test fresh installation, upgrade, rollback, and recovery.
 
-If approved, this phase uses ADR-0011 for release manifests and firmware provenance. Hardware-in-the-loop validation remains separately authorized.
+This phase uses ADR-0011 for release manifests and firmware provenance. Hardware-in-the-loop validation remains separately authorized.
 
 ## Phase 7: Public Release
 
 - [ ] Complete security review.
 - [ ] Complete threat model.
 - [ ] Remove private credentials, firmware, and organization-specific configuration.
-- [ ] Add contribution and support documentation.
+- [ ] Add contribution and support documentation. Initial CONTRIBUTING, SUPPORT, SECURITY, and templates are merged; release-candidate command/link verification in issue #62 remains pending.
 - [ ] Add third-party notices.
 - [ ] Add SBOM and image provenance.
 - [x] Add The Unlicense to the repository.
