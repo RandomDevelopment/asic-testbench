@@ -13,13 +13,36 @@ ROOT = Path(__file__).resolve().parents[1]
 class ApplicationPlan(unittest.TestCase):
     def test_plan_contains_canonical_tasks_and_deterministic_counts(self):
         tasks = {task['id']: task for task in json.loads((ROOT / 'scripts/ci/plan.json').read_text())['tasks']}
-        expected = {'repository-contract': 4, 'application': 1, 'database': 6,
-                    'format': 1, 'analyse': 1, 'syntax': 1, 'policy': 1,
+        expected = {'repository-contract': 8, 'application': 1, 'database': 30,
+                    'quality': 1, 'analyse': 1,
                     'security': 1, 'browser': 1, 'containers': 3, 'lifecycle': 3}
         self.assertEqual({key: task['shards'] for key, task in tasks.items()}, expected)
         for task in tasks.values():
             self.assertIn('full', task['groups'])
             self.assertLessEqual(task['estimated_minutes_per_shard'], 4)
+
+    def test_database_adapter_accepts_every_new_shard_and_rejects_obsolete_totals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            timeout = directory / 'timeout'
+            timeout.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$MOCK_PAYLOAD"\n')
+            timeout.chmod(0o755)
+            git = directory / 'git'
+            git.write_text('#!/bin/sh\nif [ "$1" = rev-parse ] && [ "$2" = HEAD ]; then echo database-adapter-probe; fi\n')
+            git.chmod(0o755)
+            env = dict(os.environ, PATH=f'{directory}:{os.environ["PATH"]}',
+                       CI_ARTIFACT_ROOT=str(directory / 'artifacts'), MOCK_PAYLOAD=str(directory / 'payload'),
+                       SOURCE_REVISION='database-adapter-probe')
+            for index in range(1, 31):
+                result = subprocess.run(['bash', 'scripts/ci/run.sh', 'database', '--shard', f'{index}/30'],
+                                        cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(len((directory / 'payload').read_text().splitlines()), 30)
+            for shard in ('1/6', '1/24', '31/30', '0/30'):
+                result = subprocess.run(['bash', 'scripts/ci/run.sh', 'database', '--shard', shard],
+                                        cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 64, result.stdout + result.stderr)
+            self.assertEqual(len((directory / 'payload').read_text().splitlines()), 30)
 
     def test_payload_timeout_is_failing_and_retains_result(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -84,7 +107,7 @@ class ApplicationPlan(unittest.TestCase):
 echo "$*" >> "$MOCK_LOG"
 case $1-$2 in
   container-ls|network-ls|volume-ls)
-    if [ ! -f "$MOCK_STATE-$1" ]; then echo owned-$1; fi;;
+    if [ ! -f "$MOCK_STATE-$1" ]; then printf 'owned-%s-one\\nowned-%s-two\\n' "$1" "$1"; fi;;
   image-inspect)
     for tag; do :; done
     if [ "$tag" = test-timeout-012345abcdef-test:latest ] && [ ! -f "$MOCK_STATE-image" ]; then
@@ -107,6 +130,14 @@ esac
             for kind in ('container', 'network', 'volume', 'image'):
                 self.assertIn(kind + ' rm', calls)
             self.assertIn('label=com.docker.compose.project=test-timeout-012345abcdef', calls)
+            artifact = next((directory / 'artifacts/ci').glob('*/result.json'))
+            cleanup = (artifact.parent / 'cleanup.log').read_text()
+            for marker in ('cleanup-start ', 'cleanup-finish '):
+                self.assertEqual(sum(line.startswith(marker) for line in cleanup.splitlines()),
+                                 len(calls.splitlines()), cleanup)
+            for line in cleanup.splitlines():
+                if line.startswith('cleanup-'):
+                    self.assertRegex(line, r'^cleanup-(?:start|finish) time=\S+ operation=[a-z-]+ resource=[A-Za-z0-9_.:/,@-]+(?: elapsed_seconds=\d+ exit_code=\d+)?$')
 
     def test_failed_git_status_records_unknown_cleanliness(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -158,7 +189,7 @@ esac
                 env = dict(os.environ, PATH=f'{directory}:{os.environ["PATH"]}',
                            CI_ARTIFACT_ROOT=str(directory / 'artifacts'), SOURCE_REVISION='build-probe',
                            MOCK_BUILD_STATUS=str(status))
-                result = subprocess.run(['bash', 'scripts/ci/run.sh', 'repository-contract', '--shard', '1/4'],
+                result = subprocess.run(['bash', 'scripts/ci/run.sh', 'repository-contract', '--shard', '1/8'],
                                         cwd=ROOT, env=env, capture_output=True, text=True)
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 artifact = next((directory / 'artifacts/ci').glob('*/result.json'))
@@ -169,20 +200,84 @@ esac
                 self.assertIn('synthetic-build-stderr', build.read_text())
                 self.assertFalse((artifact.parent / 'output.log').exists())
 
+    def test_repository_cleanup_failure_reports_diagnostics_and_preserves_payload_exit(self):
+        for payload_status, cleanup_status in ((0, 17), (0, 124), (19, 17), (19, 124)):
+            with self.subTest(payload_status=payload_status, cleanup_status=cleanup_status), tempfile.TemporaryDirectory() as directory:
+                directory = Path(directory)
+                timeout = directory / 'timeout'
+                timeout.write_text('''#!/bin/sh
+case "$*" in
+  *cleanup-repository.sh*)
+    echo synthetic-repository-cleanup-error >&2
+    exit "$MOCK_CLEANUP_STATUS";;
+  *"build test"*) exit 0;;
+esac
+echo synthetic-repository-payload
+exit "$MOCK_PAYLOAD_STATUS"
+''')
+                timeout.chmod(0o755)
+                docker = directory / 'docker'
+                docker.write_text('#!/bin/sh\nexit 0\n')
+                docker.chmod(0o755)
+                git = directory / 'git'
+                git.write_text('#!/bin/sh\nif [ "$1" = rev-parse ] && [ "$2" = HEAD ]; then echo cleanup-probe; fi\n')
+                git.chmod(0o755)
+                env = dict(os.environ, PATH=f'{directory}:{os.environ["PATH"]}',
+                           CI_ARTIFACT_ROOT=str(directory / 'artifacts'), SOURCE_REVISION='cleanup-probe',
+                           MOCK_PAYLOAD_STATUS=str(payload_status), MOCK_CLEANUP_STATUS=str(cleanup_status))
+                result = subprocess.run(['bash', 'scripts/ci/run.sh', 'repository-contract', '--shard', '4/8'],
+                                        cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, payload_status or 1, result.stdout + result.stderr)
+                self.assertIn('synthetic-repository-cleanup-error', result.stderr)
+                self.assertIn(f'command exit {cleanup_status}', result.stderr)
+                artifact = next((directory / 'artifacts/ci').glob('*/result.json'))
+                recorded = json.loads(artifact.read_text())
+                self.assertEqual(recorded['exit_code'], payload_status or 1)
+                self.assertEqual(recorded['cleanup_exit_code'], 1)
+                self.assertIn('synthetic-repository-cleanup-error', (artifact.parent / 'cleanup.log').read_text())
+
+    def test_repository_cleanup_times_each_docker_call_even_after_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            docker = directory / 'docker'
+            docker.write_text('''#!/bin/sh
+printf '%s\\n' "$*" >> "$MOCK_LOG"
+case "$*" in
+  *"down --remove"*) echo synthetic-docker-cleanup-error >&2; exit 17;;
+  "image inspect "*)
+    for tag; do :; done
+    echo "Error response from daemon: No such image: $tag" >&2
+    exit 1;;
+esac
+''')
+            docker.chmod(0o755)
+            env = dict(os.environ, PATH=f'{directory}:{os.environ["PATH"]}',
+                       COMPOSE_PROJECT_NAME='ci-cleanup-012345abcdef', MOCK_LOG=str(directory / 'docker.log'))
+            result = subprocess.run(['bash', 'scripts/ci/cleanup-repository.sh'],
+                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('synthetic-docker-cleanup-error', result.stderr)
+            self.assertIn('exit_code=17', result.stderr)
+            calls = (directory / 'docker.log').read_text().splitlines()
+            self.assertEqual(len(calls), 9)
+            for marker in ('cleanup-start ', 'cleanup-finish '):
+                self.assertEqual(sum(line.startswith(marker) for line in result.stderr.splitlines()), len(calls), result.stderr)
+
     def test_both_termination_graces_and_job_overheads_fit_five_minutes(self):
         runner = (ROOT / 'scripts/ci/run.sh').read_text()
         payload = int(re.search(r'local remaining=\$\(\((\d+) -', runner).group(1))
         cleanup = int(re.search(r'--kill-after=5s (\d+)s ./scripts/testing/reap.sh', runner).group(1))
         self.assertLessEqual(payload + cleanup + 5 + 5 + 30, 300)
 
-    def test_task_results_and_artifacts_are_required(self):
+    def test_task_results_and_local_verification_are_required(self):
         runner = (ROOT / 'scripts/ci/run.sh').read_text()
         self.assertIn('result.json', runner)
         self.assertIn('duration_seconds', runner)
         self.assertIn('CI_FLEET_SHARD_INDEX', runner)
         self.assertNotIn('max-parallel', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
-        self.assertIn('upload-artifact', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
-        self.assertIn('if: always()', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
+        self.assertIn('--task "$TASK" --shard "$SHARD"', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
+        self.assertNotIn('upload-artifact', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
+        self.assertIn('if: ${{ !cancelled() &&', (ROOT / '.github/workflows/ci-fleet-experimental.yml').read_text())
 
     def test_slow_cleanup_preserves_payload_result_within_job_budget(self):
         for payload_status, cleanup_status in ((0, 0), (17, 0), (0, 124), (17, 124)):

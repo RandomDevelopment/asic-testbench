@@ -36,23 +36,33 @@ class ProfileTest extends TestCase
         app(Profiles::class)->create($admin, 'Synthetic invalid boundary', $data);
     }
 
-    public function test_startup_window_must_exceed_the_qualifying_sample_boundary(): void
+    public function test_startup_window_includes_the_initial_sample_phase(): void
     {
         $admin = User::create(['name' => 'Synthetic', 'email' => 'cadence@example.invalid', 'password' => 'synthetic-password-42', 'administrator' => true]);
         $data = config('profiles.defaults');
         $data['test_policy']['stabilization_seconds'] = 61;
         $data['test_policy']['sample_seconds'] = 60;
         $data['test_policy']['max_gap_seconds'] = 60;
-        foreach ([62, 120, 121] as $timeout) {
+        foreach ([62, 120, 121, 180, 181] as $timeout) {
             $data['test_policy']['startup_timeout_seconds'] = $timeout;
             try {
                 $id = app(Profiles::class)->create($admin, 'Synthetic cadence '.$timeout, $data);
-                $this->assertSame(121, $timeout);
+                $this->assertSame(181, $timeout);
                 $this->assertNotEmpty($id);
             } catch (ValidationException $failure) {
-                $this->assertLessThanOrEqual(120, $timeout);
+                $this->assertLessThanOrEqual(180, $timeout);
                 $this->assertArrayHasKey('test_policy', $failure->errors());
             }
+        }
+        $policy = $data['test_policy'];
+        foreach ([1, 1000, 60000] as $delay) {
+            $state = TestTiming::initial($policy);
+            $state['startup_at_ms'] = 0;
+            foreach ([$delay, $delay + 60000, $delay + 120000] as $at) {
+                $state = TestTiming::observe($policy, $state, $at, true, true);
+            }
+            $this->assertSame('testing', $state['status']);
+            $this->assertSame($delay + 120000, $state['started_at_ms']);
         }
     }
 
@@ -85,6 +95,43 @@ class ProfileTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $migration = require database_path('migrations/2026_10_09_000002_version_profile_contract.php');
         $migration->down();
+    }
+
+    public function test_historical_duplicate_catalog_entries_remain_readable_and_correctable(): void
+    {
+        $admin = User::create(['name' => 'Synthetic', 'email' => 'legacy-catalog@example.invalid', 'password' => 'synthetic-password-42', 'administrator' => true]);
+        $profiles = app(Profiles::class);
+        foreach ([1, 2] as $schema) {
+            $profile = (string) Str::ulid();
+            DB::table('profiles')->insert(['id' => $profile, 'name' => 'Legacy catalog '.$schema, 'created_by' => $admin->getKey()]);
+            $data = config('profiles.defaults');
+            $data['firmware_catalog'] = ['approved-v1', 'approved-v1'];
+            if ($schema === 1) {
+                $data['test_policy'] = ['duration_seconds' => 1800];
+            }
+            $document = json_encode($data, JSON_THROW_ON_ERROR);
+            $version = (string) Str::ulid();
+            DB::table('profile_versions')->insert(['id' => $version, 'profile_id' => $profile, 'version' => 1, 'schema_version' => $schema, 'configuration' => $document, 'content_hash' => hash('sha256', $document), 'created_by' => $admin->getKey()]);
+            $stored = DB::table('profile_versions')->where('id', $version)->first();
+
+            $this->assertSame($data, $profiles->configuration($version));
+            $editor = Livewire::actingAs($admin)->test(ProfileEditor::class)
+                ->set('version', $version)->call('loadVersion')->assertHasNoErrors()->assertSet('loadedVersion', $version);
+            $this->assertSame($data, json_decode($editor->get('configuration'), true, flags: JSON_THROW_ON_ERROR));
+            $corrected = array_replace($data, ['firmware_catalog' => []]);
+            $editor->set('configuration', json_encode($corrected, JSON_THROW_ON_ERROR))->call('save')->assertHasNoErrors();
+            $this->assertNotSame($version, $editor->get('version'));
+            $this->assertSame($corrected, $profiles->configuration($editor->get('version')));
+            $this->assertSame($schema, DB::table('profile_versions')->where('id', $editor->get('version'))->value('schema_version'));
+
+            $editor->set('version', $version)->call('loadVersion')->assertHasNoErrors()
+                ->set('configuration', json_encode($corrected, JSON_THROW_ON_ERROR))->set('name', 'Corrected clone '.$schema)
+                ->call('cloneProfile')->assertHasNoErrors();
+            $this->assertSame($corrected, $profiles->configuration($editor->get('version')));
+            $this->assertSame($schema, DB::table('profile_versions')->where('id', $editor->get('version'))->value('schema_version'));
+            $this->assertEquals($stored, DB::table('profile_versions')->where('id', $version)->first());
+            $this->assertSame($data, $profiles->configuration($version));
+        }
     }
 
     public function test_contract_migration_preserves_legacy_documents_and_immutability(): void
@@ -446,6 +493,21 @@ class ProfileTest extends TestCase
         Livewire::actingAs($admin)->test(ProfileEditor::class)
             ->call('installDefaults')->assertSee('MegaMiner')->assertSee('Random Development')->assertSee('Generic/custom');
         $this->assertSame(3, DB::table('profile_versions')->count());
+    }
+
+    public function test_sensor_requirement_cannot_exceed_the_supported_parser_fields(): void
+    {
+        $data = config('profiles.defaults');
+        foreach ([1, 2, 3, 16] as $count) {
+            $data['test_policy']['thresholds']['min_sensors_per_board'] = $count;
+            try {
+                Profiles::validate($data);
+                $this->assertLessThanOrEqual(2, $count);
+            } catch (ValidationException $failure) {
+                $this->assertGreaterThan(2, $count);
+                $this->assertArrayHasKey('policy.thresholds.min_sensors_per_board', $failure->errors());
+            }
+        }
     }
 
     public function test_evaluation_row_budget_reserves_the_entire_startup_deadline(): void

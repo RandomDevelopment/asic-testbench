@@ -61,15 +61,31 @@ versions, invalid references and inconsistent metadata fail closed.
 
 Schema and template changes require new version identifiers and compatibility
 tests. Existing versions retain their original contract. The initial renderer
-identifiers are `report-text-1.0` and `report-pdf-1.0`; their implementations follow
-the contracts below. Unit fixtures are synthetic, not compatibility evidence
+identifiers are `report-text-1.0` and `report-pdf-1.0`. Both renderers use the
+same frozen data. Unit fixtures are synthetic, not compatibility evidence
 for a physical miner.
+
+The schema accepts retained evaluator versions `evaluator-1.0` through
+`evaluator-1.3` and component parser versions `asicrs-components-1.0` through
+`asicrs-components-1.5`. This permits reading their saved results without
+reevaluation. Unknown versions fail closed. A later evaluator or parser needs an
+explicit report compatibility change before its output can be issued.
+
+Run the canonical checks through the disposable PHP 8.5/MariaDB lifecycle:
+
+```sh
+./scripts/testing/run.sh unit --filter Report
+./scripts/testing/run.sh database --filter ReportTest
+./scripts/testing/run.sh quality
+./scripts/testing/run.sh analyse
+python3 scripts/validate-adrs.py
+```
 
 ## Text artifacts
 
 `report-text-1.0` has customer and internal templates. Both use the frozen
 projection, fixed section order, sorted object keys, preserved evidence/fault
-order, UTF-8, LF line endings and a final LF. Literal control characters in data
+order, UTF-8, LF line endings and a final LF. Literal control characters in keys and values
 are escaped so operator text cannot introduce report headings. Values use
 TH/s, W, C, ms and s. Explicit states print as `[unknown]`, `[unavailable]`,
 `[blocked]` and `[not_applicable]`. Empty lists print `[none]`. The renderer
@@ -87,6 +103,12 @@ version at `/reports/{report}/artifacts/{audience}/text`. Available audiences ar
 bytes, use private/no-store caching and never render against current state.
 This follows the application's current single-operator authorization model.
 Future role-based access must also restrict internal exports.
+
+Text rendering runs without a browser or printer. It reads only frozen report
+data. Keep schema and template versions pinned when reproducing an export.
+The canonical report unit suite checks golden text for every terminal outcome,
+internal detail and corrections. The MariaDB suite verifies immutable bytes,
+authorized downloads, cache headers and independent recovery after rendering failure.
 
 ## PDF artifacts
 
@@ -123,7 +145,12 @@ verified bytes. Rendering and storing a PDF never submits a print job.
 
 The canonical test image contains Poppler only for tests. `PdfRenderedPageTest`
 extracts all expected text from the correction/unknown/long-fault PDF, checks its
-ten-page A4 layout, renders each page twice and compares image hashes and sizes.
+ten-page A4 layout, renders independently generated copies and compares each page
+with the saved image hashes in `tests/Fixtures/reports/pdf-layout.json`.
+The synthetic baseline uses Poppler 25.12.0 from Alpine package 25.12.0-r1 at
+36 dpi, with the locked Dompdf dependencies and documented font hashes. A rasterizer,
+font, dependency or layout change requires review of the generated pages before
+updating the baseline. Font-provenance tests also verify the installed TTF and UFM hashes.
 It retains PDF, extracted text and PNG pages under `/artifacts/report-pages-*`.
 The ordinary pure tests also check repeatable PDF hashes, metadata, escaping and
 offline options. Hosts without Poppler explicitly skip the page test; that skip

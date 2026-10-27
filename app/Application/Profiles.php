@@ -100,14 +100,14 @@ class Profiles
             'policy.thresholds.expected_chips_per_chain' => 'required|integer:strict|min:1|max:10000',
             'policy.shares_must_increase' => 'required|boolean:strict',
             'policy.thresholds.chip_tolerance' => 'required|integer:strict|min:0|lt:policy.thresholds.expected_chips_per_chain',
-            'policy.thresholds.min_sensors_per_board' => 'required|integer:strict|min:1|max:16',
+            'policy.thresholds.min_sensors_per_board' => 'required|integer:strict|min:1|max:2',
             'policy.thresholds.min_required_fans' => 'required|integer:strict|min:1|max:64',
             'policy.terminal_faults' => 'present|array|list|max:6',
             'policy.terminal_faults.*' => 'required|distinct|in:dead_fan,dead_board,failed_chain,unsafe_temperature,dead_chip,no_start',
         ])->validate();
-        $firstQualifyingSample = (int) ceil($policy['stabilization_seconds'] / $policy['sample_seconds']) * $policy['sample_seconds'];
+        $firstQualifyingSample = ((int) ceil($policy['stabilization_seconds'] / $policy['sample_seconds']) + 1) * $policy['sample_seconds'];
         if ($policy['startup_timeout_seconds'] <= $firstQualifyingSample) {
-            throw ValidationException::withMessages(['test_policy' => 'Startup timeout must exceed the first sample boundary that can prove stabilization.']);
+            throw ValidationException::withMessages(['test_policy' => 'Startup timeout must allow an initial cadence delay and exceed the sample boundary that proves stabilization.']);
         }
         if ((int) ceil($policy['startup_timeout_seconds'] / $policy['sample_seconds']) + (int) ceil($policy['duration_seconds'] / $policy['sample_seconds']) + 1 > 512) {
             throw ValidationException::withMessages(['test_policy' => 'Startup deadline, duration and cadence exceed the supported 512-sample evaluation window.']);
@@ -166,6 +166,7 @@ class Profiles
 
         return DB::transaction(function () use ($actor, $profile, $data) {
             abort_unless(DB::table('profiles')->where('id', $profile)->lockForUpdate()->first() !== null, 404);
+            app(FirmwareCatalog::class)->validateSelection($data['firmware_catalog']);
             $version = (int) DB::table('profile_versions')->where('profile_id', $profile)->max('version') + 1;
             $id = (string) Str::ulid();
             $document = json_encode($data, JSON_THROW_ON_ERROR);
@@ -195,11 +196,12 @@ class Profiles
     public function select(User $actor, string $site, string $version): void
     {
         Gate::forUser($actor)->authorize('administrative-configuration');
-        $this->configuration($version);
+        $configuration = $this->configuration($version);
         abort_unless(DB::table('sites')->where('id', $site)->exists(), 404);
-        DB::transaction(function () use ($actor, $site, $version) {
+        DB::transaction(function () use ($actor, $site, $version, $configuration) {
             $previous = DB::table('sites')->where('id', $site)->lockForUpdate()->first();
             abort_unless($previous !== null, 404);
+            app(FirmwareCatalog::class)->validateSelection($configuration['firmware_catalog']);
             DB::table('sites')->where('id', $site)->update(['profile_version_id' => $version, 'updated_at' => now()]);
             DB::table('profile_selection_events')->insert(['id' => (string) Str::ulid(), 'site_id' => $site, 'from_version_id' => $previous->profile_version_id, 'to_version_id' => $version, 'actor_user_id' => $actor->getKey(), 'created_at' => now()]);
         });

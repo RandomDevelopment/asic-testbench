@@ -6,14 +6,15 @@ final class ComponentEvidence
 {
     public const VERSION = 'component-evidence-1.0';
 
-    public const PARSER = 'asicrs-components-1.0';
+    public const PARSER = 'asicrs-components-1.5';
 
     /** @return array<string, mixed> */
     public static function parse(string $json, int $sourceAtMs, int $collectedAtMs, int $maxAgeMs, string $ordering = 'ordered'): array
     {
         $facts = [];
         $warnings = [];
-        $chipIdentityStates = [];
+        $componentIdentityStates = [];
+        $boardFansReported = [];
         $groups = array_fill_keys(['boards', 'chains', 'chips', 'fans', 'sensors', 'messages', 'runtime'], 'absent');
         $state = 'present';
         $prefix = '$';
@@ -61,18 +62,12 @@ final class ComponentEvidence
                 }
                 if ($data[$group] === null) {
                     $groups[$group] = 'unreadable';
-                    if ($tracksChips) {
-                        $chipIdentityStates[] = 'unreadable';
-                    }
 
                     continue;
                 }
                 if (! is_array($envelope->{$group} ?? null) || ! is_array($data[$group]) || ! array_is_list($data[$group]) || count($data[$group]) > ($group === 'boards' ? 16 : 256)) {
                     $groups[$group] = self::state([$groups[$group], 'malformed']);
                     $warnings[] = $group.':malformed';
-                    if ($tracksChips) {
-                        $chipIdentityStates[] = 'malformed';
-                    }
 
                     continue;
                 }
@@ -83,9 +78,6 @@ final class ComponentEvidence
                     if (! is_object($envelope->{$group}[$index] ?? null) || ! is_array($item)) {
                         $groups[$group] = self::state([$groups[$group], 'malformed']);
                         $warnings[] = $path.':malformed';
-                        if ($tracksChips) {
-                            $chipIdentityStates[] = 'malformed';
-                        }
 
                         continue;
                     }
@@ -103,19 +95,22 @@ final class ComponentEvidence
                     if (! in_array($id['state'], ['present', 'stale'], true)) {
                         $groups[$group] = self::state([$groups[$group], $id['state'] === 'absent' ? 'malformed' : $id['state']]);
                         $warnings[] = $path.':missing_component_id';
-                        if ($tracksChips) {
-                            $chipIdentityStates[] = $id['state'] === 'absent' ? 'malformed' : $id['state'];
-                        }
                     }
                     $identity = $id['state'] === 'present' || $id['state'] === 'stale' ? $id['value'] : 'index-'.$index;
                     $component = ($group === 'boards' ? 'board' : ($group === 'chains' ? 'chain' : 'fan')).'/'.$identity;
                     if (isset($seen[$component])) {
                         $warnings[] = $path.':duplicate_component';
-                        if ($tracksChips) {
-                            $chipIdentityStates[] = 'conflicting';
-                        }
                         $groups[$group] = self::state([$groups[$group], 'conflicting']);
                     }
+                    if ($tracksChips && $id['state'] === 'conflicting') {
+                        foreach ($aliases as $alias) {
+                            $candidate = $item[$alias] ?? null;
+                            if (is_int($candidate) && $candidate >= 0 && $candidate <= 1000000) {
+                                $componentIdentityStates[($group === 'boards' ? 'board/' : 'chain/').$candidate] = 'conflicting';
+                            }
+                        }
+                    }
+                    $componentIdentityStates[$component] = self::state([$componentIdentityStates[$component] ?? 'absent', $id['state'] === 'absent' ? 'malformed' : $id['state'], isset($seen[$component]) ? 'conflicting' : 'absent']);
                     $seen[$component] = true;
                     $id['component'] = $component;
                     $facts[] = $id;
@@ -135,6 +130,7 @@ final class ComponentEvidence
                             $facts[] = self::fact($item, [$sensor], $component.'/'.$sensor, 'sensor', 'temperature', 'number', 'C', $path, $sourceAtMs, $stale, $warnings);
                         }
                         if (array_key_exists('fan_rpm', $item)) {
+                            $boardFansReported[$component] = true;
                             if ($item['fan_rpm'] === null) {
                                 $groups['fans'] = self::state([$groups['fans'], 'unreadable']);
                                 $warnings[] = $path.'.fan_rpm:unreadable';
@@ -151,7 +147,7 @@ final class ComponentEvidence
                     }
                 }
             }
-            $boardIdentityState = $groups['boards'];
+            $groups['fans'] = self::state([$groups['fans'], ...array_values(array_intersect_key($componentIdentityStates, $boardFansReported))]);
             foreach ($facts as $fact) {
                 if (preg_match('#^(board|chain)/[^/]+$#', $fact['component'], $match)) {
                     $group = $match[1] === 'board' ? 'boards' : 'chains';
@@ -160,6 +156,18 @@ final class ComponentEvidence
             }
             $measurements = [];
             foreach ($facts as $index => $fact) {
+                if ($fact['kind'] === 'fan' && $fact['field'] !== 'id' && $fact['state'] !== 'absent') {
+                    $owner = $fact['component'];
+                    if (preg_match('#^(board/[^/]+)/fan/#', $owner, $board)) {
+                        $owner = $board[1];
+                    }
+                    $identityState = $componentIdentityStates[$owner] ?? 'absent';
+                    if (in_array($identityState, ['conflicting', 'malformed', 'unreadable', 'unsupported'], true)) {
+                        $facts[$index]['state'] = self::state([$fact['state'], $identityState]);
+                        $facts[$index]['value'] = null;
+                        $warnings[] = $fact['path'].':'.$identityState;
+                    }
+                }
                 if (in_array($fact['state'], ['present', 'stale'], true) && preg_match('#^(board|chain)/([^/]+)$#', $fact['component'], $match)) {
                     $key = $match[2].':'.$fact['field'];
                     foreach ($measurements[$key] ?? [] as $prior) {
@@ -180,12 +188,15 @@ final class ComponentEvidence
                 $facts[] = self::fact($data, $aliases, 'runtime', 'runtime', $field, 'boolean', null, $prefix, $sourceAtMs, $stale, $warnings);
             }
             foreach (['chips' => ['observed_chips', 'expected_chips'], 'sensors' => ['temperature'], 'runtime' => ['mining', 'paused'], 'fans' => ['rpm', 'required', 'status']] as $group => $fields) {
-                $states = [$group === 'fans' ? $groups['fans'] : ($group === 'chips' ? self::state($chipIdentityStates) : 'absent')];
+                $states = [$group === 'fans' ? $groups['fans'] : 'absent'];
                 foreach ($facts as $fact) {
                     if (in_array($fact['field'], $fields, true) && ($group !== 'fans' || $fact['kind'] === 'fan')) {
                         $states[] = $fact['state'];
-                        if (in_array($group, ['fans', 'sensors'], true) && $fact['state'] !== 'absent' && str_starts_with($fact['component'], 'board/') && in_array($boardIdentityState, ['conflicting', 'malformed', 'unreadable', 'unsupported'], true)) {
-                            $states[] = $boardIdentityState;
+                        if ($group === 'chips' && $fact['state'] !== 'absent') {
+                            $states[] = $componentIdentityStates[$fact['component']] ?? 'absent';
+                        }
+                        if ($group === 'sensors' && $fact['state'] !== 'absent' && preg_match('#^(board/[^/]+)/#', $fact['component'], $owner)) {
+                            $states[] = $componentIdentityStates[$owner[1]] ?? 'absent';
                         }
                     }
                 }

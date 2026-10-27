@@ -18,6 +18,7 @@
             <p>Site {{ $targetSlot?->site_name ?? 'Unknown' }}. Bench slot {{ $targetSlot?->name ?? $run->slot_id }}.</p>
             <p>Miner {{ $run->miner_id }}. MAC {{ $target['identity']['mac_address'] }}. Serial {{ $target['identity']['serial_number'] ?? 'Unknown' }}. Model {{ $target['identity']['model'] ?? 'Unknown' }}. Recorded IP {{ $target['ip_address'] }}.</p>
             @if($run->safety_state === 'attention_required')<p role="alert">This miner's stopped state is unresolved. Check the identified miner and bench slot.</p>@endif
+            <p id="workflow-safety">Safety {{ $run->safety_state }}. A frozen test result does not prove the miner stopped.</p>
             <p role="status">Stage {{ $run->state }}. Result {{ $run->outcome ?? 'Not determined' }}. Safety {{ $run->safety_state }}.</p>
             <p>Profile version {{ $run->profile_version_id }}. Started {{ $run->created_at }}.</p>
             @if($safety)
@@ -106,13 +107,37 @@
                     <p><a href="?run={{ $run->id }}&sample={{ $sampleId }}{{ $kind === 'component-evidence' ? '#components-'.$referenceId : '' }}">{{ $reference['ref'] }}</a>. SHA-256 {{ $reference['sha256'] }}.</p>
                 @endforeach
                 <h4>Frozen measurement summaries</h4>
-                @foreach($assessment['result']['summaries'] as $name => $summary)
+                @forelse($assessment['result']['summaries'] ?? [] as $name => $summary)
                     <p>{{ $name }}. Samples {{ $summary['count'] }}. Average {{ $summary['average'] ?? 'Unavailable' }}. Final {{ $summary['final'] ?? 'Unavailable' }}. Minimum {{ $summary['minimum'] ?? 'Unavailable' }}. Maximum {{ $summary['maximum'] ?? 'Unavailable' }}. Standard deviation {{ $summary['standard_deviation'] ?? 'Unavailable' }}. Time within threshold {{ $summary['within_threshold_ms'] === null ? 'Unavailable' : $summary['within_threshold_ms'].' milliseconds' }}.</p>
-                @endforeach
+                @empty
+                    <p>Measurement summaries unavailable for this saved evaluation.</p>
+                @endforelse
                 @foreach($assessment['result']['faults'] as $fault)
                     <p>{{ $fault['explanation'] ?? $fault['code'] }} @if(($fault['observed'] ?? null) !== null)Observed {{ json_encode($fault['observed']) }}. Expected {{ json_encode($fault['expected']) }}.@endif {{ $fault['code'] }}. {{ $fault['severity'] }}. {{ $fault['component'] }}. {{ $fault['classification'] }}. {{ $fault['terminal'] ? 'Terminal' : 'Non-terminal' }}.
                         @if(isset($fault['source']['component_id']))<a href="?run={{ $run->id }}&sample={{ $fault['source']['sample_id'] }}#components-{{ $fault['source']['component_id'] }}">Source evidence</a>. {{ $fault['source']['path'] }}@endif
                     </p>
+                @endforeach
+            @endif
+            @if($firmwareUnavailable)
+                <h3>Firmware transition history</h3>
+                <p role="alert">Firmware evidence is unavailable or failed integrity verification. Review the retained records before another operation.</p>
+            @elseif(($firmware['attempts'] ?? []) !== [])
+                <h3>Firmware transition history</h3>
+                <p><a href="{{ route('workflow.firmware.diagnostics', ['workflow' => $run->id]) }}">Download safe firmware diagnostics</a></p>
+                @foreach($firmware['attempts'] as $attempt)
+                    <details>
+                        <summary>Manifest {{ $attempt['manifest_id'] }}. Original attempt {{ $attempt['state'] }}. {{ $attempt['code'] ?? 'No failure recorded' }}.</summary>
+                        <p>Destination {{ $attempt['destination']['version'] ?? 'Unavailable' }}. SHA-256 {{ $attempt['destination']['sha256'] ?? 'Unavailable' }}.</p>
+                        <ol>
+                            @foreach($attempt['events'] as $event)
+                                <li>{{ $event['recorded_at'] }}. {{ $event['phase'] }}. SHA-256 {{ $event['sha256'] }}.
+                                    @if(isset($event['document']['classification'])){{ $event['document']['classification'] }}.@endif
+                                    @if(isset($event['document']['stage'])){{ $event['document']['stage'] }}.@endif
+                                    @if(isset($event['document']['state'])){{ $event['document']['state'] }}.@endif
+                                </li>
+                            @endforeach
+                        </ol>
+                    </details>
                 @endforeach
             @endif
             <h3>Workflow timeline</h3>

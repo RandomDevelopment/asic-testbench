@@ -16,24 +16,24 @@ use App\Livewire\ReportIndex;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Tests\Support\ReusesDatabaseSchema;
 use Tests\Support\TimedWorkflowFixtures;
 use Tests\TestCase;
 
 class ReportTest extends TestCase
 {
+    use ReusesDatabaseSchema;
     use TimedWorkflowFixtures;
 
     protected function setUp(): void
     {
         parent::setUp();
-        Artisan::call('migrate:fresh', ['--force' => true]);
         Queue::fake();
         Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:00.000Z'));
     }
@@ -141,7 +141,7 @@ class ReportTest extends TestCase
         $id = app(Workflows::class)->create($target['actor'], $target['miner'], $target['slot'], $target['profile'], (string) Str::uuid());
         $counter = 0;
         Carbon::setTestNow(function () use (&$counter) {
-            return Carbon::createFromTimestampMs(1792044000000 + $counter++ * 1000);
+            return new \DateTimeImmutable('@'.(1792044000 + $counter++));
         });
         app(Workflows::class)->abort($target['actor'], $id, 1, (string) Str::uuid());
         Carbon::setTestNow(Carbon::parse('2026-10-15T06:00:30.000Z'));
@@ -200,6 +200,30 @@ class ReportTest extends TestCase
         }
     }
 
+    public function test_history_rejects_head_rewind_and_destructive_rollback(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        $rows = DB::table('report_versions')->orderBy('version')->get();
+        foreach ([['current_id' => $rows[0]->id], ['current_id' => null], ['safety_sequence' => 0]] as $update) {
+            try {
+                DB::table('report_heads')->where('workflow_id', $target['run'])->update($update);
+                $this->fail('Report history must not rewind.');
+            } catch (QueryException $failure) {
+                $this->assertStringContainsString('successor', $failure->getMessage());
+            }
+        }
+        $migration = require database_path('migrations/2026_10_15_020000_create_reports.php');
+        try {
+            $migration->down();
+            $this->fail('Rollback must preserve issued reports.');
+        } catch (\RuntimeException $failure) {
+            $this->assertStringContainsString('forward recovery', $failure->getMessage());
+        }
+        $this->assertSame($rows->pluck('document')->all(), DB::table('report_versions')->orderBy('version')->pluck('document')->all());
+        $this->assertSame($rows[1]->id, DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id'));
+    }
+
     public function test_text_artifacts_are_stable_integrity_checked_and_authorized(): void
     {
         $target = $this->abortedReport();
@@ -214,13 +238,45 @@ class ReportTest extends TestCase
         $row = $rows->first(fn ($artifact) => $artifact->audience === 'customer' && $artifact->format === 'text');
         $url = route('reports.download', ['report' => $row->report_version_id, 'audience' => 'customer', 'format' => 'text']);
         $this->get($url)->assertRedirect('/login');
-        $this->actingAs($target['actor'])->get($url)->assertOk()->assertContent($artifacts->bytes($row));
+        $response = $this->actingAs($target['actor'])->get($url)->assertOk()->assertContent($artifacts->bytes($row));
+        $response->assertHeader('Content-Type', 'text/plain; charset=UTF-8')->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('Cache-Control', 'no-store, private');
         $pdfRow = $rows->first(fn ($artifact) => $artifact->audience === 'customer' && $artifact->format === 'pdf');
         $this->actingAs($target['actor'])->get(str_replace('/text', '/pdf', $url))->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertContent($artifacts->bytes($pdfRow));
         $this->actingAs($target['actor'])->get(str_replace('customer', 'unapproved', $url))->assertNotFound();
         $row->payload = base64_encode('tampered');
         $this->expectException(\InvalidArgumentException::class);
         $artifacts->bytes($row);
+    }
+
+    public function test_saved_artifacts_reject_changes_deletion_and_destructive_rollback(): void
+    {
+        $target = $this->abortedReport();
+        app(GenerateReports::class, ['workflowId' => $target['run']])->handle(app(Reports::class));
+        $this->assertSame(8, DB::table('report_artifacts')->count());
+        $this->assertFalse(app(ReportArtifacts::class)->pending($target['run']));
+        foreach (['update', 'delete'] as $operation) {
+            try {
+                $query = DB::table('report_artifacts');
+                $operation === 'update' ? $query->update(['payload' => 'changed']) : $query->delete();
+                $this->fail('Report artifacts must be immutable.');
+            } catch (QueryException $failure) {
+                $this->assertStringContainsString('immutable', $failure->getMessage());
+            }
+        }
+        $migration = require database_path('migrations/2026_10_15_030000_create_report_artifacts.php');
+        try {
+            $migration->down();
+            $this->fail('Rollback must retain issued artifacts.');
+        } catch (\RuntimeException $failure) {
+            $this->assertStringContainsString('forward recovery', $failure->getMessage());
+        }
+        $this->assertSame(8, DB::table('report_artifacts')->count());
+        $row = DB::table('report_artifacts')->first();
+        Gate::define('report-export', fn () => false);
+        $this->actingAs($target['actor'])->get(route('reports.download', ['report' => $row->report_version_id, 'audience' => $row->audience, 'format' => 'text']))->assertForbidden();
+        Queue::fake();
+        app(Reports::class)->enqueue();
+        Queue::assertNotPushed(GenerateReports::class);
     }
 
     public function test_rendering_failure_leaves_saved_results_and_safety_independent(): void
@@ -241,6 +297,8 @@ class ReportTest extends TestCase
             $this->assertSame('ABORTED', DB::table('workflow_runs')->where('id', $target['run'])->value('outcome'));
             $this->assertGreaterThan(0, DB::table('report_versions')->count());
         }
+        app(Reports::class)->enqueue();
+        Queue::assertPushed(GenerateReports::class);
         app(TerminalSafety::class)->run($target['run']);
         $this->assertSame('verified_stopped', DB::table('terminal_safety_requests')->where('workflow_id', $target['run'])->value('state'));
     }

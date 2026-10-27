@@ -27,6 +27,7 @@ class PdfRenderedPageTest extends TestCase
             $data['evaluation']['value']['result']['faults'][] = ['code' => 'dead_fan', 'severity' => 'error', 'component' => 'fan/'.$index, 'terminal' => true, 'classification' => 'hardware'];
         }
         file_put_contents($root.'/report.pdf', (new PdfReport)->render($data, 'customer'));
+        file_put_contents($root.'/report-second.pdf', (new PdfReport)->render($data, 'customer'));
         $extract = new Process(['/usr/bin/pdftotext', '-layout', $root.'/report.pdf', $root.'/report.txt']);
         $extract->mustRun();
         $text = preg_replace('/\s+/u', '', file_get_contents($root.'/report.txt'));
@@ -34,13 +35,16 @@ class PdfRenderedPageTest extends TestCase
             $this->assertStringContainsString(preg_replace('/\s+/u', '', $line), $text);
         }
         foreach (['first', 'second'] as $round) {
-            (new Process(['/usr/bin/pdftoppm', '-r', '36', '-png', $root.'/report.pdf', $root.'/'.$round]))->mustRun();
+            $pdf = $round === 'first' ? '/report.pdf' : '/report-second.pdf';
+            (new Process(['/usr/bin/pdftoppm', '-r', '36', '-png', $root.$pdf, $root.'/'.$round]))->mustRun();
         }
+        $golden = json_decode(file_get_contents(dirname(__DIR__).'/Fixtures/reports/pdf-layout.json'), true, flags: JSON_THROW_ON_ERROR);
         $pages = glob($root.'/first-*.png');
-        $this->assertCount(10, $pages, 'Version 1 layout must preserve the ten-page long-fault fixture.');
+        $this->assertCount($golden['page_count'], $pages, 'Version 1 layout must preserve the ten-page long-fault fixture.');
         foreach ($pages as $page) {
-            $this->assertSame([298, 421], array_slice(getimagesize($page), 0, 2));
+            $this->assertSame($golden['page_pixels'], array_slice(getimagesize($page), 0, 2));
             $this->assertGreaterThan(1024, filesize($page));
+            $this->assertSame($golden['sha256'][basename($page)], hash_file('sha256', $page));
             $this->assertSame(hash_file('sha256', $page), hash_file('sha256', str_replace('/first-', '/second-', $page)));
         }
     }

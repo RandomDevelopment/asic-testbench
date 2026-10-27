@@ -108,7 +108,7 @@ final class ReportData
         }
         if ($data['evaluation']['state'] === 'known') {
             $evaluation = $data['evaluation']['value'];
-            if (! is_array($evaluation) || ($evaluation['evaluator_version'] ?? null) !== TestEvaluator::VERSION || ($evaluation['result']['outcome'] ?? null) !== $data['run']['outcome'] || ! is_array($evaluation['result']['faults'] ?? null) || ! is_array($evaluation['result']['summaries'] ?? null) || ! is_array($evaluation['input_refs'] ?? null) || ! is_array($evaluation['inputs']['timing'] ?? null)) {
+            if (! is_array($evaluation) || ! in_array($evaluation['evaluator_version'] ?? null, ['evaluator-1.0', 'evaluator-1.1', 'evaluator-1.2', 'evaluator-1.3'], true) || ($evaluation['result']['outcome'] ?? null) !== $data['run']['outcome'] || ! is_array($evaluation['result']['faults'] ?? null) || ! is_array($evaluation['result']['summaries'] ?? null) || ! is_array($evaluation['input_refs'] ?? null) || ! is_array($evaluation['inputs']['timing'] ?? null)) {
                 throw new InvalidArgumentException('Invalid frozen evaluation.');
             }
         } elseif (! in_array($data['run']['outcome'], ['ABORTED', 'BLOCKED'], true)) {
@@ -119,7 +119,7 @@ final class ReportData
             throw new InvalidArgumentException('Invalid report evidence state.');
         }
         foreach ($data['components'] as $component) {
-            if (! is_array($component) || ($component['schema_version'] ?? null) !== ComponentEvidence::VERSION || ($component['parser_version'] ?? null) !== ComponentEvidence::PARSER || ! is_array($component['facts'] ?? null)) {
+            if (! is_array($component) || ($component['schema_version'] ?? null) !== ComponentEvidence::VERSION || ! in_array($component['parser_version'] ?? null, ['asicrs-components-1.0', 'asicrs-components-1.1', 'asicrs-components-1.2', 'asicrs-components-1.3', 'asicrs-components-1.4', 'asicrs-components-1.5'], true) || ! is_array($component['facts'] ?? null)) {
                 throw new InvalidArgumentException('Unsupported saved component schema or parser.');
             }
         }
