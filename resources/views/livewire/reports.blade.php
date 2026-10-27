@@ -19,14 +19,18 @@
                 <p>Report {{ $data['report_id'] }} issued {{ $data['issued_at'] }}. Outcome {{ $data['run']['outcome'] }}. Safety {{ $data['safety']['state'] }} as recorded in this version. Print {{ $data['print']['state'] }} as recorded.</p>
                 @if($data['supersedes_id'])<p>Supersedes {{ $data['supersedes_id'] }}.</p>@endif
                 @if($entry['superseded_by_id'])<p>Superseded by {{ $entry['superseded_by_id'] }}.</p>@endif
-                @foreach($data['physical_facts'] as $field => $value)<p>{{ str_replace('_', ' ', $field) }}: {{ $value['state'] === 'known' ? $value['value'] : $value['state'] }}{{ $field === 'sticker_hashrate_ths' && $value['state'] === 'known' ? ' TH/s' : '' }}</p>@endforeach
+                @foreach($data['physical_facts'] as $field => $value)<p>{{ ['sticker_model' => 'Sticker model', 'sticker_hashrate_ths' => 'Sticker rating', 'owner' => 'Owner or customer', 'visual_condition' => 'Visual condition'][$field] }}: {{ $value['state'] === 'known' ? $value['value'] : $value['state'] }}{{ $field === 'sticker_hashrate_ths' && $value['state'] === 'known' ? ' TH/s' : '' }}</p>@endforeach
                 <p>Version reason: {{ $data['change']['reason'] }}.</p>
                 @if($data['change']['actor'])<p>Correction by {{ $data['change']['actor']['name'] }} at {{ $data['change']['at'] }}. Changed {{ implode(', ', $data['change']['fields']) }}.</p>@endif
-                @foreach(['customer', 'internal'] as $audience)
-                    @foreach(['text', 'pdf'] as $format)
-                        <a href="{{ route('reports.download', ['report' => $data['report_id'], 'audience' => $audience, 'format' => $format]) }}">Download {{ $audience }} {{ $format }} version {{ $data['version'] }}</a>
+                @if(count($entry['artifacts']) === 2)
+                    @foreach(['customer', 'internal'] as $audience)
+                        @foreach(['text', 'pdf'] as $format)
+                            <a href="{{ route('reports.download', ['report' => $data['report_id'], 'audience' => $audience, 'format' => $format]) }}">Download {{ $audience }} {{ $format }} version {{ $data['version'] }}</a>
+                        @endforeach
                     @endforeach
-                @endforeach
+                @else
+                    <p>Exports are being prepared.</p>
+                @endif
             </article>
         @endforeach
         <button wire:click="edit">Correct current report physical facts</button>
