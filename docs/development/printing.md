@@ -82,8 +82,14 @@ records its topology review with `PRINT_TOPOLOGY_REVIEWED=true`. Configure
 `PRINT_DENIED_NETWORKS` and `PRINT_DENIED_HOSTS` as comma-separated canonical site
 exclusions for management interfaces, databases, control services, container
 networks and gateways. An empty network-exclusion list blocks live connections.
-Both flags are operational configuration, not evidence of physical compatibility. The supplied Compose application network remains internal.
-A separately reviewed deployment network change is needed to reach a real printer.
+Both flags are operational configuration, not evidence of physical compatibility.
+The supplied Compose application network remains internal, and the bundle does not
+forward host `PRINT_*` values to the application containers. Editing the project's
+`.env` file alone cannot enable live printing. A separately reviewed deployment
+override must supply these application environment settings to web, worker and
+scheduler services and configure printer egress. Keep that deployment change
+separate from replay feature setup and follow the
+[protected-producer review procedure](ci-gate.md) for Compose changes.
 Do not broaden the database or web container's network as an incidental print fix.
 
 The adapter applies [destination admission](destination-admission.md) to the exact
