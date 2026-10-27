@@ -90,6 +90,16 @@ test('operator corrects a report while original downloads and customer history r
   await page.getByLabel('Password', { exact: true }).fill('synthetic-browser-password-42');
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await page.goto('/reports');
+  await expect(page.getByRole('button', { name: 'View versions', exact: true })).toHaveCount(50);
+  await page.getByRole('button', { name: /Next/ }).click();
+  await expect(page.getByRole('button', { name: 'View versions', exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'View versions', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Download customer text version 1', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Correct current report physical facts', exact: true }).click();
+  await expect(page.getByLabel('Correction evidence and reason', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('button', { name: /Previous/ }).click();
+  await expect(page.getByRole('button', { name: 'View versions', exact: true })).toHaveCount(50);
   await page.getByRole('button', { name: 'View versions', exact: true }).first().click();
   const original = page.getByRole('link', { name: 'Download customer text version 1', exact: true });
   const download = await original.getAttribute('href');

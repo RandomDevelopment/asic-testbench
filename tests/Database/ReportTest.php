@@ -304,6 +304,27 @@ class ReportTest extends TestCase
         $this->assertSame('verified_stopped', DB::table('terminal_safety_requests')->where('workflow_id', $target['run'])->value('state'));
     }
 
+    public function test_reports_page_keeps_runs_older_than_fifty_reachable_for_history_and_correction(): void
+    {
+        $target = $this->workflowTarget();
+        $runs = [];
+        for ($i = 0; $i < 51; $i++) {
+            $run = $this->completedWorkflow($target);
+            app(Reports::class)->reconcile($run);
+            $runs[] = $run;
+        }
+        $oldest = $runs[0];
+        $current = DB::table('report_heads')->where('workflow_id', $oldest)->value('current_id');
+
+        Livewire::actingAs($target['actor'])->test(ReportIndex::class)
+            ->assertSee($runs[50])->assertDontSee($oldest)->assertSee('Next')
+            ->call('nextPage')->assertSee($oldest)->assertDontSee($runs[50])
+            ->call('inspect', $oldest)->assertSee('Superseded, original')->assertSee('Current')
+            ->assertSee(route('reports.history', ['workflow' => $oldest, 'audience' => 'customer']), false)
+            ->call('edit')->assertSet('expectedCurrent', $current)
+            ->call('previousPage')->assertSee($runs[50]);
+    }
+
     public function test_multiple_corrections_keep_prior_versions_artifacts_and_export_lineage(): void
     {
         $target = $this->abortedReport();

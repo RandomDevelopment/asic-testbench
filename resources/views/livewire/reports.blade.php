@@ -7,6 +7,7 @@
     @empty
         <p>No reports have been issued.</p>
     @endforelse
+    {{ $runs->links() }}
     @if($workflow !== '')
         <h3>Version history</h3>
         @foreach(['customer', 'internal'] as $audience)

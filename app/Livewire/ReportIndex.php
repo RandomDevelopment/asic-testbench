@@ -11,11 +11,14 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 #[Layout('components.layouts.app')]
 #[Title('Reports')]
 class ReportIndex extends Component
 {
+    use WithPagination;
+
     #[Locked]
     public string $workflow = '';
 
@@ -74,6 +77,6 @@ class ReportIndex extends Component
     {
         Gate::authorize('report-export');
 
-        return view('livewire.reports', ['runs' => DB::table('report_heads')->whereNotNull('current_id')->orderByDesc('current_id')->limit(50)->get(), 'history' => $this->workflow === '' ? [] : app(Reports::class)->history($this->workflow, 'internal')]);
+        return view('livewire.reports', ['runs' => DB::table('report_heads')->whereNotNull('current_id')->orderByDesc('current_id')->simplePaginate(50), 'history' => $this->workflow === '' ? [] : app(Reports::class)->history($this->workflow, 'internal')]);
     }
 }

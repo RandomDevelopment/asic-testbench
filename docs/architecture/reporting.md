@@ -158,7 +158,10 @@ does not establish canonical rendering success.
 
 ## Attributed corrections and history
 
-`/reports` lists issued versions. Each run shows original, current and superseded
+`/reports` lists issued runs in pages of 50, ordered by current report ID with
+the newest first. Use **Next** and **Previous** to reach older runs, then
+**View versions** to open their history, downloads and correction form.
+Each run shows original, current and superseded
 versions, issuance time, report ID, predecessor/successor links, attribution,
 reason and downloads. Each version displays its own frozen print/safety state.
 Those fields are historical, not live printer or miner status.
