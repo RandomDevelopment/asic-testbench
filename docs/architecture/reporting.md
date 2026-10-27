@@ -61,8 +61,8 @@ versions, invalid references and inconsistent metadata fail closed.
 
 Schema and template changes require new version identifiers and compatibility
 tests. Existing versions retain their original contract. The initial renderer
-identifiers are `report-text-1.0` and `report-pdf-1.0`. The text renderer is
-implemented; PDF rendering follows separately. Unit fixtures are synthetic, not compatibility evidence
+identifiers are `report-text-1.0` and `report-pdf-1.0`. Both renderers use the
+same frozen data. Unit fixtures are synthetic, not compatibility evidence
 for a physical miner.
 
 The schema accepts retained evaluator versions `evaluator-1.0` through
@@ -145,7 +145,12 @@ verified bytes. Rendering and storing a PDF never submits a print job.
 
 The canonical test image contains Poppler only for tests. `PdfRenderedPageTest`
 extracts all expected text from the correction/unknown/long-fault PDF, checks its
-ten-page A4 layout, renders each page twice and compares image hashes and sizes.
+ten-page A4 layout, renders independently generated copies and compares each page
+with the saved image hashes in `tests/Fixtures/reports/pdf-layout.json`.
+The synthetic baseline uses Poppler 25.12.0 from Alpine package 25.12.0-r1 at
+36 dpi, with the locked Dompdf dependencies and documented font hashes. A rasterizer,
+font, dependency or layout change requires review of the generated pages before
+updating the baseline. Font-provenance tests also verify the installed TTF and UFM hashes.
 It retains PDF, extracted text and PNG pages under `/artifacts/report-pages-*`.
 The ordinary pure tests also check repeatable PDF hashes, metadata, escaping and
 offline options. Hosts without Poppler explicitly skip the page test; that skip

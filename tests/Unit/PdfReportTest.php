@@ -11,6 +11,13 @@ class PdfReportTest extends TestCase
 {
     use ReportFixtures;
 
+    public function test_bundled_font_bytes_match_the_documented_provenance(): void
+    {
+        $fonts = dirname((new \ReflectionClass(\Dompdf\Dompdf::class))->getFileName(), 2).'/lib/fonts/';
+        $this->assertSame('7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954', hash_file('sha256', $fonts.'DejaVuSans.ttf'));
+        $this->assertSame('2bac7acfea072267e034c64c564d701fbd368bd67eb16c10ddd856fd0b5a7845', hash_file('sha256', $fonts.'DejaVuSans.ufm'));
+    }
+
     public function test_pdf_has_stable_bytes_and_frozen_traceability_metadata(): void
     {
         $data = $this->reportData();
