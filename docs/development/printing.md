@@ -15,7 +15,12 @@ IPP contract can be the configured endpoint.
    Saved configurations are immutable. Add a new configuration when settings change.
 2. Use **Check capabilities**. The backend requests IPP printer state, acceptance,
    PDF support and Print-Job support. A stopped printer or missing capability
-   prevents submission. Checks retain normalized results, hashes and timestamps.
+   prevents submission. Capability queries accept IPP success statuses `0x0000`
+   and `0x0001`, including when the printer ignores an optional requested attribute.
+   Required capabilities still need valid types and values. This follows
+   [RFC 8011 section B.1.2.2](https://www.rfc-editor.org/rfc/rfc8011.html#section-B.1.2.2).
+   Checks retain normalized results, hashes and timestamps. PDF submission still
+   requires exact success with attribute fidelity; query handling does not relax it.
 3. **Submit test page** requests the fixed repository PDF, with no report/customer
    data. For a report, open **Reports**, select **View versions**, choose a printer
    and submit the customer or internal PDF of the exact historical version.

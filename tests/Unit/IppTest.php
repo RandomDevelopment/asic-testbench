@@ -4,7 +4,9 @@ namespace Tests\Unit;
 
 use App\Infrastructure\Printing\DirectIpp;
 use App\Infrastructure\Printing\Ipp;
+use App\Infrastructure\Printing\PrinterBackend;
 use App\Infrastructure\Printing\PrintFailure;
+use App\Infrastructure\Printing\ReplayIpp;
 use Illuminate\Config\Repository;
 use Illuminate\Container\Container;
 use PHPUnit\Framework\TestCase;
@@ -56,6 +58,52 @@ class IppTest extends TestCase
             } catch (PrintFailure $failure) {
                 $this->assertStringNotContainsString('secret.invalid', (string) $failure);
             }
+        }
+    }
+
+    public function test_partial_capability_success_requires_valid_capabilities_and_keeps_submission_strict(): void
+    {
+        $previous = Container::getInstance();
+        $container = new Container;
+        $replay = new class extends ReplayIpp
+        {
+            public int $partialOperation = 11;
+
+            public bool $omitCapabilities = false;
+
+            public function exchange(array $printer, string $body): string
+            {
+                $operation = unpack('n', substr($body, 2, 2))[1];
+                $response = parent::exchange($printer, $body);
+                if ($this->omitCapabilities && $operation === 11) {
+                    $response = substr($response, 0, 8).Ipp::group(1, Ipp::LANGUAGE_ATTRIBUTES).chr(3);
+                }
+
+                return $operation === $this->partialOperation ? substr_replace($response, pack('n', 1), 2, 2) : $response;
+            }
+        };
+        $container->instance(ReplayIpp::class, $replay);
+        Container::setInstance($container);
+        try {
+            $printer = ['backend' => 'replay', 'uri' => 'ipp://192.0.2.10:631/ipp/print', 'replay_scenario' => 'ready'];
+            $backend = new PrinterBackend;
+            $this->assertTrue($backend->check($printer)['ready']);
+            $this->assertSame(42, $backend->submit($printer, 'synthetic-job', '%PDF-synthetic')['external_job_id']);
+            $replay->omitCapabilities = true;
+            try {
+                $backend->check($printer);
+                $this->fail('Missing capabilities accepted');
+            } catch (PrintFailure $failure) {
+                $this->assertSame('malformed_response', $failure->reason);
+            }
+            $replay->omitCapabilities = false;
+            $replay->partialOperation = 2;
+            $this->assertTrue($backend->check($printer)['ready']);
+            $this->expectException(PrintFailure::class);
+            $this->expectExceptionMessage('malformed_response');
+            $backend->submit($printer, 'synthetic-job', '%PDF-synthetic');
+        } finally {
+            Container::setInstance($previous);
         }
     }
 

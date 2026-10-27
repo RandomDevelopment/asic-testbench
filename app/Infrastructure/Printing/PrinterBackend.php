@@ -10,7 +10,7 @@ class PrinterBackend
     public function check(array $printer): array
     {
         $result = $this->exchange($printer, 11, 'capability-check');
-        if ($result['status'] !== 0) {
+        if (! in_array($result['status'], [0x0000, 0x0001], true)) {
             throw new PrintFailure('printer_unavailable');
         }
         $attributes = $result['attributes'];
