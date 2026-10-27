@@ -190,6 +190,13 @@ Missing artifacts recover through the ordinary report reconciler. No correction
 dispatches evaluation, firmware, resume or print actions. Reprinting requires a
 separate explicit print workflow.
 
+A new version displays `Exports are being prepared.` until its customer/internal
+text and PDF artifacts are ready. Choose **View versions** again to refresh the
+available downloads after the queue worker finishes. Do not submit another
+correction to retry rendering. The form hides after a successful correction;
+choose **Correct current report physical facts** to load the latest version for
+another edit. A stale form must reload its current version before it can save.
+
 Authorized exports at `/reports/{workflow}/history/{audience}` include all frozen
 versions and their artifact hashes with original/current/superseded indicators.
 Those history indicators are outside the frozen snapshot, so later supersession
@@ -198,3 +205,9 @@ as customer text/PDF output. Internal exports include attribution and evidence.
 History reads capture a head ID first and include only versions through that
 frontier. A concurrent append cannot leave the export with no current version.
 The JSON export names its captured `current_report_id`; reload for newer versions.
+
+Canonical database checks include two independent correction processes competing
+for one predecessor, transaction rollback, retained attribution, immutable bytes,
+stale edits and pending-export recovery. The browser fixture seeds explicitly
+synthetic issued reports. Browser checks cover correction, refresh, original
+download byte preservation, customer-history redaction and 375-pixel rendering.
