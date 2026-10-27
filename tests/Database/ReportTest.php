@@ -16,8 +16,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
-use Tests\Support\TimedWorkflowFixtures;
 use Tests\Support\ReusesDatabaseSchema;
+use Tests\Support\TimedWorkflowFixtures;
 use Tests\TestCase;
 
 class ReportTest extends TestCase
@@ -192,5 +192,29 @@ class ReportTest extends TestCase
                 $this->assertStringContainsString('immutable', $failure->getMessage());
             }
         }
+    }
+
+    public function test_history_rejects_head_rewind_and_destructive_rollback(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        $rows = DB::table('report_versions')->orderBy('version')->get();
+        foreach ([['current_id' => $rows[0]->id], ['current_id' => null], ['safety_sequence' => 0]] as $update) {
+            try {
+                DB::table('report_heads')->where('workflow_id', $target['run'])->update($update);
+                $this->fail('Report history must not rewind.');
+            } catch (QueryException $failure) {
+                $this->assertStringContainsString('successor', $failure->getMessage());
+            }
+        }
+        $migration = require database_path('migrations/2026_10_15_020000_create_reports.php');
+        try {
+            $migration->down();
+            $this->fail('Rollback must preserve issued reports.');
+        } catch (\RuntimeException $failure) {
+            $this->assertStringContainsString('forward recovery', $failure->getMessage());
+        }
+        $this->assertSame($rows->pluck('document')->all(), DB::table('report_versions')->orderBy('version')->pluck('document')->all());
+        $this->assertSame($rows[1]->id, DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id'));
     }
 }
