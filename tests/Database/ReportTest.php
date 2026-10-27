@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Symfony\Component\Process\Process;
 use Tests\Support\ReusesDatabaseSchema;
 use Tests\Support\TimedWorkflowFixtures;
 use Tests\TestCase;
@@ -348,6 +349,67 @@ class ReportTest extends TestCase
             $this->assertSame(1, DB::table('report_corrections')->count());
             $this->assertSame(3, DB::table('report_versions')->count());
         }
+    }
+
+    public function test_concurrent_correction_processes_commit_one_successor(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        $current = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $processes = [];
+        foreach (['Synthetic owner A', 'Synthetic owner B'] as $owner) {
+            $process = new Process([PHP_BINARY, base_path('tests/Fixtures/correct-report.php'), (string) $target['actor']->getKey(), $target['run'], $current, $owner]);
+            $process->start();
+            $processes[] = $process;
+        }
+        $codes = [];
+        foreach ($processes as $process) {
+            $codes[] = $process->wait();
+            $this->assertContains($process->getExitCode(), [0, 3], $process->getErrorOutput());
+        }
+        sort($codes);
+        $this->assertSame([0, 3], $codes);
+        $this->assertSame(1, DB::table('report_corrections')->count());
+        $this->assertSame(3, DB::table('report_versions')->count());
+        $this->assertSame($current, DB::table('report_versions')->where('version', 3)->value('supersedes_id'));
+    }
+
+    public function test_failed_correction_rolls_back_the_new_snapshot_and_head(): void
+    {
+        $target = $this->abortedReport();
+        app(Reports::class)->reconcile($target['run']);
+        $current = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $reports = new class extends Reports
+        {
+            protected function append(array $data, string $sourceKey, ?int $safetySequence = null): void
+            {
+                parent::append($data, $sourceKey, $safetySequence);
+                throw new \RuntimeException('Synthetic correction transaction failure');
+            }
+        };
+        try {
+            $reports->correct($target['actor'], $target['run'], $current, ['owner' => 'Synthetic owner'], 'Confirmed owner.');
+            $this->fail('Expected correction transaction failure.');
+        } catch (\RuntimeException $failure) {
+            $this->assertSame('Synthetic correction transaction failure', $failure->getMessage());
+        }
+        $this->assertSame($current, DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id'));
+        $this->assertSame(2, DB::table('report_versions')->count());
+        $this->assertSame(0, DB::table('report_corrections')->count());
+    }
+
+    public function test_unrendered_correction_shows_pending_exports_without_broken_download_links(): void
+    {
+        $target = $this->abortedReport();
+        $reports = app(Reports::class);
+        $reports->reconcile($target['run']);
+        app(ReportArtifacts::class)->render($target['run']);
+        $current = DB::table('report_heads')->where('workflow_id', $target['run'])->value('current_id');
+        $next = $reports->correct($target['actor'], $target['run'], $current, ['owner' => 'Synthetic owner'], 'Confirmed owner.');
+        $component = Livewire::actingAs($target['actor'])->test(ReportIndex::class)->call('inspect', $target['run']);
+        $component->assertSee('Exports are being prepared.')->assertDontSee(route('reports.download', ['report' => $next, 'audience' => 'customer', 'format' => 'pdf']), false);
+        app(ReportArtifacts::class)->render($target['run']);
+        $component->call('$refresh')->assertDontSee('Exports are being prepared.')->assertSee(route('reports.download', ['report' => $next, 'audience' => 'customer', 'format' => 'pdf']), false);
     }
 
     public function test_history_uses_a_captured_head_when_a_writer_commits_between_reads(): void
