@@ -49,7 +49,7 @@ before its ephemeral runner exits. It verifies the source
 revision, run ID, run attempt, source cleanliness, task exit code, cleanup exit
 code, duration and output. It verifies exactly-once repository test inventories and
 rejects missing, failed or skipped required JUnit tests. It also checks nested
-application results. Database work uses thirty case-balanced shards to reduce each job's workload within the existing payload deadline. The full plan contains 49 task shards after combining formatting, syntax and policy into one quality task.
+application results. Database work uses thirty case-balanced shards to reduce each job's workload within the existing payload deadline. The full plan contains 50 task shards after combining formatting, syntax and policy into one quality task.
 The per-job five-minute limit and cleanup requirements are unchanged. Database shards must retain the same content-hashed PHPUnit
 inventory, their deterministic selections, and matching JUnit execution. A missing
 or duplicated database method or dataset fails the gate. The selector and trusted
@@ -216,6 +216,25 @@ approved commits reachable and fetched by the full-history checkout. Missing
 commits or malformed SHAs fail validation. Remove superseded approvals in later
 reviewed metadata-only PRs. Approval metadata itself does not authorize merging
 failed checks, change native enforcement, or enable auto-merge.
+
+If the baseline itself fails a required audit or cleanup check, a metadata-only
+approval PR still runs that failing baseline. An admission approves the entire
+protected file set of its revision; it does not approve arbitrary combinations
+of individual files from different revisions. A dependency patch and browser
+fix copied from an admitted feature branch therefore need a new admission
+unless the complete protected set matches an existing candidate. Importing a
+feature-dependent test also requires its real application dependencies. Do not
+stub the feature or omit its assertions to force a match.
+
+The current metadata-only procedure cannot bootstrap a new protected repair
+when no already admitted, compatible producer can pass baseline validation.
+Prepare and independently review the narrow repair, retain exact-revision test
+and cleanup evidence, and obtain an owner decision on a documented change to
+the trust policy before proceeding. This paragraph grants no additional
+admission or failed-check merge exception. Fresh complete hosted validation
+and review remain required for the repaired baseline, the subsequent approval
+PR and the feature PR.
+
 The workflow definition itself remains subject to PR review. GitHub's ordinary
 `pull_request` event permits PR changes to that definition; app-bound check names
 alone do not prove which workflow produced them. Native trusted-workflow
