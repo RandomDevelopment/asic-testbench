@@ -32,7 +32,7 @@ case "$task" in
   lifecycle) expected=3;;
   containers) expected=3;;
   database) expected=30;;
-  browser) expected=2;;
+  browser) expected=4;;
   application|quality|format|analyse|syntax|policy|security) expected=1;;
   *) usage;;
 esac
