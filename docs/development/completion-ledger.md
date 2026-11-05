@@ -8,6 +8,25 @@ required evidence and approvals exist.
 
 ## Current integration checkpoint, November 5
 
+Published PR #158 head `abbf5f7eb61c0d83747f125175302f77c7e1bb5b` was tested
+against main `9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4` in
+[run 42050912240](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240),
+attempt 1. The complete 53-job run finished with 43 passed and 10 failed.
+Database 1, 12, 14, 17, 18, 23 and 24, Repository-contract 6 and both final
+gates failed. All other 42 task shards and planning passed. Both browser shards,
+all three container shards and Security have passing jobs and retained trusted
+receipts with helper cleanup 0. None supplies complete integration acceptance.
+
+The [complete attempt assessment](ci-budget-investigation.md#november-5-admitted-integration-result)
+separates setup, interrupted coverage, cleanup and expired verification windows.
+It preserves Database 17's artifact-volume warning despite compose-down exit 0.
+No new source defect, safe removable work or host recovery is established.
+PR #158 remains open and unmerged; the selected count stays 19/28. Independent
+MASTER review of the unchanged executable source remains valid. No unchanged
+retry, deadline adjustment or issue closure follows from this failed attempt.
+This documentation successor is local and unpushed; the published head remains
+`abbf5f7`. It does not start another acceptance run.
+
 The refreshed repository has 36 open issues. The selected count remains 19 of
 28 closed; #12, #13, #14, #15, #21, #22, #107, #124 and #129 remain open.
 Main is `9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4`, the normal merge of
@@ -24,7 +43,7 @@ at 2026-11-05 01:21:36 UTC. Its run `41774024527`, attempt 1, failed browser
 2/2, containers 2/3 and both final gates. The merge supplies trusted-producer
 metadata; it does not turn that run into passing evidence.
 
-Published integration `44b4d4d` inherits that base and the unchanged independently reviewed
+Earlier published integration `44b4d4d` inherits that base and the unchanged independently reviewed
 producer `3ff6be7d350be41472bbda9e347d642ac7f5b5fd`. Application and test bytes
 at that published head also match the reviewed commit. Its class grouping removes repeated schema
 initializations while preserving every method, dataset and per-shard case count.

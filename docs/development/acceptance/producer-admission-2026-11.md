@@ -103,6 +103,32 @@ current head/base, inventories, deadlines and cleanup must pass normally before
 merge. The nine budget failures remain unresolved by the security patch; no
 partial result or local audit replaces that final acceptance.
 
+## Completed November 5 integration validation
+
+Independent MASTER review approved exact reconciliation
+`abbf5f7eb61c0d83747f125175302f77c7e1bb5b` against admitted main
+`9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4`, receipt SHA256
+`f09af7075e97144bb9ea80a1d32737b0075d749a231371a60cd4783c54b00217`.
+Its protected producer still matches admitted `bdf5064`. That source approval
+does not supply passing CI or a submitted GitHub-account human approval.
+
+[Run 42050912240](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240),
+attempt 1, executed the complete 50-task plan and finished with 43 successful
+jobs and 10 failures across 53 jobs. Eight task jobs failed. Verification
+rejected the failed prerequisites with helper payload 1 and cleanup 0; the
+final gate then rejected failed verification. The initial head/base check
+passed, but no complete acceptance or final post-verification check succeeded.
+The [failure assessment](../ci-budget-investigation.md#november-5-admitted-integration-result)
+preserves each missing coverage or cleanup obligation.
+
+The description edit also produced skipped Full CI run `42051247701` and
+passing title/commit run `42051247725`. The initial title/commit run
+`42050912090` passed. These are four workflow records in total, one matrix
+attempt and zero retries. The metadata exception remains consumed by PR #160
+and never applies to PR #158. The integration remains open and unmerged,
+with 19/28 selected issues closed. No new producer admission is needed for this
+documentation-only local successor, and no unchanged acceptance is queued.
+
 ## November 3 checkpoint
 
 This record first described the preparation hold before NEW decision 1A. The

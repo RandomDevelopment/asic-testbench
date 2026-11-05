@@ -580,3 +580,75 @@ already skips fallback removal when the canonical receipt proves cleanup;
 removing required tag/resource absence checks would weaken acceptance.
 Build/startup and image-removal delays remain unresolved. This local source
 change supplies neither a common host cause nor a recovery claim.
+
+## November 5 admitted integration result
+
+[Run 42050912240](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240),
+attempt 1, tested published head `abbf5f7eb61c0d83747f125175302f77c7e1bb5b`
+against base `9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4`. It ran all 50 task
+shards and finished at 15:38:48 UTC with 43 passed and 10 failed jobs. Planning
+and 42 task shards passed; eight task shards and both final gates failed. The
+head retains the independently reviewed application corrections and matches
+admitted producer `bdf5064`. No timeout, coverage, cleanup or trust rule changed.
+
+| Failed task | Observed work and failure | Cleanup and acceptance limit |
+| --- | --- | --- |
+| [Repository-contract 6](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326948861) | Build 164.366s, including test COPY 42.6s, Docker input COPY 62.5s, compilation 8.4s and export 19.7s. The regression launcher started but produced no case summary before exit 124. | Buffered output does not establish which regressions completed. Cleanup and a trusted receipt are unproved. |
+| [Database 12](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326948736) | Build 194.511s, including Composer install 118.1s and export 54.7s. All 14 guards passed; database health and the selected suite were not reached. Exit 137 followed explicit timeout escalation. | Canonical compose-down was interrupted. Fallback cleanup and resource absence remain unproved. |
+| [Database 14](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326948740) | Build 44.296s, health wait 29.509s, suite 105.130s. All 25 cases passed, with 74.746s in completed preparation intervals. Exit 124 followed owned image-removal start. | Artifact export and compose-down completed. Image removal has no finish record or accepted absence proof. |
+| [Database 24](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326948973) | Build 72.935s, health wait 24.008s. Twenty-three of 25 cases passed; the first WorkflowTest case was interrupted during preparation and the next case never started. Exit 137 followed explicit timeout escalation. | Cleanup reached owned image removal without completion or accepted resource absence. |
+| [Database 17](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326948816) | Build 63.025s, health wait 30.015s. Twenty of 25 cases passed. The startup-watchdog case was interrupted after preparation; four later cases never started. Completed preparations total 78.288s. | Compose-down exited 0 but reported the artifact volume as `Resource is still in use`. Image removal then lacked completion before escalation and exit 137. Neither volume/image absence nor successful fallback is proved. |
+| [Database 18](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326949037) | Build 50.990s, health wait 31.003s. Nineteen of 25 cases passed; the damaged-firmware-proof provider was interrupted during preparation, with five later cases unstarted. Completed preparations total 43.374s. | Artifact copy completed; compose-down did not finish before escalation and exit 137. Cleanup remains unproved. |
+| [Database 1](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326948977) | Build 53.488s, health wait 28.460s. The dedicated 51-history proof passed, PHPUnit exit 0. Its suite took 97.217s. | Logged canonical cleanup reached image removal and all resource checks, with no reported cleanup error. Its final resource check was 6.885s after the pre-checkout helper deadline. Verification exited 124 without a trusted receipt. Canonical result files are not independently exposed by this log. |
+| [Database 23](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127326949415) | Build 53.328s, health wait 25.509s. Eighteen of 25 cases passed; stored-profile-contract preparation was interrupted and six later cases never started. Completed preparations total 49.199s. | Artifact copy and database-container removal completed. Compose-down did not finish before escalation and exit 137; remaining resources, images and fallback cleanup are unproved. |
+
+The database failure logs show no failed assertion. Incomplete suites still
+lack required coverage. The long evaluation cases preserve real histories:
+Database 18's raw-byte-cap proof took 26.424s from preparation completion to
+pass, including teardown and event delivery. Database 23's old-byte-limit
+provider took 20.259s over the same interval. Both retain 35 historical captures
+of 65,000 bytes. The watchdog tests advance simulated time; their large time
+values are not real sleeps. Shrinking histories, removing fresh checkpoints or
+replacing these paths with synthetic inserts would weaken the required proof.
+
+Every failed task ran on fleet-01. This placement does not identify CPU, I/O,
+proxy, Docker or OOM causality. The five exit-137 failures show explicit
+five-second timeout escalation. Cached Composer and source COPY layers in
+Database 1, 18 and 23 did not eliminate build/export costs. The retained
+same-head passing Database 19 job executed Composer install in 22.1s and built
+in 50.815s on fleet-02; its different shard and worker make this an uncontrolled
+comparison, not a recovery or performance guarantee.
+
+Both browser jobs passed five cases each. All three container jobs passed, and
+Security reported no advisories or abandoned packages. Their six retained logs
+contain exact-head/run/attempt trusted notices followed by helper payload 0
+and cleanup 0. These results preserve the earlier failures and do not establish
+shared runtime recovery. All remaining application, quality, analysis, lifecycle,
+repository and database jobs passed according to the complete job metadata.
+
+[Verify CI evidence](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127347977563)
+first passed its current-head/base check, helper payload 0 and cleanup 0. It
+then rejected `test.result: failure` with `all prerequisite jobs must succeed`,
+helper payload 1 and cleanup 0. It did not accept the full set of task receipts
+or reach the final post-verification head/base check. The
+[Full CI gate](https://github.com/RandomDevelopment/asic-testbench/actions/runs/42050912240/job/127348158214)
+reported `Evidence verification did not succeed: failure`, exit 1. These are
+dependent failures, not two additional application defects.
+
+The description edit produced skipped Full CI run `42051247701` and passing
+commit/title run `42051247725`; initial commit/title run `42050912090` also
+passed. There were four workflow records, one complete matrix attempt and zero
+retries. App checks and the earlier Cursor approval at `44b4d4d` do not replace
+the existing independent MASTER review of `abbf5f7` or the failed CI result.
+
+The complete job/run snapshots, all eight failure logs, gate logs, per-task
+assessments and passing comparisons are retained under
+`/tmp/asic-completion-evidence/full-send-20261105/run42050912240-attempt1/`.
+The final assessment records their hashes. Earlier frozen records remain
+unchanged. Source inspection found no additional demonstrated defect or safely
+removable work. The existing migration tests and cleanup absence checks remain
+required. No tests, host operations, retry or source push were performed for
+this final assessment. This documentation successor remains local and unpushed.
+PR #158 stays open and unmerged, with 19/28 selected issues closed. Further
+acceptance needs a demonstrated correction or an evidenced changed condition;
+an unchanged retry or a passing partial result does not satisfy that condition.
