@@ -69,8 +69,11 @@ the cancellation readiness and exit 143 proof. Interrupted sleep explicitly exit
 Repository shards retain the complete sorted discovery inventory, which must match
 across every shard. Each selection must match its deterministic partition and the
 combined executions must cover that inventory exactly once. The repository launcher
-emits captured test output and diagnostics on stdout so Docker's stream multiplexing
-cannot insert stderr text into a JSON inventory record. Ordinary repository tests reject skipped tests, expected failures, and unexpected successes; a soft unittest result cannot satisfy required coverage. Lifecycle shard 1
+streams test output and diagnostics together on stdout so Docker's stream multiplexing
+cannot insert stderr text into a JSON inventory record. Flushed `test-inventory:` and
+`test-start:` records reach the job log before the subprocess exits, preserving the
+last reported test when a timeout interrupts the suite. A start record does not prove
+test completion. Ordinary repository tests reject skipped tests, expected failures, and unexpected successes; a soft unittest result cannot satisfy required coverage. Lifecycle shard 1
 permits exactly one expected failure and rejects every additional failure or error.
 A failed, pending, cancelled, missing, duplicate, stale or skipped prerequisite
 cannot produce a successful gate. PR validation checks out the exact head SHA,

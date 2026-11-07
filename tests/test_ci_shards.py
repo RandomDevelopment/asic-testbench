@@ -3,9 +3,13 @@ import contextlib
 import io
 import importlib.util
 import json
+import os
+import select
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -97,28 +101,58 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(inventory['selected'], inventory['discovered_ids'][::2])
 
     def test_repository_evidence_uses_one_container_output_stream(self):
-        import runpy
-        from unittest.mock import patch
         inventory = {'discovered_ids': ['probe.' + 'a' * 50000], 'selected': ['probe']}
         record = 'test-inventory: ' + json.dumps(inventory) + '\n'
         diagnostic = 'probe ... ok\nRan 1 test\nOK\n'
-
-        def completed(command, **kwargs):
-            is_suite = str(RUNNER) in command
-            return subprocess.CompletedProcess(command, 0,
-                                               record if is_suite else '',
-                                               diagnostic if is_suite else '')
-
-        output, errors = io.StringIO(), io.StringIO()
-        with patch.object(subprocess, 'run', side_effect=completed), \
-                patch.object(sys, 'argv', ['check-repository.py', '--shard', '3/4']), \
-                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-            runpy.run_path(str(ROOT / 'scripts/ci/check-repository.py'), run_name='__main__')
-        self.assertEqual(errors.getvalue(), '')
-        self.assertIn(record + diagnostic, output.getvalue())
-        line, = [line for line in output.getvalue().splitlines()
-                 if line.startswith('test-inventory: ')]
-        self.assertEqual(json.loads(line.removeprefix('test-inventory: ')), inventory)
+        marker = 'test-start: probe.waiting_for_release\n'
+        for status in (0, 23):
+            with self.subTest(status=status):
+                child = (
+                    'import sys\n'
+                    f'print({record!r}, end="", flush=True)\n'
+                    f'print({diagnostic!r}, end="", file=sys.stderr, flush=True)\n'
+                    f'print({marker!r}, end="", flush=True)\n'
+                    'assert sys.stdin.readline() == "release\\n"\n'
+                    f'sys.exit({status})\n'
+                )
+                launcher = f'''
+import runpy, subprocess, sys
+from unittest.mock import patch
+real_run = subprocess.run
+def run(command, **kwargs):
+    assert {str(RUNNER)!r} in command
+    return real_run([sys.executable, '-u', '-c', {child!r}], **kwargs)
+with patch.object(subprocess, 'run', side_effect=run):
+    sys.argv = ['check-repository.py', '--shard', '6/8']
+    runpy.run_path({str(ROOT / 'scripts/ci/check-repository.py')!r}, run_name='__main__')
+'''
+                process = subprocess.Popen([sys.executable, '-B', '-u', '-c', launcher], cwd=ROOT,
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, start_new_session=True)
+                output = b''
+                try:
+                    deadline = time.monotonic() + 5
+                    while marker.encode() not in output:
+                        remaining = deadline - time.monotonic()
+                        self.assertGreater(remaining, 0, 'active test output was buffered until exit')
+                        self.assertTrue(select.select([process.stdout], [], [], remaining)[0],
+                                        'active test output was buffered until exit')
+                        chunk = os.read(process.stdout.fileno(), 65536)
+                        self.assertTrue(chunk, 'launcher exited before reporting the active test')
+                        output += chunk
+                    self.assertIsNone(process.poll())
+                    tail, errors = process.communicate(b'release\n', timeout=5)
+                    output += tail
+                    self.assertEqual(process.returncode, status, errors.decode())
+                    self.assertEqual(errors.decode(), '' if status == 0 else 'fixture-regression-suite: failed\n')
+                finally:
+                    if process.poll() is None:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    process.communicate(timeout=5)
+                self.assertIn(record + diagnostic + marker, output.decode())
+                line, = [line for line in output.decode().splitlines()
+                         if line.startswith('test-inventory: ')]
+                self.assertEqual(json.loads(line.removeprefix('test-inventory: ')), inventory)
 
     def test_shared_checks_execute_once_while_all_eight_regression_partitions_execute(self):
         import runpy

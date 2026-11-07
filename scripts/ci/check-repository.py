@@ -157,14 +157,11 @@ if not args.shard or args.shard.startswith('1/'):
         [sys.executable, str(ROOT / "scripts/ci/test-contract.py")],
         cwd=ROOT,
         text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=sys.stdout,
+        stderr=subprocess.STDOUT,
     )
     if regression.returncode != 0:
-        sys.stdout.write(regression.stdout)
-        sys.stderr.write(regression.stderr)
         raise SystemExit(regression.returncode)
-    sys.stdout.write(regression.stdout)
 fixture_commands = (
     (
         [sys.executable, str(ROOT / "tests/scripts/validate-fixtures.py")],
@@ -187,12 +184,10 @@ for command, label in fixture_commands:
         command,
         cwd=ROOT,
         text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        # Stream progress before a timeout, using one Docker output stream for inventory JSON.
+        stdout=sys.stdout,
+        stderr=subprocess.STDOUT,
     )
-    sys.stdout.write(completed.stdout)
-    # Docker multiplexes streams; keep diagnostics out of the middle of inventory JSON.
-    sys.stdout.write(completed.stderr)
     if completed.returncode != 0:
         print(f"{label}: failed", file=sys.stderr)
         raise SystemExit(completed.returncode)
