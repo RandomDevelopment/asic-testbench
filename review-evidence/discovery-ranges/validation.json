@@ -1,0 +1,84 @@
+{
+  "local_checks": [
+    {
+      "revision": "9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4",
+      "task": "unit",
+      "exit_code": 0,
+      "cleanup_exit_code": 0,
+      "duration_seconds": 199,
+      "source_dirty": true,
+      "junit": {
+        "tests": "14",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0",
+        "time": "0.039435",
+        "assertions": "93"
+      }
+    },
+    {
+      "revision": "9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4",
+      "task": "database",
+      "exit_code": 0,
+      "cleanup_exit_code": 0,
+      "duration_seconds": 353,
+      "source_dirty": true,
+      "junit": {
+        "tests": "24",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0",
+        "time": "95.314684",
+        "assertions": "234"
+      }
+    },
+    {
+      "revision": "9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4",
+      "task": "quality",
+      "exit_code": 0,
+      "cleanup_exit_code": 0,
+      "duration_seconds": 352,
+      "source_dirty": true
+    },
+    {
+      "revision": "9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4",
+      "task": "analyse",
+      "exit_code": 0,
+      "cleanup_exit_code": 0,
+      "duration_seconds": 262,
+      "source_dirty": true
+    },
+    {
+      "revision": "9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4",
+      "task": "browser",
+      "exit_code": 0,
+      "cleanup_exit_code": 0,
+      "duration_seconds": 361,
+      "source_dirty": true,
+      "junit": {
+        "tests": "1",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0",
+        "time": "19.347"
+      }
+    },
+    {
+      "revision": "fd1d1d47eea8e8bc0491a66a281c81663b25c010",
+      "task": "application",
+      "exit_code": 0,
+      "cleanup_exit_code": 0,
+      "duration_seconds": 283,
+      "source_dirty": true,
+      "junit": {
+        "tests": "699",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0",
+        "time": "38.640305",
+        "assertions": "6790"
+      }
+    }
+  ],
+  "limitations": "These local results are working-tree or functional-head checks. They are not exact-final-commit hosted CI acceptance. The final head also adjusts the input display width. Full hosted CI must pass separately."
+}

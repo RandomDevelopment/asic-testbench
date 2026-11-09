@@ -1,0 +1,24 @@
+{
+  "base": "9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4",
+  "head": "3b07fbbb797cfef9b286f0fa28d1e265193c814a",
+  "viewports": [
+    [
+      1280,
+      900
+    ],
+    [
+      375,
+      800
+    ]
+  ],
+  "data": "Synthetic empty bench and documentation IPv4 addresses. No network discovery, miner contact, or real device data.",
+  "before": "CIDR rejected.",
+  "after": "CIDR and inclusive dash range accepted.",
+  "screenshots": [
+    "after-1280.png",
+    "after-375.png",
+    "after-dash-1280.png",
+    "before-1280.png",
+    "before-375.png"
+  ]
+}
