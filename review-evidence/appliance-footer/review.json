@@ -1,0 +1,12 @@
+{
+  "head": "f0254462e8e804e4404255bb108216eaf1d7feee",
+  "base": "9e040e1f6caf39354574d86d4fe4bf0c2b0ee8d4",
+  "model": "gpt-6.1-sol",
+  "harness": "Codex",
+  "round": 1,
+  "verdict": "APPROVE",
+  "findings": [],
+  "scope": "All ten changed files, surrounding callers/config/build paths, and the protected Dockerfile and Compose changes. Producer admission remains separate.",
+  "checks": "Reviewer passed all 10 release-build tests, PHP and JavaScript syntax and whitespace checks at this exact head.",
+  "limitations": "Reviewer did not build complete production images or verify newly captured screenshots. Exact-head hosted CI and independent producer admission remain required."
+}
