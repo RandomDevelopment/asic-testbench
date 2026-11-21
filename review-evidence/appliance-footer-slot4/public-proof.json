@@ -1,0 +1,69 @@
+{
+  "source_sha": "f990ff1c107409b44c1c46af47a550bc63297b80",
+  "source_tree": "b9978c0b5520144eb4f1472259ed3b60fa99b4d8",
+  "source_archive_sha256": "350e77bfd5eee992eeda45940b6aa45f7e7ecbd07cf0bdc1033638eb9e60ace8",
+  "image_config_id": "sha256:6e130d603451b4f487b37d5a745790edc2a251e704dff3d2670bfc2cba6531ca",
+  "docker_image_archive_sha256": "4ecae7633ea674741016f2b8b319cd70ac609e813f48e9952ac01909c7736d5a",
+  "baked_revision": "f990ff1c107409b44c1c46af47a550bc63297b80",
+  "effective_runtime_revision": {
+    "revision": "f990ff1c107409b44c1c46af47a550bc63297b80",
+    "environment_revision": "f990ff1c107409b44c1c46af47a550bc63297b80",
+    "configuration_cached": false
+  },
+  "rendered_observations": [
+    {
+      "width": 1280,
+      "state": "before",
+      "status": 200,
+      "skip_link_focus_revealed": true,
+      "page_errors": []
+    },
+    {
+      "width": 1280,
+      "state": "after",
+      "status": 200,
+      "short_revision": "f990ff1c1074",
+      "full_revision": "f990ff1c107409b44c1c46af47a550bc63297b80",
+      "footer_html": "<footer>Build <code title=\"f990ff1c107409b44c1c46af47a550bc63297b80\">f990ff1c1074</code></footer>",
+      "footer_bounds": {
+        "x": 56,
+        "y": 746,
+        "width": 1168,
+        "height": 38
+      },
+      "skip_link_focus_revealed": true,
+      "page_errors": []
+    },
+    {
+      "width": 375,
+      "state": "before",
+      "status": 200,
+      "skip_link_focus_revealed": true,
+      "page_errors": []
+    },
+    {
+      "width": 375,
+      "state": "after",
+      "status": 200,
+      "short_revision": "f990ff1c1074",
+      "full_revision": "f990ff1c107409b44c1c46af47a550bc63297b80",
+      "footer_html": "<footer>Build <code title=\"f990ff1c107409b44c1c46af47a550bc63297b80\">f990ff1c1074</code></footer>",
+      "footer_bounds": {
+        "x": 16,
+        "y": 746,
+        "width": 343,
+        "height": 38
+      },
+      "skip_link_focus_revealed": true,
+      "page_errors": []
+    }
+  ],
+  "build_seconds": 49.673,
+  "proof_seconds": 41.119,
+  "cleanup_passed": true,
+  "runtime_revision_override": false,
+  "application_source_mount": false,
+  "transport": "Isolated PHP built-in HTTP server in actual production runtime image; array sessions/cache with generated ephemeral test key. No public port, database, fixture/customer data or deployment.",
+  "scope": "Exact built PR170 web image. No signed production release or future MVP disk/source identity is claimed.",
+  "first_probe": "Failed before capture because the external probe omitted Composer autoload. Receipt retained; corrected probe passed without source/image changes."
+}
