@@ -19,39 +19,44 @@ CHECKOUT = "9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
 workflow = WORKFLOW.read_text()
 assert f"RandomDevelopment/ci-fleet/.github/actions/plan@{PIN}" in workflow
 assert f"actions/checkout@{CHECKOUT}" in workflow
-assert "runs-on: ubuntu-latest" in workflow
+assert "runs-on: ubuntu-latest" not in workflow
 assert "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}" in workflow
 assert [line.strip() for line in workflow.splitlines() if line.strip().startswith("runs-on:")] == [
-    "runs-on: ubuntu-latest", "runs-on: docker-ci", "runs-on: ubuntu-latest",
+    "runs-on: docker-ci", "runs-on: docker-ci", "runs-on: docker-ci",
+    "runs-on: ${{ github.event_name == 'pull_request' && "
+    "github.event.pull_request.head.repo.full_name != github.repository && "
+    "'ubuntu-latest' || 'docker-ci' }}",
 ], "scale-set routing must request docker-ci alone"
 assert "runs-on: [self-hosted, linux, x64, ci-fleet-experimental]" not in workflow
 assert "nickfost/ci-fleet-plan-action" not in workflow
-assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
-assert "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" in workflow
+assert "actions/upload-artifact" not in workflow
+assert "actions/download-artifact" not in workflow
 assert "pull_request:" in workflow and "push:" not in workflow
-assert "name: Full CI gate" in workflow
+assert "'Full CI gate'" in workflow
 assert "needs: [plan, test]" in workflow
-assert "if: always()" in workflow
+assert "if: ${{ !cancelled() &&" in workflow
+assert "if: ${{ always() &&" in workflow
+assert "needs: [verify]" in workflow
 assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") == 3
 assert 'BASE_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}' in workflow
 bootstrap_pins = re.findall(r'^\s+approved_revisions="\$approved_revisions ([a-f0-9]{40})"$', workflow, re.M)
-assert len(bootstrap_pins) == 2, 'producer and verifier bootstraps must be immutable commits'
+assert len(bootstrap_pins) == 3, 'producer and verifier bootstraps must be immutable commits'
 gate_guidance = (ROOT / 'docs/development/ci-gate.md').read_text()
 assert all(f'`{revision}`' in gate_guidance for revision in bootstrap_pins), 'document actual trust pins'
 assert 'git show "$trusted_revision:scripts/ci/gate.py"' in workflow
 assert 'git show "$trusted_revision:scripts/ci/plan.json"' in workflow
 assert 'cd "$trusted_root"' in workflow
-assert workflow.count('git show "$BASE_REVISION:.github/ci-trusted-producers"') == 2
+assert workflow.count('git show "$BASE_REVISION:.github/ci-trusted-producers"') == 3
 assert (ROOT / '.github/ci-trusted-producers').is_file()
-assert workflow.count('proposed_revisions=$(git show "$TESTED_REVISION:.github/ci-trusted-producers")') == 2
-assert workflow.count('scripts/ci scripts/testing scripts/validate-adrs.py Dockerfile') == 2
+assert workflow.count('proposed_revisions=$(git show "$TESTED_REVISION:.github/ci-trusted-producers")') == 3
+assert workflow.count('scripts/ci scripts/testing scripts/validate-adrs.py Dockerfile') == 3
 assert '!.github/ci-trusted-producers' in (ROOT / '.dockerignore').read_text().splitlines()
 
 plan = json.loads((ROOT / "scripts/ci/plan.json").read_text())
 assert plan["target_wall_clock_minutes"] == 5
 assert plan["max_job_minutes"] == 5
 assert plan["shard_target_minutes"] <= 4
-assert {t['id']: t['shards'] for t in plan['tasks']} == {'repository-contract': 4, 'application': 1, 'database': 6, 'format': 1, 'analyse': 1, 'syntax': 1, 'policy': 1, 'security': 1, 'browser': 1, 'containers': 3, 'lifecycle': 3}
+assert {t['id']: t['shards'] for t in plan['tasks']} == {'repository-contract': 8, 'application': 1, 'database': 30, 'quality': 1, 'analyse': 1, 'security': 1, 'browser': 5, 'containers': 4, 'lifecycle': 3}
 
 schema = json.loads((ROOT / "scripts/ci/plan.schema.json").read_text())
 assert schema["additionalProperties"] is False
@@ -87,7 +92,7 @@ assert "tests/test_validate_fixtures.py" not in validator
 assert "scripts/ci/run-tests.py" in validator and "args.shard" in validator
 assert "subprocess.run" in validator
 for unsafe in [
-    "pull_request_target:", "schedule:", "repository_dispatch:", "workflow_call:",
+    "pull_request_target:", "repository_dispatch:", "workflow_call:",
     "privileged:", "devices:", "cap_add:", "/var/run/docker.sock", "pid: host", "ipc: host",
 ]:
     assert unsafe in validator, f"validator must reject {unsafe}"
@@ -95,14 +100,20 @@ assert "@sha256:" in Dockerfile
 
 # GitHub matches every requested label; the scale set advertises only docker-ci.
 read_text = Path.read_text
-for labels in (
-    "[self-hosted, linux, x64, docker-ci]",
-    "[docker-ci, linux]",
-    "[docker-ci, x64]",
-    "[docker-ci, self-hosted]",
-    "[docker-ci, unexpected]",
-):
-    invalid_workflow = workflow.replace("runs-on: docker-ci", f"runs-on: {labels}")
+invalid_workflows = [
+    workflow.replace("runs-on: docker-ci", f"runs-on: {labels}")
+    for labels in (
+        "[self-hosted, linux, x64, docker-ci]",
+        "[docker-ci, linux]",
+        "[docker-ci, x64]",
+        "[docker-ci, self-hosted]",
+        "[docker-ci, unexpected]",
+    )
+] + [
+    workflow.replace("'ubuntu-latest' || 'docker-ci'", "'docker-ci' || 'ubuntu-latest'"),
+    workflow.replace("head.repo.full_name != github.repository", "head.repo.full_name == github.repository"),
+]
+for invalid_workflow in invalid_workflows:
     def read_with_invalid_routing(path, *args, **kwargs):
         return invalid_workflow if path == WORKFLOW else read_text(path, *args, **kwargs)
 
@@ -115,9 +126,9 @@ for labels in (
         except SystemExit as exc:
             assert exc.code == 1
         else:
-            raise AssertionError(f"validator accepted extra scale-set labels: {labels}")
+            raise AssertionError("validator accepted invalid runner routing")
         run.assert_not_called()
-    assert "workflow runners must be exactly ubuntu-latest and docker-ci" in output.getvalue()
+    assert "workflow runners must request docker-ci alone" in output.getvalue()
 
 dockerignore = (ROOT / ".dockerignore").read_text()
 assert dockerignore.splitlines()[0].strip() == "*", "Docker context must deny by default"
@@ -141,7 +152,7 @@ missing_context_files = [
 assert not missing_context_files, f".dockerignore omits image contract files: {missing_context_files}"
 
 readme = (ROOT / "README.md").read_text()
-assert "git revert <merge-commit-for-this-pr>" in readme
+assert "git revert -m 1 <integration-merge-commit>" in readme
 assert "git rm .dockerignore" not in readme
 ci_guidance = readme.split("### Local execution", 1)[1].split("### Rollback", 1)[0]
 for required_ci_guidance in (
@@ -288,7 +299,7 @@ with tempfile.TemporaryDirectory() as tmp:
     fake.write_text('''#!/bin/sh
 printf '%s\\n' "$COMPOSE_PROJECT_NAME" >> "$CI_FAKE_DOCKER_LOG"
 case "$*" in
-  *"--entrypoint python3"*) printf 'repository-contract 1/4\\nrepository-contract 2/4\\n';;
+  *"--entrypoint python3"*) printf 'repository-contract 1/8\\nrepository-contract 2/8\\n';;
   "image inspect "*)
     for tag; do :; done
     echo "Error response from daemon: No such image: $tag" >&2
@@ -313,7 +324,7 @@ exit 0
     for args in (
         ["fast"],
         ["full"],
-        ["repository-contract", "--shard", "1/4"],
+        ["repository-contract", "--shard", "1/8"],
     ):
         subprocess.run(
             [str(ROOT / "scripts/ci/run.sh"), *args],
@@ -326,7 +337,7 @@ exit 0
         )
     previous_results = set((tmpdir / 'artifacts/ci').glob('*/result.json'))
     env['CI_FAKE_IGNORED'] = '1'
-    subprocess.run([str(ROOT / 'scripts/ci/run.sh'), 'repository-contract', '--shard', '1/4'], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+    subprocess.run([str(ROOT / 'scripts/ci/run.sh'), 'repository-contract', '--shard', '1/8'], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
     ignored_results = set((tmpdir / 'artifacts/ci').glob('*/result.json')) - previous_results
     assert len(ignored_results) == 1
     assert json.loads(ignored_results.pop().read_text())['source_dirty'] is True, 'ignored Docker documentation input must not produce clean evidence'

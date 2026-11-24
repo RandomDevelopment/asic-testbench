@@ -1,6 +1,6 @@
 # Quality checks
 
-Run `./scripts/testing/run.sh format`, `analyse`, `syntax`, `policy`, `unit`, and `test`. Each command builds the locked project test image. Pint uses the Laravel preset. PHPStan starts at level 6 without a baseline. Increase strictness when focused tests demonstrate the intended rule; exceptions must name a scope, reason, owner, and removal condition.
+Run `./scripts/testing/run.sh quality` for formatting, syntax and policy with one locked project test image build. Individual `format`, `syntax` and `policy` commands remain available, along with `analyse`, `unit`, `application` and `test`. The `application` command runs the complete unit and feature suites once against disposable MariaDB. Database and browser setup repeat only `tests/Unit/TestDatabaseGuardTest.php` before provisioning the database. The `test` command still runs all application suites including MariaDB. Pint uses the Laravel preset. PHPStan starts at level 6 without a baseline. Increase strictness when focused tests demonstrate the intended rule; exceptions must name a scope, reason, owner, and removal condition.
 
 The policy command checks domain dependency boundaries, direct subprocess execution in application code, seeders, and factories, literal credential assignments, and immutable locked dependencies. It emits JSON with paths and rule identifiers. These checks complement review; the credential pattern is deliberately narrow and does not claim to find every secret. Domain code must remain independent of framework, jobs, UI, and infrastructure. Hardware adapter execution needs its separately reviewed future contract.
 
@@ -8,9 +8,22 @@ The `security` command runs Composer's locked-dependency audit with network acce
 
 Literal callable targets remain tracked across assignments because a later assignment may be conditional. Reusing such a variable can fail the gate even after a safe assignment. Use distinct variables, or adopt a control-flow analyzer when legitimate reuse requires it.
 
+The combined quality command keeps separate `<check>.stdout.log`, `<check>.stderr.log` and `<check>.result.json` files for format, syntax and policy. It stops on the first failure, preserves that exit code and still verifies cleanup. The trusted gate requires all three successful results.
+
+The syntax command passes its PHP file inventory to one invocation of the locked
+PHP linter. PHP checks each file without executing its source, reports every
+syntax error, and returns failure if any file fails. This avoids starting PHP
+once per file. Blade compilation and source-policy validation remain separate.
+
 Each invocation writes `artifacts/testing/<unique-project>/result.json`, command output, and PHPUnit JUnit XML where applicable. Host evidence directories are private to their owner. A source revision override must match the checkout. Result metadata identifies source revision, duration, task, exit code, and whether the working tree is dirty. A dirty or unknown working tree is not exact-commit evidence. Pre-database guards retain their own log and JUnit file. Command stdout and stderr are separate so JSON output remains parseable. PHPStan, Pint, dependency audit, and policy commands emit machine-readable JSON. Do not commit artifacts. Preserve failing output for the PR, without credentials or customer data.
 
-The complete application suite includes MariaDB migration checks. The separate repository contract validates the safe fixture manifest/schema, redaction, architecture documents, and workflow contracts. ci-fleet integration maps these existing commands later. There are no authored JavaScript or CSS assets yet, so no frontend formatter is installed. Browser checks are owned by the Livewire shell issue.
+The complete application suite includes MariaDB migration checks. The separate repository contract validates the safe fixture manifest/schema, redaction, architecture documents, and workflow contracts. ci-fleet maps these commands through the [task plan](ci-fleet.md#avoiding-repeated-work). Pint checks PHP formatting. The Blade layout contains the shell styles; no separate frontend formatter is installed. Browser checks cover the Livewire shell and replay bench journey.
+
+Data-only firmware tests, ComponentTest, EvaluationTest, StoppedEvidenceArtifactsTest and BenchShellTest use `Tests\Support\ReusesDatabaseSchema` to reuse migrations across consecutive classes that opt in and truncate data between tests. Classes that do not opt in invalidate the shared migration state. Component and evaluation fixtures restore any temporary trigger changes before the next case. Stopped-evidence cases leave the schema unchanged. The helper restores migration-seeded lock rows. The shell's login checks also need the users table; the shared setup initializes it before every case can render the page. Migration tests keep fresh schema setup and verify their own teardown and rebuild behavior. Historical migration fixtures restore only the columns present in their selected schema, so later account fields do not prevent the original immutability and rollback checks from running.
+
+Frozen-clock scheduler recovery tests signal `schedule:interrupt` in their disposable test instance before `schedule:run`. This executes the due-event cycle without waiting for sub-minute repetition against a clock that cannot advance. It does not change the application's sampling cadence.
+
+The container runtime probe also freezes its process clock and signals `schedule:interrupt` before `schedule:run`. It runs one complete due-event cycle in the disposable scheduler container, including observation sampling, without waiting for the rest of the real minute. Production `schedule:work`, its clock and the ten-second sampling cadence remain unchanged. Container teardown and exact image-absence checks still run within the existing task budget.
 
 For later feature PRs, report the test-first revision and failing command, focused passing command, complete suite at the exact final head, formatter and static-analysis results, and any unavailable checks. Repeated runs must leave no project containers, networks, volumes, or test databases. No quarantined tests count as application evidence.
 

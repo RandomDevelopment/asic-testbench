@@ -1,15 +1,49 @@
 <div>
     <x-feedback />
     <h2>Bench</h2>
-    <p>No slots configured</p>
-    <p>Add physical bench slots during administrator setup.</p>
-    <x-state value="unknown" />
+    <section wire:poll.5s aria-label="Physical bench slots">
+        @if(count($benchSlots) === 0)
+            <p>No slots configured</p>
+            <p>Add physical bench slots in Administration.</p>
+        @else
+            <div class="slots">
+                @foreach($benchSlots as $slot)
+                    <article wire:key="slot-{{ $slot->id }}">
+                        <h3>{{ $slot->site_name }}. {{ $slot->name }}</h3>
+                        @if($slot->active_miner_id === null)
+                            <p>No miner assigned.</p>
+                            <a href="/inventory">Review and assign a miner</a>
+                        @else
+                            <p>Miner {{ $slot->active_miner_id }}. Model {{ $slot->model ?? 'Unknown' }}.</p>
+                            <p>MAC {{ $slot->mac_address ?? 'Unknown' }}. Recorded IP {{ $slot->ip_address ?? 'Unknown' }}.</p>
+                            @if($slot->conflicted)<p role="alert">Identity requires review. Assignment does not authorize a miner operation.</p>@else<p>Reviewed identity recorded.</p>@endif
+                            <a href="/inventory?candidate={{ $slot->candidate_id }}">Review identity and test intake</a>
+                        @endif
+                        @php($slotRun = $slotRuns->get($slot->id))
+                        @if($slotRun && $slotRun->current_target)
+                            <p>Current assigned miner workflow. Stage {{ $slotRun->state }}. Result {{ $slotRun->outcome ?? 'Not determined' }}.</p>
+                            <a href="/workflows?run={{ $slotRun->id }}">View workflow progress</a>
+                            <p @if($slotRun->safety_state === 'attention_required') role="alert" @endif>Safety {{ $slotRun->safety_state }}.</p>
+                            <a href="/workflows?run={{ $slotRun->id }}#workflow-safety">View safety state and evidence</a>
+                        @else
+                            @if($slot->active_miner_id !== null)<p>Current assigned miner stopped state is unknown.</p>@else<p>No current miner stop evidence for this slot. Stopped state is unknown.</p>@endif
+                            @if($slotRun)
+                                <p>Historical workflow for miner {{ $slotRun->miner_id }}. Stage {{ $slotRun->state }}. Result {{ $slotRun->outcome ?? 'Not determined' }}. Historical safety {{ $slotRun->safety_state }}.</p>
+                                <a href="/workflows?run={{ $slotRun->id }}">View previous occupant or assignment history</a>
+                            @endif
+                        @endif
+                    </article>
+                @endforeach
+            </div>
+        @endif
+    </section>
     <h3>Read-only discovery</h3>
     <p>Replay mode uses synthetic miners. No network scan occurs.</p>
     <form wire:submit="startDiscovery">
-        <label for="discovery-scope">Discovery address or CIDR range</label>
-        <input id="discovery-scope" wire:model="scope" required aria-describedby="scope-help">
-        <p id="scope-help">At most 16 addresses. The sample miners are at 192.0.2.1 and 192.0.2.2.</p>
+        <label for="discovery-scope">Discovery address or range</label>
+        <input id="discovery-scope" wire:model="scope" required size="33" maxlength="64" placeholder="10.0.0.20-10.0.1.50" aria-describedby="scope-help">
+        <p id="scope-help">Defaults to the appliance's DHCP subnet when available. You can change this range. If empty, enter an IPv4 address, a subnet such as 10.0.0.1/27, or a range such as 10.0.0.20-10.0.1.50 or 10.0.0.20-50. Both range endpoints are included. CIDR notation uses the containing subnet.</p>
+        <p>The sample miners are at 192.0.2.1 and 192.0.2.2. Large ranges may reach the timeout before every address is checked.</p>
         <label for="discovery-timeout">Timeout in milliseconds</label>
         <input id="discovery-timeout" type="number" min="1" max="30000" wire:model="timeoutMs" required>
         <button type="submit" wire:loading.attr="disabled">Start read-only discovery</button>
@@ -52,7 +86,7 @@
     </section>
     @if($run)
         <section @if(in_array($run->state, ['pending', 'running'])) wire:poll.2s="refreshProgress" @endif aria-label="Discovery progress">
-            <p role="status">Discovery {{ $run->state }}. {{ $run->processed }} of {{ count(json_decode($run->addresses, true)) }} addresses checked.</p>
+            <p role="status">Discovery {{ $run->state }}. {{ $run->processed }} of {{ (new \App\Domain\DiscoveryScope($run->scope, $run->timeout_ms))->count }} addresses checked.</p>
             @if($run->failure_code === 'incompatible_version')
                 <p>The saved discovery versions are incompatible. Start a new discovery run.</p>
             @elseif($run->failure_code === 'internal_error')

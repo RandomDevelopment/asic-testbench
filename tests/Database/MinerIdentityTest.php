@@ -12,6 +12,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -108,6 +109,17 @@ class MinerIdentityTest extends TestCase
         $service->match($actor, $this->candidate($actor, ['model' => null]));
         $link = DB::table('miner_identity_links')->orderByDesc('id')->first();
         $this->assertSame('S21', json_decode($link->facts, true)['model']);
+        $saved = [];
+        foreach (['users', 'discovery_runs', 'discovery_candidates', 'miners', 'chassis', 'controllers', 'identity_decisions', 'miner_identity_links', 'miner_observations'] as $table) {
+            $saved[$table] = DB::table($table)->get()->map(fn ($row) => (array) $row)->all();
+        }
+        Artisan::call('migrate:fresh', ['--force' => true, '--realpath' => true, '--path' => array_filter(glob(database_path('migrations/*.php')), fn ($path) => basename($path) <= '2026_10_11_020001_version_history_interpretations.php')]);
+        foreach ($saved as $table => $rows) {
+            if ($rows !== []) {
+                $columns = array_flip(Schema::getColumnListing($table));
+                DB::table($table)->insert(array_map(fn ($row) => array_intersect_key($row, $columns), $rows));
+            }
+        }
         $migration = require database_path('migrations/2026_10_11_010000_create_miner_identity.php');
         $migration->up();
         foreach (['identity_decisions', 'miner_identity_links'] as $table) {

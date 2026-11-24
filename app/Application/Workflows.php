@@ -4,6 +4,7 @@ namespace App\Application;
 
 use App\Domain\HistoryFacts;
 use App\Domain\LeaseFailure;
+use App\Domain\TestTiming;
 use App\Domain\WorkflowFailure;
 use App\Domain\WorkflowState;
 use App\Models\User;
@@ -19,9 +20,9 @@ class Workflows
     {
         Gate::forUser($actor)->authorize('workflow-approval');
         Validator::make(['key' => $idempotencyKey], ['key' => 'required|uuid'])->validate();
-        app(Profiles::class)->configuration($profileVersionId);
+        $configuration = app(Profiles::class)->configuration($profileVersionId);
 
-        return DB::transaction(function () use ($actor, $minerId, $slotId, $profileVersionId, $idempotencyKey): string {
+        return DB::transaction(function () use ($actor, $minerId, $slotId, $profileVersionId, $idempotencyKey, $configuration): string {
             DB::table('identity_registry')->where('id', 1)->lockForUpdate()->first();
             $previous = DB::table('workflow_runs')->where('idempotency_key', $idempotencyKey)->first();
             if ($previous !== null) {
@@ -30,6 +31,10 @@ class Workflows
                 }
 
                 return $previous->id;
+            }
+            app(Maintenance::class)->assertAvailable();
+            if (($configuration['test_policy']['version'] ?? null) !== TestTiming::VERSION) {
+                throw new WorkflowFailure('unsupported', noEffect: true);
             }
             if (DB::table('workflow_runs')->whereNull('completed_at')->where(function ($query) use ($minerId, $slotId): void {
                 $query->where('miner_id', $minerId)->orWhere('slot_id', $slotId);
@@ -51,7 +56,7 @@ class Workflows
             if ($observation === null) {
                 throw new WorkflowFailure('unreviewed_target');
             }
-            $snapshot = ['identity' => $facts, 'decision_id' => $link->decision_id, 'controller_id' => $link->controller_id, 'site_id' => $slot->site_id, 'observation_id' => $observation->id, 'ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version];
+            $snapshot = ['identity' => $facts, 'decision_id' => $link->decision_id, 'assignment_event_id' => DB::table('bench_assignment_events')->where('slot_id', $slotId)->orderByDesc('sequence')->value('id'), 'controller_id' => $link->controller_id, 'site_id' => $slot->site_id, 'observation_id' => $observation->id, 'ip_address' => $observation->ip_address, 'firmware_family' => $observation->firmware_family, 'firmware_version' => $observation->firmware_version];
             DB::table('workflow_runs')->insert(['id' => $id, 'miner_id' => $minerId, 'chassis_id' => $link->chassis_id, 'slot_id' => $slotId, 'profile_version_id' => $profileVersionId, 'actor_id' => $actor->getKey(), 'idempotency_key' => $idempotencyKey, 'schema_version' => WorkflowState::VERSION, 'target_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR), 'lease_claim_id' => $claim['id'], 'mac_fence' => $claim['mac_fence'], 'slot_fence' => $claim['slot_fence'], 'state' => 'draft', 'created_at' => now(), 'updated_at' => now()]);
             $run = DB::table('workflow_runs')->where('id', $id)->first();
             if ($run === null) {
@@ -99,6 +104,9 @@ class Workflows
                 if (($outcome === 'ABORTED' && ($actorId === null || $reason !== 'operator_abort')) || ($to === 'safety_attention' && $reason === 'stop_verified') || $run->schema_version !== WorkflowState::VERSION || ($outcome !== null && $to !== 'finalizing') || ($run->outcome !== null && $outcome !== null && $outcome !== $run->outcome) || ($safety !== $run->safety_state && ! in_array($to, ['complete', 'safety_attention'], true)) || ($safety === 'verified_stopped' && ($reason !== 'stop_verified' || $evidence === [])) || ($to === 'finalizing' && $outcome !== 'ABORTED' && $evidence === [])) {
                     throw new InvalidArgumentException('invalid_transition');
                 }
+                if (in_array($to, ['verifying_stopped', 'complete'], true) && ($jobId === null || ! app(TerminalSafety::class)->hasVerifiedProof($run, $jobId, $evidence))) {
+                    throw new InvalidArgumentException('invalid_transition');
+                }
             } catch (InvalidArgumentException) {
                 $rejection ??= 'invalid_transition';
             }
@@ -116,6 +124,9 @@ class Workflows
                         }
                         if ($to === 'complete') {
                             app(WorkflowLeases::class)->release($run->lease_claim_id, $run->mac_fence, $run->slot_fence);
+                        }
+                        if ($to === 'finalizing') {
+                            DB::afterCommit(fn () => app(TerminalSafety::class)->request($run->id));
                         }
                     });
                 } catch (LeaseFailure) {

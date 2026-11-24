@@ -10,6 +10,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ImageInputsTest(unittest.TestCase):
+    def test_private_storage_is_excluded_even_through_parent_directory_rules(self):
+        rules = (ROOT / ".dockerignore").read_text().splitlines()
+        allowed = [rule[1:].rstrip("/") for rule in rules if rule.startswith("!")]
+        for name in ("storage/firmware-private/01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                     "storage/firmware-private/tmp/livewire-tmp/private-upload",
+                     "storage/firmware-private/tmp/livewire-tmp/private-upload.json",
+                     "storage/app/private/private-upload"):
+            with self.subTest(path=name):
+                path = Path(name)
+                # Allowing a directory also allows its descendants in Docker's context.
+                candidates = [path.as_posix(), *(parent.as_posix() for parent in path.parents)]
+                self.assertFalse(any(fnmatch.fnmatchcase(candidate, rule)
+                                     for candidate in candidates for rule in allowed))
+
     def test_validator_inputs_are_packaged(self):
         rules = (ROOT / ".dockerignore").read_text().splitlines()
         self.assertEqual(rules[0], "*")
@@ -41,8 +55,11 @@ class ImageInputsTest(unittest.TestCase):
                         if isinstance(node, ast.Assign)
                         and any(isinstance(t, ast.Name) and t.id == "REQUIRED" for t in node.targets))
         # Inputs read by the contract regression and the other copied tests.
-        required += ["REPORT.md", "scripts/ci/check-repository.py",
-                     "scripts/ci/commitlint.py", ".github/workflows/conventional-commits.yml"]
+        required += ["REPORT.md", "compose.runtime-test.yaml", "scripts/ci/check-repository.py",
+                     "scripts/ci/commitlint.py", ".github/workflows/conventional-commits.yml",
+                     "Dockerfile.appliance-database", "scripts/appliance/build-mvp.py",
+                     "scripts/appliance/console.sh", "scripts/appliance/start.sh",
+                     "scripts/appliance/update.py"]
         self.assertFalse(set(required) - packaged,
                          f"missing image inputs: {sorted(set(required) - packaged)}")
         self.assertFalse(any(p.startswith(("previous-work/", ".git/")) for p in packaged))

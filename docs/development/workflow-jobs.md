@@ -4,7 +4,7 @@ Issue #24 adds durable typed actions and immutable attempt evidence. Queue messa
 
 `WorkflowScheduler::schedule` accepts the workflow ID, an allowlisted operation, bounded record references or sample time, an idempotency key, and a due time. It freezes the run version, request hash, transition UUID, and a 120-second execution window after the due time. Reusing a key with changed inputs fails. The window leaves time for the once-per-minute reconciler to replace a dead reservation and execute a bounded attempt. Existing action deadlines remain unchanged. Each delivery claims a new attempt token and a deadline of at most ten seconds. The job timeout is fifteen seconds, below the production worker's thirty-second timeout and the queue's ninety-second reservation interval.
 
-The executor implements intake and reviewed-identity validation from persisted replay evidence. Those jobs reach `ready`; later stage handlers belong to their issue owners. The typed registry names reads, firmware planning/stages, configuration, resume, sampling, evaluation, reports, print submission/checks, pause, and stop verification. Issue #36 adds guarded fake/replay execution for pool replacement, settings, resume, and pause through [exact-target manifests](exact-targets.md), immediate preflight, and operation-specific post-operation readback. Verified replay mutations do not advance the test stage or declare PASS or safety completion. Firmware execution and other unsupported operations fail closed. No placeholder handler claims to execute them.
+The executor implements intake and reviewed-identity validation from persisted replay evidence. Those jobs reach `ready`; later stage handlers belong to their issue owners. The typed registry names reads, firmware planning/stages, configuration, resume, sampling, evaluation, reports, print submission/checks, pause, and stop verification. Issue #36 adds guarded fake/replay execution for pool replacement, settings, resume, and pause through [exact-target manifests](exact-targets.md), immediate preflight, and operation-specific post-operation readback. Issue #30 adds scheduled execution of supported strict versioned synthetic firmware plans through the [firmware-driver contract](firmware-drivers.md). After committed firmware verification, newly authorized control manifests use the destination firmware through that contract's retained-proof bridge; plans frozen against the old source remain stale. Verified replay mutations do not advance the test stage or declare PASS or safety completion. Empty legacy firmware payloads, real firmware operations, and other unsupported operations fail closed. No placeholder handler claims to execute them.
 
 Expiry after a recorded attempt appends a separate immutable expiration document. Its hash is referenced by the terminal workflow event without replacing the earlier attempt result. Each attempt captures an immutable JSON document, content hash, code, attempt token, and time. Accepted transitions reference that exact database artifact. Completion verifies the original attempt token, deadline, workflow version, and both originally claimed fencing tokens. A replaced worker cannot commit through the new worker's leases. Successful stage effects and evidence commit atomically; a rejected commit records the actual failed or unknown outcome.
 
@@ -16,7 +16,8 @@ An interrupted read can retry at most three attempts within its original window.
 
 The Workflows page shows operation, status, attempts, due time, deadline, and unknown-outcome warnings. Authorized operators can cancel a selected action belonging to the loaded workflow. Workflow results, report/print state, and independent final safety remain separate.
 
-An expired pending action fails before another queue message is created. Exhausted
+An expired pending action fails before another workflow-action delivery is queued.
+Its terminal result still queues independent final-pause verification. Exhausted
 intake or identity-read retries preserve their attempt evidence and freeze a
 BLOCKED result in `finalizing`, with final safety still pending. Recovery reacquires
 the paired lease before the existing guarded workflow transition. A changed
@@ -25,9 +26,13 @@ the scheduler does not bypass fencing or infer a hardware failure.
 An idempotent scheduling retry repairs a lost queue hint. Cancelling required
 intake or identity-review work aborts the safely owned workflow and leaves final
 safety pending, rather than silently stranding or restarting the cancelled stage.
-Report, print and terminal-safety handlers remain separate issue work. They must
-not advance the main stage version for independent effects or suppress final
-pause when reporting fails. Keep abort and stale-worker invalidation intact.
+Reports and [explicit print submission](printing.md) use independent queue jobs.
+The registry's print submission/check operations remain unsupported. Independent
+effects must not advance the main stage version. [Terminal safety](terminal-safety.md)
+uses its own persisted request and bounded queue job. It runs independently of
+these action states, including failed or unknown print work, and cannot be
+cancelled through the generic action cancellation control. Keep abort and
+stale-worker invalidation intact.
 
 Tests were committed first as `0d375af`. The supplemental PHP 8.4 operation test failed with exit 2 because its class was absent. Canonical tests verify lost-queue recovery, concurrent separate-process delivery, restart after an interrupted read, unknown writes, cancellation, timeouts, retry evidence, and stale results after worker replacement:
 
@@ -58,3 +63,9 @@ Repeated cancellation reuses the original immutable actor/token request under th
 Cancellation before a valid matching target manifest has any attempt is proven no-effect under the shared registry/action locks. It records a known cancellation with before-claim evidence and clears the action token, preventing the later target claim from dispatching. Existing attempts with unrecognized or missing proof remain uncertain; generic actions without a valid matching target manifest retain their existing cancellation behavior.
 
 Expired-attempt recovery uses the same locked pre-claim exclusion proof. A valid matching manifest with no attempt records a known no-effect timeout, clears the scheduler token and prevents a delayed worker from dispatching. It leaves generic mutations and existing uncertain attempts unknown, and never retries a write.
+
+Print submission and exact-job status reconciliation use the `printing` queue.
+The standard worker consumes `default,printing`; the release bundle can add a
+dedicated print worker. Status observations, linked recovery attempts and manual
+confirmation are independent from workflow outcome and terminal safety. See
+[printing](printing.md) and the [maintenance gate](appliance-operations.md).

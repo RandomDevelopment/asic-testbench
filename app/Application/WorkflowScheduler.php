@@ -2,12 +2,16 @@
 
 namespace App\Application;
 
+use App\Domain\ComponentEvidence;
 use App\Domain\LeaseFailure;
+use App\Domain\TelemetrySample;
+use App\Domain\TestEvaluator;
 use App\Domain\WorkflowAction;
 use App\Domain\WorkflowFailure;
 use App\Domain\WorkflowState;
 use App\Jobs\ExecuteWorkflowAction;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Support\Carbon;
@@ -84,6 +88,7 @@ class WorkflowScheduler
 
     public function reconcile(): void
     {
+        app(TerminalSafety::class)->reconcile();
         foreach (DB::table('workflow_actions')->whereIn('state', ['pending', 'running'])->orderBy('id')->cursor() as $action) {
             DB::transaction(function () use ($action): void {
                 $this->registry();
@@ -93,6 +98,29 @@ class WorkflowScheduler
                 }
             });
             $this->enqueue($action->id);
+        }
+        foreach (DB::table('workflow_runs')->whereNull('outcome')->where('state', 'evaluation')->orderBy('id')->cursor() as $evaluationRun) {
+            app(Evaluations::class)->schedule($evaluationRun->id);
+        }
+        foreach (DB::table('workflow_runs')->whereNull('outcome')->whereIn('state', ['resuming', 'stabilizing', 'testing'])->orderBy('id')->cursor() as $timedRun) {
+            try {
+                app(TimedTests::class)->scheduleProgress($timedRun->id);
+                app(Telemetry::class)->scheduleNext($timedRun->id);
+            } catch (LeaseFailure|WorkflowFailure|\JsonException $failure) {
+                report($failure);
+            }
+        }
+        foreach (DB::table('workflow_actions')->join('workflow_runs', 'workflow_runs.id', '=', 'workflow_actions.workflow_id')->where('workflow_actions.state', 'failed')->whereIn('workflow_actions.operation', ['sample', 'read', 'evaluate'])->whereNull('workflow_runs.outcome')->whereIn('workflow_runs.state', ['resuming', 'stabilizing', 'testing', 'evaluation'])->whereColumn('workflow_actions.workflow_version', 'workflow_runs.version')->select('workflow_actions.*')->orderBy('workflow_actions.id')->cursor() as $failed) {
+            DB::transaction(function () use ($failed): void {
+                $this->registry();
+                $current = DB::table('workflow_actions')->where('id', $failed->id)->lockForUpdate()->first();
+                if ($current === null || $current->state !== 'failed') {
+                    return;
+                }
+                $code = DB::table('workflow_action_rejections')->where('action_id', $current->id)->where('attempt', $current->attempts)->value('code')
+                    ?? (DB::table('workflow_action_expirations')->where('action_id', $current->id)->exists() ? 'timeout' : DB::table('workflow_action_results')->where('action_id', $current->id)->orderByDesc('attempt')->value('code'));
+                $this->blockFailedStage($current, is_string($code) ? $code : 'internal_error');
+            });
         }
         foreach (DB::table('workflow_runs')->whereNull('completed_at')->whereNull('outcome')->whereIn('state', ['draft', 'identity_review'])->orderBy('id')->cursor() as $run) {
             DB::transaction(function () use ($run): void {
@@ -110,7 +138,7 @@ class WorkflowScheduler
                     if ($action !== null && $action->state === 'failed') {
                         $code = DB::table('workflow_action_rejections')->where('action_id', $action->id)->where('attempt', $action->attempts)->value('code')
                             ?? (DB::table('workflow_action_expirations')->where('action_id', $action->id)->exists() ? 'timeout' : DB::table('workflow_action_results')->where('action_id', $action->id)->orderByDesc('attempt')->value('code'));
-                        $this->blockInitialRun($action, is_string($code) ? $code : 'internal_error');
+                        $this->blockFailedStage($action, is_string($code) ? $code : 'internal_error');
                     }
                 }
             });
@@ -124,6 +152,52 @@ class WorkflowScheduler
             $this->registry();
             $action = DB::table('workflow_actions')->where('id', $actionId)->lockForUpdate()->first();
             abort_unless($action !== null, 404);
+            if (in_array($action->state, ['pending', 'running'], true) && $this->recoverEvaluation($action)) {
+                return;
+            }
+            if ($action->state === 'running' && in_array($action->operation, ['sample', 'read'], true)) {
+                $timing = DB::table('test_timing_events')->where('workflow_id', $action->workflow_id)->where('workflow_version', $action->workflow_version)->where('idempotency_key', hash('sha256', $action->id))->first();
+                if ($timing !== null) {
+                    try {
+                        $evidence = app(Telemetry::class)->committedEvidence($action, $timing);
+                    } catch (WorkflowFailure|\JsonException) {
+                        $request = DB::table('workflow_action_cancellations')->where('action_id', $actionId)->first();
+                        if ($request === null) {
+                            DB::table('workflow_action_cancellations')->insert(['id' => (string) Str::ulid(), 'action_id' => $actionId, 'actor_id' => $actor->getKey(), 'attempt' => $action->attempts, 'attempt_token' => $action->attempt_token, 'recorded_at' => now()]);
+                        }
+                        $this->failCommittedEvidence($action, ['actor_id' => $request->actor_id ?? $actor->getKey()]);
+
+                        return;
+                    }
+                    $this->record($action, 'success', ['timing_id' => $timing->id, 'timing_sha256' => $timing->content_hash, 'committed_before_cancellation' => true, 'actor_id' => $actor->getKey()] + $evidence);
+                    DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'completed', 'attempt_token' => null]);
+                    DB::afterCommit(function () use ($action): void {
+                        app(TimedTests::class)->scheduleProgress($action->workflow_id);
+                        app(Telemetry::class)->scheduleNext($action->workflow_id);
+                    });
+
+                    return;
+                }
+            }
+            if (in_array($action->state, ['pending', 'running'], true) && $this->recoverDuplicateSample($action)) {
+                return;
+            }
+            if (in_array($action->state, ['pending', 'running'], true) && $action->operation === 'sample' && ! DB::table('test_evaluations')->where('action_id', $action->id)->where('phase', 'sample')->where('evaluator_version', TestEvaluator::VERSION)->exists()) {
+                $sample = DB::table('telemetry_samples')->where('action_id', $action->id)->where('parser_version', TelemetrySample::PARSER)->where('schema_version', TelemetrySample::VERSION)->first();
+                if ($sample !== null && isset($this->sampleEvidence($sample)['component_id'])) {
+                    if ($action->state !== 'running' || Carbon::parse($action->attempt_deadline_at)->lessThanOrEqualTo(now())) {
+                        // Preserve committed work for the existing bounded retry, without extending its claim.
+                        return;
+                    }
+                    $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+                    if ($run !== null) {
+                        app(Evaluations::class)->assess($action, $run, 'sample', false);
+                        if ($this->recoverEvaluation($action)) {
+                            return;
+                        }
+                    }
+                }
+            }
             if (in_array($action->state, ['pending', 'running'], true)) {
                 $request = DB::table('workflow_action_cancellations')->where('action_id', $actionId)->first();
                 if ($request === null) {
@@ -135,6 +209,12 @@ class WorkflowScheduler
                 }
                 $state = $attempt?->state === 'verified' ? 'completed' : ($action->mutation && $action->state === 'running' && $attempt === null ? 'unknown' : 'cancelled');
                 $result = ['actor_id' => $request->actor_id ?? $actor->getKey()];
+                if ($action->operation === 'sample') {
+                    $sample = DB::table('telemetry_samples')->where('action_id', $action->id)->where('parser_version', TelemetrySample::PARSER)->where('schema_version', TelemetrySample::VERSION)->first();
+                    if ($sample !== null) {
+                        $result += $this->sampleEvidence($sample);
+                    }
+                }
                 if ($attempt?->state === 'verified') {
                     $result['verified_manifest_id'] = $attempt->manifest_id;
                 } elseif ($attempt?->state === 'unclaimed') {
@@ -176,7 +256,7 @@ class WorkflowScheduler
             if (Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) || $action->attempts >= 3) {
                 $this->record($action, 'timeout', []);
                 DB::table('workflow_actions')->where('id', $actionId)->update(['state' => 'failed']);
-                $this->blockInitialRun($action, 'timeout');
+                $this->blockFailedStage($action, 'timeout');
 
                 return null;
             }
@@ -233,6 +313,28 @@ class WorkflowScheduler
             $manifestId = $result['verified_manifest_id'] ?? null;
             $attempt = $this->targetResult($current);
             $verified = $code === 'success' && ($result['state'] ?? null) === null && is_string($manifestId) && $attempt?->state === 'verified' && $attempt->manifest_id === $manifestId;
+            if ($code === 'success' && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
+                try {
+                    if ($this->recoverEvaluation($current)) {
+                        return;
+                    }
+                } catch (LeaseFailure|AuthorizationException|ModelNotFoundException) {
+                    return;
+                }
+            }
+            if ($code === 'success' && in_array($current->operation, ['sample', 'read'], true) && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now()) && DB::table('test_timing_events')->where('workflow_id', $current->workflow_id)->where('workflow_version', $current->workflow_version)->where('idempotency_key', hash('sha256', $current->id))->exists()) {
+                $this->recoverAttempt($current);
+                DB::afterCommit(function () use ($current): void {
+                    app(TimedTests::class)->scheduleProgress($current->workflow_id);
+                    app(Telemetry::class)->scheduleNext($current->workflow_id);
+                    app(Evaluations::class)->schedule($current->workflow_id);
+                });
+
+                return;
+            }
+            if ($code === 'success' && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now()) && $this->recoverDuplicateSample($current)) {
+                return;
+            }
             if (! $verified && (! $current->mutation || ! $noEffect) && Carbon::parse($current->attempt_deadline_at)->lessThanOrEqualTo(now())) {
                 $code = $current->mutation ? 'unknown' : 'timeout';
             }
@@ -257,6 +359,10 @@ class WorkflowScheduler
                         }
                     });
                 } catch (LeaseFailure|WorkflowFailure $failure) {
+                    if (DB::table('test_evaluations')->where('action_id', $current->id)->where('workflow_id', $current->workflow_id)->where('workflow_version', $current->workflow_version)->whereNotNull('outcome')->exists()) {
+                        // Keep the committed decision recoverable until ownership permits its transition.
+                        return;
+                    }
                     $identityFailure = in_array($current->operation, ['intake', 'review_identity'], true) && ($failure instanceof LeaseFailure || in_array($failure->getMessage(), ['identity_conflict', 'stale_lease'], true));
                     $code = $current->mutation ? 'unknown' : ($identityFailure ? 'identity_conflict' : 'stale');
                 }
@@ -267,10 +373,17 @@ class WorkflowScheduler
             $retry = ! $current->mutation && in_array($code, ['retryable', 'timeout'], true) && $current->attempts < 3 && Carbon::parse($current->expires_at)->greaterThan(now()->addSeconds(2));
             $state = $code === 'success' ? 'completed' : ($code === 'unknown' ? 'unknown' : ($retry ? 'pending' : ($code === 'cancelled' || $code === 'stale' ? 'cancelled' : 'failed')));
             DB::table('workflow_actions')->where('id', $current->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => $retry ? now()->addSeconds(2) : $current->due_at]);
+            if ($state === 'completed' && in_array($current->operation, ['read', 'sample'], true)) {
+                DB::afterCommit(function () use ($current): void {
+                    app(TimedTests::class)->scheduleProgress($current->workflow_id);
+                    app(Telemetry::class)->scheduleNext($current->workflow_id);
+                    app(Evaluations::class)->schedule($current->workflow_id);
+                });
+            }
             if ($retry) {
                 DB::afterCommit(fn () => $this->enqueue($current->id));
             } elseif ($state === 'failed') {
-                $this->blockInitialRun($current, $code);
+                $this->blockFailedStage($current, $code);
             }
         });
     }
@@ -284,10 +397,39 @@ class WorkflowScheduler
 
     private function recoverAttempt(\stdClass $action): bool
     {
+        $expired = ($action->state === 'pending' && Carbon::parse($action->expires_at)->lessThanOrEqualTo(now())) || ($action->state === 'running' && Carbon::parse($action->attempt_deadline_at)->lessThanOrEqualTo(now()));
+        if ($expired) {
+            try {
+                if ($this->recoverEvaluation($action)) {
+                    return true;
+                }
+            } catch (LeaseFailure|AuthorizationException|ModelNotFoundException) {
+                return true;
+            }
+        }
+        if ($expired && in_array($action->operation, ['sample', 'read'], true)) {
+            $timing = DB::table('test_timing_events')->where('workflow_id', $action->workflow_id)->where('workflow_version', $action->workflow_version)->where('idempotency_key', hash('sha256', $action->id))->first();
+            if ($timing !== null) {
+                try {
+                    $evidence = app(Telemetry::class)->committedEvidence($action, $timing);
+                } catch (WorkflowFailure|\JsonException) {
+                    $this->failCommittedEvidence($action, []);
+
+                    return true;
+                }
+                $this->record($action, 'success', ['timing_id' => $timing->id, 'timing_sha256' => $timing->content_hash, 'committed_before_recovery' => true] + $evidence);
+                DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'completed', 'attempt_token' => null]);
+
+                return true;
+            }
+        }
+        if ($expired && $this->recoverDuplicateSample($action)) {
+            return true;
+        }
         if ($action->state === 'pending' && Carbon::parse($action->expires_at)->lessThanOrEqualTo(now())) {
             $this->record($action, 'timeout', []);
             DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'failed']);
-            $this->blockInitialRun($action, 'timeout');
+            $this->blockFailedStage($action, 'timeout');
 
             return true;
         }
@@ -318,10 +460,103 @@ class WorkflowScheduler
         $state = $action->mutation ? 'unknown' : ($action->attempts >= 3 || Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'failed' : 'pending');
         DB::table('workflow_actions')->where('id', $action->id)->update(['state' => $state, 'attempt_token' => null, 'due_at' => now()]);
         if ($state === 'failed') {
-            $this->blockInitialRun($action, Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'timeout' : 'interrupted');
+            $this->blockFailedStage($action, Carbon::parse($action->expires_at)->lessThanOrEqualTo(now()) ? 'timeout' : 'interrupted');
         }
 
         return true;
+    }
+
+    private function recoverEvaluation(\stdClass $action): bool
+    {
+        if (! in_array($action->operation, ['sample', 'read', 'evaluate'], true)) {
+            return false;
+        }
+        $row = DB::table('test_evaluations')->where('action_id', $action->id)->where('workflow_id', $action->workflow_id)->where('workflow_version', $action->workflow_version)->whereNotNull('outcome')->orderByDesc('recorded_at')->orderByDesc('id')->first();
+        if ($row === null) {
+            return false;
+        }
+        $document = app(Evaluations::class)->document($row);
+        $result = app(Evaluations::class)->transition($document['result'] + ['evaluation_id' => $row->id, 'evaluation_sha256' => $row->content_hash]) + ['committed_before_recovery' => true];
+        $hashes = array_column($document['input_refs'], 'sha256', 'ref');
+        $sampleIds = array_map(fn ($ref) => substr($ref, strlen('telemetry-samples/')), array_filter(array_keys($hashes), fn ($ref) => str_starts_with($ref, 'telemetry-samples/')));
+        $sample = DB::table('telemetry_samples')->whereIn('id', $sampleIds)->where('action_id', $action->id)->where('workflow_id', $action->workflow_id)->orderBy('sequence')->first();
+        if ($action->operation === 'sample' && $sample === null && ! $document['inputs']['evidence_limit_exceeded']) {
+            throw new WorkflowFailure('malformed_result');
+        }
+        if ($sample !== null) {
+            if ($sample->content_hash !== $hashes['telemetry-samples/'.$sample->id]) {
+                throw new WorkflowFailure('malformed_result');
+            }
+            $componentIds = array_map(fn ($ref) => substr($ref, strlen('component-evidence/')), array_filter(array_keys($hashes), fn ($ref) => str_starts_with($ref, 'component-evidence/')));
+            $component = DB::table('component_evidence')->whereIn('id', $componentIds)->where('sample_id', $sample->id)->orderBy('id')->first();
+            if ($component === null || $component->content_hash !== $hashes['component-evidence/'.$component->id]) {
+                throw new WorkflowFailure('malformed_result');
+            }
+            if (! $document['inputs']['evidence_limit_exceeded']) {
+                app(Telemetry::class)->document($sample);
+                app(Components::class)->document($component);
+            }
+            $result += ['sample_id' => $sample->id, 'sample_sha256' => $sample->content_hash, 'component_id' => $component->id, 'component_sha256' => $component->content_hash];
+        }
+        $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
+        if ($run !== null && $run->version === $action->workflow_version && $run->outcome === null) {
+            $this->renewLease($run);
+            $artifact = $this->record($action, 'success', $result);
+            app(Workflows::class)->advance($run->id, $run->version, $result['state'], $result['reason'], $action->transition_key, [$artifact, ['ref' => 'test-evaluations/'.$row->id, 'sha256' => $row->content_hash]], $result['outcome'], $action->attempt_token ?? (string) Str::uuid());
+        } else {
+            $this->record($action, 'success', $result);
+        }
+        DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'completed', 'attempt_token' => null]);
+
+        return true;
+    }
+
+    private function recoverDuplicateSample(\stdClass $action): bool
+    {
+        if ($action->operation !== 'sample') {
+            return false;
+        }
+        $sample = DB::table('telemetry_samples')->where('action_id', $action->id)->where('workflow_id', $action->workflow_id)->where('workflow_version', $action->workflow_version)->where('parser_version', TelemetrySample::PARSER)->where('schema_version', TelemetrySample::VERSION)->where('ordering', 'duplicate')->first();
+        if ($sample === null) {
+            return false;
+        }
+        $evidence = $this->sampleEvidence($sample);
+        if (! isset($evidence['component_id'])) {
+            return false;
+        }
+        $this->record($action, 'success', ['duplicate_noop' => true, 'committed_before_recovery' => true] + $evidence);
+        DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'completed', 'attempt_token' => null]);
+        DB::afterCommit(function () use ($action): void {
+            app(TimedTests::class)->scheduleProgress($action->workflow_id);
+            app(Telemetry::class)->scheduleNext($action->workflow_id);
+        });
+
+        return true;
+    }
+
+    /** @return array<string, mixed> */
+    private function sampleEvidence(\stdClass $sample): array
+    {
+        if ($sample->parser_version !== TelemetrySample::PARSER || $sample->schema_version !== TelemetrySample::VERSION) {
+            return [];
+        }
+        try {
+            app(Telemetry::class)->document($sample);
+        } catch (WorkflowFailure|\JsonException) {
+            return [];
+        }
+        $result = ['sample_id' => $sample->id, 'sample_sha256' => $sample->content_hash];
+        $component = DB::table('component_evidence')->where('sample_id', $sample->id)->where('parser_version', ComponentEvidence::PARSER)->where('schema_version', ComponentEvidence::VERSION)->first();
+        if ($component === null || $component->parser_version !== ComponentEvidence::PARSER || $component->schema_version !== ComponentEvidence::VERSION) {
+            return $result;
+        }
+        try {
+            app(Components::class)->document($component);
+        } catch (WorkflowFailure|\JsonException) {
+            return $result;
+        }
+
+        return $result + ['component_id' => $component->id, 'component_sha256' => $component->content_hash];
     }
 
     private function targetResult(\stdClass $action): ?\stdClass
@@ -359,16 +594,25 @@ class WorkflowScheduler
         $run->slot_fence = $lease['slot_fence'];
     }
 
-    private function blockInitialRun(\stdClass $action, string $code): void
+    /** @param array<string, mixed> $result */
+    private function failCommittedEvidence(\stdClass $action, array $result): void
     {
-        $stage = match ($action->operation) {
-            'intake' => 'draft', 'review_identity' => 'identity_review', default => null
-        };
-        if ($action->mutation || $stage === null) {
+        $this->record($action, 'malformed_result', $result);
+        DB::table('workflow_actions')->where('id', $action->id)->update(['state' => 'failed', 'attempt_token' => null]);
+        $this->blockFailedStage($action, 'malformed_result');
+    }
+
+    private function blockFailedStage(\stdClass $action, string $code): void
+    {
+        if ($action->mutation || ! in_array($action->operation, ['intake', 'review_identity', 'sample', 'read', 'evaluate'], true) || ($action->operation === 'read' && $code !== 'malformed_result')) {
             return;
         }
         $run = DB::table('workflow_runs')->where('id', $action->workflow_id)->lockForUpdate()->first();
-        if ($run === null || $run->completed_at !== null || $run->outcome !== null || $run->schema_version !== WorkflowState::VERSION || $run->version !== $action->workflow_version || $run->state !== $stage) {
+        $stage = match ($action->operation) {
+            'intake' => 'draft', 'review_identity' => 'identity_review', 'evaluate' => 'evaluation',
+            default => $run !== null && in_array($run->state, ['resuming', 'stabilizing', 'testing'], true) ? $run->state : null,
+        };
+        if ($run === null || $stage === null || $run->completed_at !== null || $run->outcome !== null || $run->schema_version !== WorkflowState::VERSION || $run->version !== $action->workflow_version || $run->state !== $stage) {
             return;
         }
         try {
@@ -399,6 +643,12 @@ class WorkflowScheduler
         }
         if ($existing !== null) {
             return ['ref' => $prefix.$existing->id, 'sha256' => $existing->content_hash];
+        }
+        if (! $claimRejected && $code !== 'success' && $action->operation === 'sample' && ! isset($result['sample_id'])) {
+            $sample = DB::table('telemetry_samples')->where('action_id', $action->id)->where('workflow_id', $action->workflow_id)->where('workflow_version', $action->workflow_version)->where('parser_version', TelemetrySample::PARSER)->where('schema_version', TelemetrySample::VERSION)->first();
+            if ($sample !== null) {
+                $result += $this->sampleEvidence($sample);
+            }
         }
         $id = (string) Str::ulid();
         $document = json_encode(['operation' => $action->operation, 'attempt' => $action->attempts, 'code' => $code, 'result' => $result], JSON_THROW_ON_ERROR);

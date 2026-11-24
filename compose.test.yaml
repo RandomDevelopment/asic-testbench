@@ -1,8 +1,17 @@
 name: "${COMPOSE_PROJECT_NAME:?unique project required}"
+x-ci-labels: &ci-labels
+  io.randomdevelopment.ci-fleet.repository: "${GITHUB_REPOSITORY:-local/asic-testbench}"
+  io.randomdevelopment.ci-fleet.run-id: "${GITHUB_RUN_ID:-local}"
+  io.randomdevelopment.ci-fleet.run-attempt: "${GITHUB_RUN_ATTEMPT:-1}"
+  io.randomdevelopment.ci-fleet.task: "${CI_FLEET_TASK:-local}"
+  io.randomdevelopment.ci-fleet.shard: "${CI_FLEET_SHARD_INDEX:-1}/${CI_FLEET_SHARD_TOTAL:-1}"
 services:
   test: &application-test
+    labels: *ci-labels
+    image: "${COMPOSE_PROJECT_NAME}-test"
     build:
       labels:
+        <<: *ci-labels
         asic.project: "${COMPOSE_PROJECT_NAME:?unique project required}"
       context: .
       dockerfile: Dockerfile.test
@@ -28,20 +37,24 @@ services:
     networks: [test]
   web:
     <<: *application-test
+    init: true
     environment:
       <<: *test-environment
       CACHE_STORE: database
       SESSION_DRIVER: database
       QUEUE_CONNECTION: database
+      DISCOVERY_DHCP_LEASE_DIRECTORY: /workspace/tests/Fixtures/dhcp-leases
     command: [artisan, serve, --host=0.0.0.0, --port=8000]
     healthcheck:
       test: [CMD, php, -r, "exit(file_get_contents('http://127.0.0.1:8000/health') === '{\"status\":\"ok\"}' ? 0 : 1);"]
-      interval: 2s
+      interval: 1s
       timeout: 2s
-      retries: 30
+      retries: 60
   browser:
+    labels: *ci-labels
     build:
       labels:
+        <<: *ci-labels
         asic.project: "${COMPOSE_PROJECT_NAME:?unique project required}"
       context: .
       dockerfile: Dockerfile.browser
@@ -53,9 +66,11 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [test]
   audit:
+    labels: *ci-labels
     image: "${COMPOSE_PROJECT_NAME}-test"
     build:
       labels:
+        <<: *ci-labels
         asic.project: "${COMPOSE_PROJECT_NAME:?unique project required}"
       context: .
       dockerfile: Dockerfile.test
@@ -65,25 +80,30 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [dependency-audit]
   database:
+    labels: *ci-labels
     image: mariadb:11.4@sha256:1292844148b311e4ed4300022a996d39083f415a963e970cf47cad1b3b18e3a6
     environment:
       MARIADB_DATABASE: "${DB_DATABASE:?disposable database required}"
       MARIADB_USER: "${DB_USERNAME:?disposable user required}"
       MARIADB_PASSWORD: "${DB_PASSWORD:?disposable password required}"
       MARIADB_ROOT_PASSWORD: "${MARIADB_ROOT_PASSWORD:?ephemeral root password required}"
+    command: [--innodb-flush-log-at-trx-commit=0, --innodb-doublewrite=0, --skip-name-resolve]
     tmpfs:
       - /var/lib/mysql
     security_opt: [no-new-privileges:true]
     healthcheck:
       test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
-      interval: 2s
+      interval: 1s
       timeout: 2s
-      retries: 30
+      retries: 60
     networks: [test]
 networks:
-  dependency-audit: {}
+  dependency-audit:
+    labels: *ci-labels
   test:
+    labels: *ci-labels
     internal: true
 
 volumes:
-  artifacts: {}
+  artifacts:
+    labels: *ci-labels

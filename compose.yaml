@@ -1,12 +1,22 @@
 name: "${COMPOSE_PROJECT_NAME:?choose a project name}"
+x-ci-labels: &ci-labels
+  io.randomdevelopment.ci-fleet.repository: "${GITHUB_REPOSITORY:-local/asic-testbench}"
+  io.randomdevelopment.ci-fleet.run-id: "${GITHUB_RUN_ID:-local}"
+  io.randomdevelopment.ci-fleet.run-attempt: "${GITHUB_RUN_ATTEMPT:-1}"
+  io.randomdevelopment.ci-fleet.task: "${CI_FLEET_TASK:-local}"
+  io.randomdevelopment.ci-fleet.shard: "${CI_FLEET_SHARD_INDEX:-1}/${CI_FLEET_SHARD_TOTAL:-1}"
 x-application: &application
+  labels: *ci-labels
   image: "${COMPOSE_PROJECT_NAME}-web"
   build:
     labels:
+      <<: *ci-labels
       asic.project: "${COMPOSE_PROJECT_NAME:?unique project required}"
     context: .
     dockerfile: Dockerfile
     target: runtime
+    args:
+      APP_REVISION: "${APP_REVISION:-development}"
   environment: &application-environment
     APP_ENV: "${APP_ENV:-production}"
     APP_DEBUG: "false"
@@ -26,6 +36,9 @@ x-application: &application
     TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
     QUEUE_CONNECTION: "${QUEUE_CONNECTION:-database}"
     MINER_AGENT_TOKEN: "${MINER_AGENT_TOKEN:-}"
+    TESTBENCH_SETUP_CODE: "${TESTBENCH_SETUP_CODE:-}"
+    TESTBENCH_APPLIANCE_MODE: "${TESTBENCH_APPLIANCE_MODE:-false}"
+    TESTBENCH_LIVE_ENABLED: "${TESTBENCH_LIVE_ENABLED:-false}"
   volumes:
     - application-storage:/workspace/storage
   cap_drop: [ALL]
@@ -38,22 +51,28 @@ services:
   web:
     <<: *application
     restart: unless-stopped
+    volumes:
+      - application-storage:/workspace/storage
+      - fpm-socket:/run/testbench-fpm
     healthcheck:
       test: [CMD, php-fpm, -t]
-      interval: 5s
+      interval: 1s
       timeout: 3s
-      retries: 12
+      retries: 30
   worker:
     <<: *application
     restart: unless-stopped
     profiles: [coordination]
-    command: [php, artisan, queue:work, --sleep=1, --tries=3, --timeout=30]
+    command: [php, artisan, queue:work, "--queue=default,printing", --sleep=1, --tries=3, --timeout=30]
   scheduler:
     <<: *application
+    init: true
+    stop_signal: SIGTERM
     restart: unless-stopped
     profiles: [coordination]
     command: [php, artisan, schedule:work]
   database:
+    labels: *ci-labels
     restart: unless-stopped
     image: mariadb:11.4@sha256:1292844148b311e4ed4300022a996d39083f415a963e970cf47cad1b3b18e3a6
     environment:
@@ -66,18 +85,23 @@ services:
     security_opt: [no-new-privileges:true]
     healthcheck:
       test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
-      interval: 2s
+      interval: 1s
       timeout: 2s
-      retries: 30
+      retries: 60
     networks: [application]
   proxy:
+    labels: *ci-labels
     restart: unless-stopped
     build:
       labels:
+        <<: *ci-labels
         asic.project: "${COMPOSE_PROJECT_NAME:?unique project required}"
       context: .
       dockerfile: Dockerfile.proxy
     user: "101:101"
+    group_add: ["65534"]
+    volumes:
+      - fpm-socket:/run/testbench-fpm:ro
     command: [nginx, -g, "daemon off;"]
     read_only: true
     tmpfs: [/tmp]
@@ -85,7 +109,7 @@ services:
     security_opt: [no-new-privileges:true]
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/health]
-      interval: 2s
+      interval: 1s
       timeout: 2s
       retries: 30
     depends_on:
@@ -93,9 +117,11 @@ services:
         condition: service_healthy
     networks: [application]
   miner-agent:
+    labels: *ci-labels
     image: "${COMPOSE_PROJECT_NAME}-miner-agent"
     build:
       labels:
+        <<: *ci-labels
         asic.project: "${COMPOSE_PROJECT_NAME:?unique project required}"
       context: .
       dockerfile: Dockerfile.agent
@@ -109,12 +135,23 @@ services:
     networks: [application]
     restart: unless-stopped
   firmware-worker:
-    <<: *application
+    labels: *ci-labels
+    image: "${COMPOSE_PROJECT_NAME}-web"
     profiles: [disabled-adapters]
     command: [php, -r, "fwrite(STDERR, 'Firmware worker is disabled.'); exit(78);"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [application]
 volumes:
   database-data:
+    labels: *ci-labels
   application-storage:
+    labels: *ci-labels
+  fpm-socket:
+    labels: *ci-labels
 networks:
   application:
+    labels: *ci-labels
     internal: true

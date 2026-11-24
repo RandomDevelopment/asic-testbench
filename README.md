@@ -4,7 +4,7 @@ ASIC Testbench is a self-contained Linux appliance for preparing, testing, docum
 
 The primary deployment is MegaMiner's physical test bench, but the same application supports Random Development, customer, and generic/custom configuration profiles.
 
-> Status: Planning. This repository does not yet contain production-safe miner control software.
+> Status: Development MVP. Fresh appliances open directly into the application, with optional password protection in Administration. The browser includes an experimental observation-only S21 TCP read path and labeled replay. A local OVA build and signed application auto-updater are described in [the MVP guide](docs/development/mvp.md). Hardware compatibility, VirtualBox acceptance and production-safe miner control are not established.
 
 ## Goals
 
@@ -59,6 +59,20 @@ No production-safe release exists until these safeguards are implemented and tes
 - [Manifesto](MANIFESTO.md)
 - [Feature Plan](FEATURES.md)
 - [Roadmap](ROADMAP.md)
+- [Replay bench setup and assignment](docs/development/bench-setup.md)
+- [Frozen report data, history and text/PDF exports](docs/architecture/reporting.md)
+- [Stock firmware detection](docs/development/stock-firmware-detection.md)
+- [Firmware-family classification](docs/development/firmware-classification.md)
+- [Firmware catalogs and artifact verification](docs/development/firmware-catalog.md)
+- [Firmware replay coverage](docs/development/firmware-replay.md)
+- [Vendor replay adapters](docs/development/firmware-vendor-adapters.md)
+- [Transition evidence and readback](docs/development/firmware-transition-evidence.md)
+- [Offline release candidate verification](docs/development/releases.md)
+- [Local OCI builds and pinned release bundles](docs/development/release-builds.md)
+- [Release, backup and replay update operations](docs/development/appliance-operations.md)
+- [Debian bootstrap appliance definition](docs/development/bootstrap-appliance.md)
+- [Development appliance release status](docs/development/release-program.md)
+- [Synthetic network-readiness snapshots](docs/development/network-readiness.md)
 - [Project Specification](PROJECT_SPEC.md)
 - [Current Physical Workflow](docs/operations/current-workflow.md)
 - [Hardware-in-the-Loop Procedure](docs/operations/hardware-in-the-loop.md)
@@ -96,28 +110,35 @@ Run the complete task plan or its fast subset:
 Reproduce a single task or repository shard:
 
 ```bash
-./scripts/ci/run.sh database --shard 1/6
-./scripts/ci/run.sh browser --shard 1/1
-./scripts/ci/run.sh repository-contract --shard 1/4
-./scripts/ci/run.sh repository-contract --shard 2/4
-./scripts/ci/run.sh repository-contract --shard 3/4
-./scripts/ci/run.sh repository-contract --shard 4/4
+./scripts/ci/run.sh database --shard 1/30
+for shard in {1..5}; do
+  ./scripts/ci/run.sh browser --shard "$shard/5"
+done
+for shard in {1..8}; do
+  ./scripts/ci/run.sh repository-contract --shard "$shard/8"
+done
 ```
 
-The full plan has 23 task shards covering repository and fixture contracts, application tests, MariaDB migrations and coordination, formatting, static analysis, syntax, source policy, dependency advisories, browser behavior, container persistence, and lifecycle cleanup. Each shard uses a unique Compose project and disposable database where required. Results under `artifacts/` include the tested revision, duration, task, shard, exit code, and failure diagnostics. Application services and tests run inside project-owned containers.
+The full plan has 54 task shards, including thirty case-balanced database shards, covering repository and fixture contracts, application tests, MariaDB migrations and coordination, formatting, static analysis, syntax, source policy, dependency advisories, browser behavior, container persistence, and lifecycle cleanup. Each shard uses a unique Compose project and disposable database where required. Results under `artifacts/` include the tested revision, duration, task, shard, exit code, and failure diagnostics. Application services and tests run inside project-owned containers.
 
-The automatic PR and manually dispatched `.github/workflows/ci-fleet-experimental.yml` workflow uses the reviewed plan action at `02b7f53cf2197c6162aa29cc2eed13677d12b459`. Individual jobs have a five-minute limit and task payloads stop at 225 seconds. The current `main` deployment contract requests `docker-ci` alone in the `trusted-ci` pool through existing `rd-delivery-config` authorization and `trusted-private-ci` selected-repository access. Dispatch needs separate operator approval, which the user supplied for this work. Fleet policy owns capacity; this repository does not administer runners or infrastructure.
+The automatic PR and manually dispatched `.github/workflows/ci-fleet-experimental.yml` workflow uses the reviewed plan action at `02b7f53cf2197c6162aa29cc2eed13677d12b459`. Individual jobs have a five-minute limit. Workflow payloads, including canonical cleanup, stop at second 205 of the clock started before checkout; successful task verification must fit the shared 225-second window. Standalone payloads retain 225 seconds. The current `main` deployment contract requests `docker-ci` alone in the `trusted-ci` pool through existing `rd-delivery-config` authorization and `trusted-private-ci` selected-repository access. Manual dispatch requires separate operator approval. Fleet policy owns capacity; this repository does not administer runners or infrastructure.
 
-The stable `Full CI gate` checks all 23 shards at the current PR head and run attempt, including cleanup and intentional failure/cancellation evidence. See [merge enforcement and evidence](docs/development/ci-gate.md).
+The stable `Full CI gate` checks every required shard at the current PR head and run attempt, including cleanup. The canonical full plan has 54 task jobs and three orchestration jobs. The trusted selector reduces eligible test-only and documentation-only changes to 47 task jobs by omitting seven infrastructure scenarios. Manual and weekly scheduled default-branch validation include those scenarios and their intentional failure/cancellation evidence. See [merge enforcement and evidence](docs/development/ci-gate.md).
 
 See [ci-fleet commands and reviewed source revisions](docs/development/ci-fleet.md) and [application test isolation](docs/development/application.md).
 
 The [read-only miner-agent contract](docs/development/miner-agent.md) runs an authenticated replay service on the private container network. Its tests use the approved synthetic corpus and fake transports. Live ASIC.rs access and mutations require later implementation and separate authorization.
 
+The [firmware-driver contract](docs/development/firmware-drivers.md) adds signed exact-target synthetic transitions, optional stock intermediates, configuration readback, dry-run planning, and read-only reconciliation. Administrators manage reviewed immutable manifests and private local artifacts at `/firmware-catalog`. Profile selection pins exact catalog IDs; planning and each mutation stage recheck artifact bytes and revocation. Workflows expose transition history and safe diagnostic downloads. The [replay coverage document](docs/development/firmware-replay.md) lists the remaining capture gaps. It does not establish vendor or hardware compatibility.
+
 ### Rollback
 
-Before cutover, revert the merge commit for this PR. That restores the previous README and removes every additive contract file together:
+Before cutover, identify this integration's merge commit and revert it against its first parent, the previous main revision. Preserve catalog tables, private storage, manifests, attempts and evidence. Do not use a destructive migration rollback to remove retained history.
 
 ```bash
-git revert <merge-commit-for-this-pr>
+git revert -m 1 <integration-merge-commit>
 ```
+
+Printer setup, replay checks and explicit submission of saved PDF report versions
+are described in [the printing guide](docs/development/printing.md). Submission
+acceptance does not verify physical completion. Live IPP is disabled by default.
