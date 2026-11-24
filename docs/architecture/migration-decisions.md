@@ -6,9 +6,8 @@ The eleven records in [ADR index](../adr/index.md) were accepted by Nick Foster 
 
 The individual accepted ADRs establish implementation boundaries; acceptance does not authorize implementation, merge, deployment, or hardware operations.
 
-The [current-state threat model](threat-model.md) maps these decisions to committed
-Compose controls, replay-only behavior, and pending appliance safeguards. Its review
-triggers do not change the accepted ADRs or establish release acceptance.
+The [threat model](threat-model.md) maps these decisions to Compose and appliance controls,
+tests and remaining release checks.
 
 1. **Laravel owns orchestration; agents expose typed operations.** Keep product state, authorization, and audit history in Laravel. Put ASIC.rs access and firmware tools behind authenticated internal APIs that never accept arbitrary shell commands.
 2. **Use a MariaDB-backed persisted state machine.** Represent each long workflow as bounded, idempotent jobs with durable stage evidence and restart reconciliation. Do not recreate the nearly 2,000-line legacy Bash controller as another long-running shell workflow.
