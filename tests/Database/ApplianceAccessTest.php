@@ -83,7 +83,7 @@ class ApplianceAccessTest extends TestCase
         Auth::forgetGuards();
         $this->get('/appliance/debug-logs')->assertRedirect('/login');
         $this->assertGuest();
-        $this->post('/login', $this->credentials())->assertRedirect('/observe');
+        $this->post('/login', $this->credentials())->assertRedirect('/appliance/debug-logs');
         $this->get('/observe/'.$run.'/report')->assertOk();
         $this->post('/logout')->assertRedirect('/login');
         $this->get('/observe')->assertRedirect('/login');
@@ -100,8 +100,12 @@ class ApplianceAccessTest extends TestCase
             $operator = User::query()->create(['name' => 'Operator', 'email' => 'operator@example.invalid', 'password' => Hash::make('unique-operator-password-123')]);
 
             $this->get('/appliance/debug-logs')->assertRedirect('/login');
-            $this->actingAs($operator)->get('/appliance/debug-logs')->assertForbidden();
-            $download = $this->actingAs($admin)->get('/appliance/debug-logs');
+            $this->post('/login', ['email' => $operator->email, 'password' => 'unique-operator-password-123'])->assertRedirect('/appliance/debug-logs');
+            $this->get('/appliance/debug-logs')->assertForbidden();
+            $this->post('/logout')->assertRedirect('/login');
+
+            $this->post('/login', ['email' => $admin->email, 'password' => 'unique-protected-password-123'])->assertRedirect('/bench');
+            $download = $this->get('/appliance/debug-logs');
             $download->assertOk()->assertDownload('testbench-debug-logs.tar.gz');
             $download->assertHeader('Cache-Control', 'no-store, private');
             file_put_contents($archive.'.new', 'refreshed archive fixture');
