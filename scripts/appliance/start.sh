@@ -6,7 +6,7 @@ mkdir -p /var/lib/testbench/instance
 instance=/var/lib/testbench/instance
 if [[ ! -f "$instance/compose.json" ]]; then cp /opt/testbench/compose.json "$instance/compose.json"; fi
 python3 - <<'PY'
-import base64, json, re, secrets, pathlib
+import base64, json, os, re, secrets, pathlib
 p=pathlib.Path('/var/lib/testbench/instance')
 def replace(path, text):
     temporary=path.with_suffix(path.suffix+'.tmp')
@@ -29,25 +29,47 @@ if compose.exists():
             application['TESTBENCH_APPLIANCE_MODE']='${TESTBENCH_APPLIANCE_MODE:-false}'
             changed=True
     web_volumes=document['services']['web'].setdefault('volumes', [])
-    debug_mount='/run/testbench-debug:/run/testbench-debug:ro'
-    if debug_mount not in web_volumes:
-        web_volumes.append(debug_mount)
-        changed=True
+    mounts = [
+        '/run/testbench-debug:/run/testbench-debug:ro',
+        f'{p}/update-public:/run/testbench-update:ro',
+        f'{p}/update-preferences:/run/testbench-update-preferences:rw',
+    ]
+    for mount in mounts:
+        if mount not in web_volumes:
+            web_volumes.append(mount)
+            changed=True
     if changed:
         replace(compose, json.dumps(document, indent=2)+'\n')
+preferences = p / 'update-preferences'
+preferences.mkdir(mode=0o755, exist_ok=True)
+policy = preferences / 'preferences.json'
+if not policy.exists():
+    replace(policy, '{"automatic":false}\n')
+os.chown(policy, -1, 65534)
+policy.chmod(0o660)
+status = p / 'update-status.json'
+if not status.exists():
+    build = json.loads(pathlib.Path('build.json').read_bytes()) if pathlib.Path('build.json').is_file() else {}
+    initial = {'version': build.get('version', '0.1.0-dev.1'), 'sequence': build.get('sequence', 0), 'state': 'disabled'}
+    if initial['sequence']:
+        initial['source_sha'] = build['source_sha']
+    replace(status, json.dumps(initial))
+public = p / 'update-public'
+public.mkdir(mode=0o755, exist_ok=True)
+snapshot = public / 'status.json'
+initial = json.loads(status.read_bytes())
+keys = ('version', 'source_sha', 'available_version', 'available_revision', 'state', 'error', 'checked_at', 'post_update_pending')
+visible = {key: initial[key] for key in keys if key in initial}
+if initial['state'] in ('release_pending', 'recovery_required'):
+    visible.pop('post_update_pending', None)
+replace(snapshot, json.dumps(visible))
+snapshot.chmod(0o644)
 PY
 # Bundled images are a development-release exception. Data stays on its own disk.
 if [[ ! -f "$instance/images-loaded" ]]; then
   docker load -i /opt/testbench/initial-images.tar
   touch "$instance/images-loaded"
 fi
-if [[ ! -f "$instance/update-status.json" ]]; then
-  printf '{"version":"%s","sequence":0,"state":"unconfigured","available_version":null,"error":"approved_signing_keys_and_feed_missing"}\n' "$(cat /opt/testbench/version)" > "$instance/update-status.json"
-fi
-mkdir -p "$instance/update-public"
-cp "$instance/update-status.json" "$instance/update-public/status.json"
-chmod 0755 "$instance/update-public"
-chmod 0644 "$instance/update-public/status.json"
 compose=(docker compose --env-file "$instance/instance.env" -f "$instance/compose.json")
 "${compose[@]}" up -d --wait --wait-timeout 900 database web
 "${compose[@]}" exec -T web php artisan config:clear
