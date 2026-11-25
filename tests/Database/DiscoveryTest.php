@@ -684,6 +684,13 @@ class DiscoveryTest extends TestCase
             }
             $cancel->start();
             $this->assertTrue($cancel->waitUntil(fn ($type, $output) => str_contains($output, 'cancel requested')));
+            $migration = require database_path('migrations/2026_11_24_000000_add_discovery_lanes.php');
+            try {
+                $migration->down();
+                $this->fail('The downgrade discarded a pending cancellation.');
+            } catch (\RuntimeException $failure) {
+                $this->assertSame('Finish the pending discovery cancellation before downgrading.', $failure->getMessage());
+            }
             $input[1]->write("continue\n");
             $input[1]->close();
             $this->assertSame(0, $probes[1]->wait(), $probes[1]->getErrorOutput());

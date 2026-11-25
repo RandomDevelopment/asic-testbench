@@ -26,7 +26,7 @@ The scheduler reconciles active runs once per minute, and the Bench polls throug
 
 Candidates retain normalized nullable identity fields, correlation ID, relative replay timestamp, immutable corpus artifact reference and hashes, and application recording time. Empty and duplicate results remain separate observations. Evidence tables reject updates/deletes; scope and terminal runs reject updates. No automatic miner record, pool target, firmware target, pause, or resume command is created. Retention currently preserves all discovery evidence; no automatic purge is implemented. A future retention policy must preserve audit references.
 
-Downgrading to the old schema requires a pre-upgrade backup if a continuation exists or if the checked addresses no longer form one contiguous prefix. The migration refuses to drop the lane cursors in either case.
+The migration refuses to downgrade while a cancellation is pending. Let the current version finish the cancellation before retrying. Restore a pre-upgrade backup to downgrade if a continuation exists, the checked addresses no longer form one contiguous prefix, or the checked count exceeds the old 32-bit limit of 4,294,967,295.
 
 The standalone compatibility fixture loads the actual scope and DHCP reader classes. It checks legacy-list boundaries, compact manual ranges and automatic subnet inference without application dependencies. It does not exercise database persistence, Livewire or a browser:
 

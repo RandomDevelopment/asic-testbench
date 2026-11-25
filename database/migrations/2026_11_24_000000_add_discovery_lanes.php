@@ -26,6 +26,9 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (DB::table('discovery_runs')->whereIn('state', ['pending', 'running'])->whereNotNull('cancelled_at')->exists()) {
+            throw new RuntimeException('Finish the pending discovery cancellation before downgrading.');
+        }
         if (DB::table('discovery_runs')->whereNotNull('resumed_from')->orWhere('processed', '>', 4294967295)->exists()
             || DB::table('discovery_lanes')->join('discovery_runs', 'discovery_runs.id', '=', 'discovery_lanes.run_id')
                 ->whereColumn('next_offset', '<', 'end_offset')->whereColumn('next_offset', '<', 'processed')->exists()) {

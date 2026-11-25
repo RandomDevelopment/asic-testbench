@@ -113,7 +113,7 @@ class Discovery
                 $queued = $jobs->pluck('payload')->map(fn ($payload) => json_decode($payload, true)['discovery_lane'] ?? null);
                 foreach ($lanes->diff($queued) as $lane) {
                     $job = (new DiscoverAddress($id, $lane))->beforeCommit();
-                    $queue->push($job, queue: $job->queue);
+                    Queue::push($job, queue: $job->queue);
                 }
             } else {
                 DiscoverAddress::dispatch($id)->afterCommit();
