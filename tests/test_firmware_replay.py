@@ -16,6 +16,11 @@ SPEC = importlib.util.spec_from_file_location(
 VALIDATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(VALIDATOR)
 
+CAPTURE_FIELDS = {
+    "observation": {"model", "firmware_version", "firmware_build"},
+    "vnish-info": {"fw_name", "fw_version", "build_name", "model", "platform"},
+}
+
 
 class FirmwareReplayInventoryTest(unittest.TestCase):
     def test_firmware_inventory_hashes_provenance_and_redaction(self):
@@ -74,6 +79,7 @@ class FirmwareReplayInventoryTest(unittest.TestCase):
                     payload = json.loads(
                         case["payload"], object_pairs_hook=VALIDATOR.reject_duplicate_object_members
                     )
+                    self.assertEqual(payload.keys(), CAPTURE_FIELDS[case["format"]])
                     self.assertEqual(VALIDATOR.validate_redacted_content(payload, case["name"]), [])
 
 
