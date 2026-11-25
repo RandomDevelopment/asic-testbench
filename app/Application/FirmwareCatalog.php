@@ -127,7 +127,7 @@ class FirmwareCatalog
     }
 
     /** @return array{model: string, board: string, version: string, sha256: string}|null */
-    public function latestMegaMinerInstallPackage(string $model, string $board): ?array
+    public function latestMegaMinerRelease(string $model, string $board): ?array
     {
         return DB::transaction(function () use ($model, $board): ?array {
             $candidates = [];

@@ -68,7 +68,10 @@ class DevelopmentMvpTest extends TestCase
         }
         $endpoint = 'http://observation-agent:8082/v1/firmware';
         $vnish = ['fw_name' => 'vnish', 'build_name' => 'megaminer', 'fw_version' => '1.10.0', 'platform' => 'aml', 'model' => 'Antminer S21'];
-        $stock = ['fw_name' => 'stock', 'system_filesystem_version' => 'FR-1.3.0(240101-s21)', 'minertype' => 'Antminer S21', 'platform' => 'aml'];
+        $stock = [
+            'fw_name' => 'stock', 'system_filesystem_version' => 'FR-1.3.0(240101-s21)', 'minertype' => 'Antminer S21', 'platform' => 'aml',
+            'build_name' => 'must-not-retain-private-value', 'password' => 'must-not-retain-password',
+        ];
         $read = static fn (array $evidence): array => ['status' => 200, 'evidence' => json_encode($evidence, JSON_THROW_ON_ERROR)];
         $s19 = array_replace($vnish, ['model' => 'Antminer S19j Pro', 'platform' => 'bb']);
         foreach (['1.9.0' => 'vnish', '1.10.0' => 'stock'] as $version => $source) {
@@ -101,6 +104,19 @@ class DevelopmentMvpTest extends TestCase
             ->set('address', '192.0.2.21')->set('authorized', true);
         $start->call('start')->assertSet('firmwarePlan.status', 'planned')->assertSee('HashCore Toolkit')
             ->assertSet('firmwarePlan.package.version', '1.10.0');
+        $run = $start->get('firmwarePlan')['run'];
+        $events = DB::table('appliance_events')->where('operation_id', $run)->get();
+        self::assertSame(7, $events->count());
+        $fact = json_decode($events->firstWhere('kind', 'firmware_plan_classified')->document, true, flags: JSON_THROW_ON_ERROR)['detail'];
+        $artifact = $events->firstWhere('id', $fact['read_event_id']);
+        $evidence = json_decode($artifact->document, true, flags: JSON_THROW_ON_ERROR)['detail'];
+        self::assertSame('firmware_plan_read', $artifact->kind);
+        self::assertSame(hash('sha256', $artifact->document), $artifact->content_hash);
+        self::assertSame(hash('sha256', $read($stock)['evidence']), $evidence['source_sha256']);
+        self::assertSame('stock', $evidence['response_fields']['$.fw_name']);
+        self::assertSame('[redacted]', $evidence['response_fields']['$.build_name']);
+        self::assertStringNotContainsString('must-not-retain', $events->pluck('document')->implode(''));
+        self::assertSame(['path' => '$.minertype', 'state' => 'present', 'value' => 'Antminer S21'], $fact['facts']['model']);
         $start->call('start')->assertSet('firmwarePlan.status', 'keep')->assertSee('Apply and verify the approved settings and pools');
         $start->call('start')->assertSet('firmwarePlan.status', 'planned')->assertSet('firmwarePlan.source', 'other-vnish');
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('Stop before vendor removal or HashCore');

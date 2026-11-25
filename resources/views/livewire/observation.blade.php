@@ -30,7 +30,7 @@
         <p>Required package: {{ $firmwarePlan['path']['package'] }}.</p>
     @endif
     @if(isset($firmwarePlan['package']))
-        <p>{{ $firmwarePlan['package']['model'] }}, {{ $firmwarePlan['package']['board'] }}, version {{ $firmwarePlan['package']['version'] }}.
+        <p>Catalog release candidate. {{ $firmwarePlan['package']['model'] }}, {{ $firmwarePlan['package']['board'] }}, version {{ $firmwarePlan['package']['version'] }}.
             SHA-256 <code>{{ $firmwarePlan['package']['sha256'] }}</code>.</p>
     @endif
     <p>{{ $firmwarePlan['message'] }}</p>

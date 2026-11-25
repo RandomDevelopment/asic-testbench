@@ -64,7 +64,12 @@ class Observations
         ));
         $run = (string) Str::ulid();
         $started = hrtime(true);
-        Log::info('Firmware planning started', ['run_id' => $run, 'operator_id' => $actor->getKey(), 'target' => $target->value]);
+        $audit = app(ApplianceEvidence::class);
+        $start = ['run_id' => $run, 'operator_id' => $actor->getKey(), 'target' => $target->value];
+        $audit->record($run, 'firmware_plan_started', $start + [
+            'miner_address_hash' => hash_hmac('sha256', $address, (string) config('app.key')),
+        ]);
+        Log::info('Firmware planning started', $start);
 
         try {
             if (! config('development.live_enabled')) {
@@ -82,12 +87,14 @@ class Observations
             $plan = ['status' => 'refused', 'message' => $reason];
         }
         $plan += ['run' => $run, 'target' => $target->value, 'address' => $address, 'recorded_at' => now()->utc()->toIso8601String()];
-        Log::info('Firmware planning finished', [
+        $outcome = [
             'run_id' => $run, 'target' => $target->value, 'status' => $plan['status'], 'model' => $plan['model'] ?? null,
             'source' => $plan['source'] ?? null, 'source_version' => $plan['version'] ?? null,
             'package' => $plan['package'] ?? null, 'result' => $plan['message'],
             'elapsed_ms' => (int) ((hrtime(true) - $started) / 1000000),
-        ]);
+        ];
+        $audit->record($run, 'firmware_plan_finished', $outcome);
+        Log::info('Firmware planning finished', $outcome);
 
         return $plan;
     }

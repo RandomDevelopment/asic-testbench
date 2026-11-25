@@ -7,10 +7,13 @@ use App\Domain\FirmwareClassifier;
 use App\Domain\FirmwareTarget;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\MinerAgent\S21Observation;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 final class FirmwareTransitionPlanner
 {
+    public function __construct(private ApplianceEvidence $audit) {}
+
     /**
      * @param  array<string, mixed>  $reads
      * @return array<string, mixed>
@@ -22,7 +25,10 @@ final class FirmwareTransitionPlanner
         $conflict = false;
         $identityGap = null;
         foreach (['vnish-info' => 'vnish', 'bitmain-system-info' => 'stock', 'braiins' => 'braiins', 'luxos' => 'luxos'] as $format => $expectedFamily) {
-            $read = $reads[$format] ?? null;
+            $read = $reads[$format] ?? [];
+            if (! is_array($read)) {
+                $read = [];
+            }
             $raw = $read['evidence'] ?? null;
             $classification = is_string($raw) ? FirmwareClassifier::parse($raw, [
                 'ref' => "firmware-plans/$run/$format",
@@ -30,12 +36,7 @@ final class FirmwareTransitionPlanner
                 'source_class' => 'live-read',
                 'parser_version' => S21Observation::FIRMWARE_PARSER,
             ], in_array($format, ['braiins', 'luxos'], true) ? 'asicrs' : $format) : null;
-            Log::info('Firmware planning identity read', [
-                'run_id' => $run, 'format' => $format, 'elapsed_ms' => $read['elapsed_ms'] ?? null,
-                'family' => $classification['family'] ?? null, 'confidence' => $classification['confidence'] ?? 'unknown',
-                'observed_at' => $read['observed_at'] ?? null, 'http_status' => $read['status'] ?? null,
-                'evidence_sha256' => $classification['evidence']['sha256'] ?? null,
-            ]);
+            $this->recordRead($run, $format, $read, $classification);
             if ($format === 'bitmain-system-info' && ($read['status'] ?? null) === 401) {
                 $identityGap = 'Bitmain system information requires authentication. The live planning reader has no Bitmain credentials.';
             } elseif (in_array($format, ['braiins', 'luxos'], true) && $classification !== null && $classification['confidence'] === 'unknown') {
@@ -88,7 +89,7 @@ final class FirmwareTransitionPlanner
             return $result + ['message' => 'The procedure is documented. Confirm the control board before selecting a package. Planning stopped.'];
         }
         try {
-            $package = app(FirmwareCatalog::class)->latestMegaMinerInstallPackage($model, $board);
+            $package = app(FirmwareCatalog::class)->latestMegaMinerRelease($model, $board);
         } catch (WorkflowFailure) {
             return $result + ['message' => 'The latest compatible MegaMiner package failed integrity checks or has competing hashes. Planning stopped.'];
         }
@@ -109,7 +110,63 @@ final class FirmwareTransitionPlanner
             return $result + ['message' => 'The target release is selected. The update requires a separate NAND archive whose package role the catalog cannot verify. Planning stopped.'];
         }
 
-        return ['status' => 'planned', 'message' => 'This run stopped after planning. The procedure requires further preflight before execution.'] + $result;
+        return ['status' => 'planned', 'message' => 'Planning stopped after selecting a catalog release candidate. Preflight must verify the package role and install type before execution.'] + $result;
+    }
+
+    /** @param array<string, mixed> $read
+     * @param  array<string, mixed>|null  $classification
+     */
+    private function recordRead(string $run, string $format, array $read, ?array $classification): void
+    {
+        $rawFields = [];
+        $facts = [];
+        foreach ($classification['fields'] ?? [] as $name => $field) {
+            $safe = self::safeIdentityValue($field['raw']);
+            if ($field['raw'] !== null) {
+                $rawFields[$field['path']] = $safe ?? '[redacted]';
+            }
+            $facts[$name] = ['path' => $field['path'], 'state' => $field['state'], 'value' => $field['value'] === null ? null : $safe];
+        }
+        $metadata = [
+            'run_id' => $run, 'format' => $format, 'adapter' => S21Observation::FIRMWARE_PARSER,
+            'elapsed_ms' => $read['elapsed_ms'] ?? null, 'observed_at' => $read['observed_at'] ?? null,
+            'http_status' => $read['status'] ?? null, 'source_sha256' => $classification['evidence']['sha256'] ?? null,
+        ];
+        $artifact = DB::transaction(function () use ($run, $metadata, $rawFields, $classification, $facts): string {
+            $artifact = $this->audit->record($run, 'firmware_plan_read', $metadata + ['response_fields' => $rawFields]);
+            if ($classification !== null) {
+                $this->audit->record($run, 'firmware_plan_classified', [
+                    'run_id' => $run, 'read_event_id' => $artifact, 'format' => $metadata['format'],
+                    'parser' => $classification['parser_version'], 'stock_parser' => $classification['stock_parser_version'],
+                    'family' => $classification['family'], 'confidence' => $classification['confidence'],
+                    'branding_confidence' => $classification['branding_confidence'],
+                    'signatures' => $classification['signatures'], 'warnings' => $classification['warnings'], 'facts' => $facts,
+                ]);
+            }
+
+            return $artifact;
+        });
+        Log::info('Firmware planning identity read', $metadata + [
+            'read_event_id' => $artifact, 'family' => $classification['family'] ?? null,
+            'confidence' => $classification['confidence'] ?? 'unknown',
+        ]);
+    }
+
+    private static function safeIdentityValue(mixed $value): string|bool|null
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (! is_string($value) || strlen($value) > 80) {
+            return null;
+        }
+        if (self::model($value) !== null || self::board($value) !== null
+            || in_array(strtolower($value), ['stock', 'bitmain', 'bitmain stock', 'vnish', 'megaminer', 'braiins', 'braiins os', 'braiinsos', 'luxos'], true)
+            || preg_match('/^(?:[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}|FR-[0-9.]{3,21}\([0-9]{6}-S[0-9][0-9][a-z0-9]{0,6}\))$/iD', $value) === 1) {
+            return $value;
+        }
+
+        return null;
     }
 
     public static function model(?string $value): ?string
