@@ -67,7 +67,7 @@ final class FirmwareTransitionPlanner
         $source = $identity['family'] === 'vnish'
             ? ($identity['distributor'] === 'megaminer' ? FirmwareTarget::MegaMiner->value : 'other-vnish')
             : $identity['family'];
-        $result = array_replace($result, ['model' => $model, 'source' => $source, 'version' => $identity['version']]);
+        $result = array_replace($result, ['model' => $model, 'source' => $source, 'version' => self::safeIdentityValue($identity['version'])]);
 
         if ($model === null) {
             return $result + ['message' => 'A supported exact miner model could not be confirmed.'];
@@ -107,7 +107,9 @@ final class FirmwareTransitionPlanner
             return $result + ['message' => 'The installed MegaMiner release is newer than the latest compatible catalog release. Start does not plan an automatic downgrade.'];
         }
         if ($model === 'Antminer S19j Pro' && $source !== 'stock') {
-            return $result + ['message' => 'The target release is selected. The update requires a separate NAND archive whose package role the catalog cannot verify. Planning stopped.'];
+            unset($result['package']);
+
+            return $result + ['message' => "Target release {$package['version']}. The update requires a separate NAND archive whose package role the catalog cannot verify. Planning stopped."];
         }
 
         return ['status' => 'planned', 'message' => 'Planning stopped after selecting a catalog release candidate. Preflight must verify the package role and install type before execution.'] + $result;
@@ -184,7 +186,7 @@ final class FirmwareTransitionPlanner
 
     public static function board(?string $value): ?string
     {
-        return match (strtolower($value ?? '')) {
+        return match (str_replace([' ', '-', '_'], '', strtolower($value ?? ''))) {
             'aml', 'amlogic' => 'aml',
             'bb', 'beaglebone', 'beagleboneblack' => 'bb',
             'xil', 'xilinx' => 'xil',

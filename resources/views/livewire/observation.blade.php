@@ -10,6 +10,7 @@
             <x-target-firmware id="setup-target-firmware" name="target_firmware" :selected="old('target_firmware', $savedTarget)" required />
             <button type="submit">Save preference</button>
         </form>
+        <h3>Firmware planning</h3>
     @endcan
 @endif
 <form wire:submit="start">

@@ -80,7 +80,7 @@ class DevelopmentMvpTest extends TestCase
                 'version' => $version, 'distributor' => 'MegaMiner', 'source_class' => 'user-supplied',
                 'verification_policy' => 'operator-sha256-1.0', 'support_status' => 'unsupported',
                 'sha256' => hash('sha256', $bytes), 'size_bytes' => strlen($bytes),
-                'models' => ['s19j-pro'], 'control_boards' => ['beagleboneblack'],
+                'models' => ['s19j-pro'], 'control_boards' => ['beaglebone-black'],
                 'transition_requirements' => ['source_families' => [$source], 'requires_stock' => false, 'credentials' => [], 'physical_preparation' => []],
             ]), $bytes);
         }
@@ -88,7 +88,7 @@ class DevelopmentMvpTest extends TestCase
         Http::fake([$endpoint => Http::sequence()
             ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => $read($stock)]])
             ->push(['mode' => 'live', 'data' => ['vnish-info' => $read($vnish)]])
-            ->push(['mode' => 'live', 'data' => ['vnish-info' => $read(array_replace($vnish, ['build_name' => 'other-reseller']))]])
+            ->push(['mode' => 'live', 'data' => ['vnish-info' => $read(array_replace($vnish, ['build_name' => 'other-reseller', 'fw_version' => '1.10.0-must-not-retain']))]])
             ->push(['mode' => 'live', 'data' => ['braiins' => $read(['firmware' => 'braiins', 'firmware_version' => '3.0.0', 'model' => 'Antminer S19j Pro'])]])
             ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => $read($stock)]])
             ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => $read($stock), 'vnish-info' => $read($vnish)]])
@@ -118,7 +118,10 @@ class DevelopmentMvpTest extends TestCase
         self::assertStringNotContainsString('must-not-retain', $events->pluck('document')->implode(''));
         self::assertSame(['path' => '$.minertype', 'state' => 'present', 'value' => 'Antminer S21'], $fact['facts']['model']);
         $start->call('start')->assertSet('firmwarePlan.status', 'keep')->assertSee('Apply and verify the approved settings and pools');
-        $start->call('start')->assertSet('firmwarePlan.status', 'planned')->assertSet('firmwarePlan.source', 'other-vnish');
+        $start->call('start')->assertSet('firmwarePlan.status', 'planned')->assertSet('firmwarePlan.source', 'other-vnish')
+            ->assertSet('firmwarePlan.version', null);
+        $untrustedVersionRun = $start->get('firmwarePlan')['run'];
+        self::assertStringNotContainsString('must-not-retain', DB::table('appliance_events')->where('operation_id', $untrustedVersionRun)->pluck('document')->implode(''));
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('Stop before vendor removal or HashCore');
         $start->set('targetOverride', 'luxos')->call('start')->assertSet('firmwarePlan.status', 'unverified');
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('responses conflict');
@@ -128,8 +131,8 @@ class DevelopmentMvpTest extends TestCase
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('newer than the latest compatible catalog release');
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSet('firmwarePlan.path.status', 'verified')
             ->assertSee('Confirm the control board');
-        $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('separate NAND archive')
-            ->assertSet('firmwarePlan.package.version', '1.10.0');
+        $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('Target release 1.10.0')
+            ->assertSee('separate NAND archive')->assertSet('firmwarePlan.package', null);
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('identity read failed');
         self::assertNull(DB::table('appliance_control')->value('target_firmware'));
         self::assertSame(0, DB::table('observation_runs')->count());
