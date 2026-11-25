@@ -6,6 +6,8 @@ on:
     - cron: '17 5 * * 1'
   pull_request:
     types: [opened, reopened, synchronize, edited]
+  push:
+    branches: [main]
 
 # Metadata edits must not cancel validation, and edits to closed PRs must not share main's group.
 concurrency:
