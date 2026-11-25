@@ -23,7 +23,7 @@ class ApplianceAccessTest extends TestCase
         $this->get('/observe')->assertOk()->assertSee('Appliance access is open')->assertSee('First-run setup');
         $this->from('/observe')->post('/setup/target-firmware', ['target_firmware' => 'stock'])->assertRedirect('/observe');
         $this->get('/observe')->assertDontSee('First-run setup')->assertSee('Use saved preference (Stock Bitmain)');
-        $this->post('/setup/target-firmware', ['target_firmware' => 'braiins']);
+        $this->post('/setup/target-firmware', ['target_firmware' => 'braiins'])->assertConflict();
         self::assertSame('stock', DB::table('appliance_control')->value('target_firmware'));
         $user = User::query()->sole();
         $this->assertAuthenticatedAs($user);

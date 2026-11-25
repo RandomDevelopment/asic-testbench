@@ -1,13 +1,11 @@
 <?php
 
-use App\Infrastructure\MinerAgent\FirmwareIdentity;
 use App\Infrastructure\MinerAgent\S21Observation;
 
-foreach (['CanonicalJson', 'DestinationDenied', 'DestinationPurpose', 'DestinationAdmission', 'DestinationPolicy'] as $class) {
+foreach (['DestinationDenied', 'DestinationPurpose', 'DestinationAdmission', 'DestinationPolicy'] as $class) {
     require __DIR__.'/../app/Domain/'.$class.'.php';
 }
 require __DIR__.'/../app/Infrastructure/MinerAgent/S21Observation.php';
-require __DIR__.'/../app/Infrastructure/MinerAgent/FirmwareIdentity.php';
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 try {
@@ -24,8 +22,9 @@ try {
     if (! is_array($input) || array_keys($input) !== ['address'] || ! is_string($input['address'])) {
         throw new RuntimeException;
     }
-    $data = $path === '/v1/firmware' ? (new FirmwareIdentity)->read($input['address']) : (new S21Observation)->read($input['address']);
-    echo json_encode(['mode' => 'live', 'data' => $data, 'error' => null], JSON_THROW_ON_ERROR);
+    $reader = new S21Observation;
+    $data = $path === '/v1/firmware' ? $reader->readFirmware($input['address']) : $reader->read($input['address']);
+    echo json_encode(['mode' => 'live', 'data' => $data, 'error' => null], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 } catch (Throwable $failure) {
     http_response_code(422);
     $unsupported = $failure instanceof JsonException || in_array($failure->getMessage(), ['unsupported_model', 'unsupported_response'], true);

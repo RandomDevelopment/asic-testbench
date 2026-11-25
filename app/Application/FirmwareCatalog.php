@@ -127,9 +127,9 @@ class FirmwareCatalog
     }
 
     /** @return array{model: string, board: string, version: string, sha256: string}|null */
-    public function latestMegaMinerPackage(string $model, string $board, string $source): ?array
+    public function latestMegaMinerInstallPackage(string $model, string $board): ?array
     {
-        return DB::transaction(function () use ($model, $board, $source): ?array {
+        return DB::transaction(function () use ($model, $board): ?array {
             $candidates = [];
             $rows = DB::table('firmware_artifacts')->where('document->manifest->kind', 'firmware')
                 ->where('document->manifest->source_class', 'user-supplied')
@@ -139,15 +139,17 @@ class FirmwareCatalog
                 ->get(['id', 'document']);
             foreach ($rows as $row) {
                 try {
-                    $manifest = CanonicalJson::decode($row->document)['manifest'];
+                    $manifest = CanonicalJson::decode($row->document)['manifest'] ?? null;
+                    if (! is_array($manifest)) {
+                        throw new WorkflowFailure('invalid_destination');
+                    }
                     FirmwareArtifact::validate($manifest);
                 } catch (\JsonException) {
                     throw new WorkflowFailure('invalid_destination');
                 }
                 if (! in_array($model, array_map(FirmwareTransitionPlanner::model(...), $manifest['models']), true)
                     || ! in_array($board, array_map(FirmwareTransitionPlanner::board(...), $manifest['control_boards']), true)
-                    || ! in_array($source, $manifest['transition_requirements']['source_families'], true)
-                    || ($source === 'vnish' && $manifest['transition_requirements']['requires_stock'])
+                    || ! in_array('stock', $manifest['transition_requirements']['source_families'], true)
                     || preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/D', $manifest['version']) !== 1) {
                     continue;
                 }

@@ -69,29 +69,55 @@ class DevelopmentMvpTest extends TestCase
         $endpoint = 'http://observation-agent:8082/v1/firmware';
         $vnish = ['fw_name' => 'vnish', 'build_name' => 'megaminer', 'fw_version' => '1.10.0', 'platform' => 'aml', 'model' => 'Antminer S21'];
         $stock = ['fw_name' => 'stock', 'system_filesystem_version' => 'FR-1.3.0(240101-s21)', 'minertype' => 'Antminer S21', 'platform' => 'aml'];
+        $read = static fn (array $evidence): array => ['status' => 200, 'evidence' => json_encode($evidence, JSON_THROW_ON_ERROR)];
+        $s19 = array_replace($vnish, ['model' => 'Antminer S19j Pro', 'platform' => 'bb']);
+        foreach (['1.9.0' => 'vnish', '1.10.0' => 'stock'] as $version => $source) {
+            $bytes = "Local S19j Pro test catalog bytes for $version";
+            $this->intakeFirmware($actor, array_replace(CatalogArtifacts::manifest(), [
+                'version' => $version, 'distributor' => 'MegaMiner', 'source_class' => 'user-supplied',
+                'verification_policy' => 'operator-sha256-1.0', 'support_status' => 'unsupported',
+                'sha256' => hash('sha256', $bytes), 'size_bytes' => strlen($bytes),
+                'models' => ['s19j-pro'], 'control_boards' => ['beagleboneblack'],
+                'transition_requirements' => ['source_families' => [$source], 'requires_stock' => false, 'credentials' => [], 'physical_preparation' => []],
+            ]), $bytes);
+        }
         Http::preventStrayRequests();
         Http::fake([$endpoint => Http::sequence()
-            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => ['evidence' => $stock]]])
-            ->push(['mode' => 'live', 'data' => ['vnish-info' => ['evidence' => $vnish]]])
-            ->push(['mode' => 'live', 'data' => ['vnish-info' => ['evidence' => array_replace($vnish, ['build_name' => 'other-reseller'])]]])
-            ->push(['mode' => 'live', 'data' => ['braiins' => ['evidence' => ['firmware' => 'braiins', 'firmware_version' => '3.0.0', 'model' => 'Antminer S19j Pro']]]])
-            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => ['evidence' => $stock]]])
-            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => ['evidence' => $stock], 'vnish-info' => ['evidence' => $vnish]]])
+            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => $read($stock)]])
+            ->push(['mode' => 'live', 'data' => ['vnish-info' => $read($vnish)]])
+            ->push(['mode' => 'live', 'data' => ['vnish-info' => $read(array_replace($vnish, ['build_name' => 'other-reseller']))]])
+            ->push(['mode' => 'live', 'data' => ['braiins' => $read(['firmware' => 'braiins', 'firmware_version' => '3.0.0', 'model' => 'Antminer S19j Pro'])]])
+            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => $read($stock)]])
+            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => $read($stock), 'vnish-info' => $read($vnish)]])
+            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => ['status' => 401, 'evidence' => null]]])
+            ->push(['mode' => 'live', 'data' => ['braiins' => $read(['major' => 3, 'minor' => 0, 'patch' => 1])]])
+            ->push(['mode' => 'live', 'data' => ['vnish-info' => $read($s19)]])
+            ->push(['mode' => 'live', 'data' => ['vnish-info' => $read(array_replace($vnish, ['fw_version' => '1.11.0']))]])
+            ->push(['mode' => 'live', 'data' => ['bitmain-system-info' => $read(array_replace($stock, ['platform' => null]))]])
+            ->push(['mode' => 'live', 'data' => ['vnish-info' => $read(array_replace($s19, ['fw_version' => '1.9.0']))]])
             ->pushFailedConnection(),
         ]);
         $start = Livewire::actingAs($actor)->test(Observation::class)
             ->set('address', '192.0.2.21')->set('authorized', true);
-        $start->call('start')->assertSet('firmwarePlan.status', 'verified')->assertSee('HashCore Toolkit')
+        $start->call('start')->assertSet('firmwarePlan.status', 'planned')->assertSee('HashCore Toolkit')
             ->assertSet('firmwarePlan.package.version', '1.10.0');
         $start->call('start')->assertSet('firmwarePlan.status', 'keep')->assertSee('Apply and verify the approved settings and pools');
-        $start->call('start')->assertSet('firmwarePlan.status', 'verified')->assertSet('firmwarePlan.source', 'other-vnish');
+        $start->call('start')->assertSet('firmwarePlan.status', 'planned')->assertSet('firmwarePlan.source', 'other-vnish');
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('Stop before vendor removal or HashCore');
         $start->set('targetOverride', 'luxos')->call('start')->assertSet('firmwarePlan.status', 'unverified');
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('responses conflict');
+        $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('Bitmain system information requires authentication');
+        $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('unverified response shape');
+        $start->set('targetOverride', '')->call('start')->assertSet('firmwarePlan.status', 'keep')->assertSet('firmwarePlan.package.version', '1.10.0');
+        $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('newer than the latest compatible catalog release');
+        $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSet('firmwarePlan.path.status', 'verified')
+            ->assertSee('Confirm the control board');
+        $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('separate NAND archive')
+            ->assertSet('firmwarePlan.package.version', '1.10.0');
         $start->call('start')->assertSet('firmwarePlan.status', 'refused')->assertSee('identity read failed');
         self::assertNull(DB::table('appliance_control')->value('target_firmware'));
         self::assertSame(0, DB::table('observation_runs')->count());
-        Http::assertSentCount(7);
+        Http::assertSentCount(13);
     }
 
     public function test_replay_observation_is_saved_as_a_diagnostic_and_never_a_pass(): void

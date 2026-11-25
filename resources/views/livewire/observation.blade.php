@@ -25,8 +25,8 @@
     <p>{{ $firmwarePlan['model'] ?? 'Model unconfirmed' }} at {{ $firmwarePlan['address'] }}.
         {{ $firmwareOptions[$firmwarePlan['source'] ?? ''] ?? (($firmwarePlan['source'] ?? null) === 'other-vnish' ? 'Other or unbranded VNish' : 'Source unconfirmed') }}
         {{ $firmwarePlan['version'] ?? '' }} → {{ $firmwareOptions[$firmwarePlan['target']] }}.</p>
-    @if(($firmwarePlan['status'] === 'verified') && isset($firmwarePlan['path']))
-        <p>{{ $firmwarePlan['path']['procedure'] }}</p>
+    @if(($firmwarePlan['path']['status'] ?? null) === 'verified')
+        <p>Verified procedure. {{ $firmwarePlan['path']['procedure'] }}</p>
         <p>Required package: {{ $firmwarePlan['path']['package'] }}.</p>
     @endif
     @if(isset($firmwarePlan['package']))
@@ -38,7 +38,7 @@
 </article>
 @endif
 <h3>Read-only observation</h3>
-<p>Configure the miner, resume mining, and stop it through its own interface. The observation report describes the samples and cannot issue a qualifying PASS.</p>
+<p>Observation uses the address and authorization above. Configure the miner, resume mining, and stop it through its own interface. The observation report describes the samples and cannot issue a qualifying PASS.</p>
 <label for="observation-minutes">Duration in minutes, 1 to 120</label>
 <input id="observation-minutes" wire:model="minutes" type="number" min="1" max="120" required>
 <button type="button" wire:click="observe" wire:loading.attr="disabled">Start observation</button>
