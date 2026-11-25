@@ -8,9 +8,9 @@ if [[ ! -f "$instance/compose.json" ]]; then cp /opt/testbench/compose.json "$in
 python3 - <<'PY'
 import base64, json, os, re, secrets, pathlib
 p=pathlib.Path('/var/lib/testbench/instance')
-def replace(path, text):
+def replace(path, text, mode=0o600):
     temporary=path.with_suffix(path.suffix+'.tmp')
-    temporary.write_bytes(text.encode());temporary.chmod(0o600);temporary.replace(path)
+    temporary.write_bytes(text.encode());temporary.chmod(mode);temporary.replace(path)
 environment=p/'instance.env'
 if not environment.exists():
     values={'COMPOSE_PROJECT_NAME':'asic-testbench','APP_ENV':'production','APP_KEY':'base64:'+base64.b64encode(secrets.token_bytes(32)).decode(),'APP_URL':'http://asic-testbench','DB_DATABASE':'testbench','DB_USERNAME':'testbench','DB_PASSWORD':secrets.token_hex(24),'MARIADB_ROOT_PASSWORD':secrets.token_hex(24),'MINER_AGENT_TOKEN':secrets.token_hex(32),'TESTBENCH_APPLIANCE_MODE':'true','TESTBENCH_HTTP_PORT':'80','TESTBENCH_LIVE_ENABLED':'true','SESSION_SECURE_COOKIE':'false'}
@@ -41,7 +41,8 @@ if compose.exists():
     if changed:
         replace(compose, json.dumps(document, indent=2)+'\n')
 preferences = p / 'update-preferences'
-preferences.mkdir(mode=0o755, exist_ok=True)
+preferences.mkdir(exist_ok=True)
+preferences.chmod(0o755)
 policy = preferences / 'preferences.json'
 if not policy.exists():
     replace(policy, '{"automatic":false}\n')
@@ -55,15 +56,15 @@ if not status.exists():
         initial['source_sha'] = build['source_sha']
     replace(status, json.dumps(initial))
 public = p / 'update-public'
-public.mkdir(mode=0o755, exist_ok=True)
+public.mkdir(exist_ok=True)
+public.chmod(0o755)
 snapshot = public / 'status.json'
 initial = json.loads(status.read_bytes())
 keys = ('version', 'source_sha', 'available_version', 'available_revision', 'state', 'error', 'checked_at', 'post_update_pending')
 visible = {key: initial[key] for key in keys if key in initial}
 if initial['state'] in ('release_pending', 'recovery_required'):
     visible.pop('post_update_pending', None)
-replace(snapshot, json.dumps(visible))
-snapshot.chmod(0o644)
+replace(snapshot, json.dumps(visible), mode=0o644)
 PY
 # Bundled images are a development-release exception. Data stays on its own disk.
 if [[ ! -f "$instance/images-loaded" ]]; then

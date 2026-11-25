@@ -82,8 +82,9 @@ jobs:
           gate_run=$(gh api "repos/$GH_REPO/actions/runs/$CI_RUN/attempts/$CI_ATTEMPT/jobs" --paginate \
             --jq '.jobs[] | select(.name == "Full CI gate" and .conclusion == "success") | .head_sha')
           [[ "$gate_run" == "$REVISION" ]]
-          if [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$REVISION" ]]; then
-            echo 'Main moved before publication. Its newer CI run will publish.'
+          relation=$(gh api "repos/$GH_REPO/compare/$REVISION...main?per_page=1" --jq .status)
+          if [[ "$relation" != ahead && "$relation" != identical ]]; then
+            echo 'The tested revision is outside current main history. Skipping publication.'
             exit 0
           fi
           shopt -s nullglob
@@ -91,9 +92,19 @@ jobs:
           [[ "${#files[@]}" == 1 ]]
           bundle=${files[0]}
           name=${bundle##*/}
-          [[ "$name" =~ ^testbench-update-[1-9][0-9]{0,14}-"$REVISION"\.tar\.gz$ ]]
+          [[ "$name" =~ ^testbench-update-([1-9][0-9]{0,14})-"$REVISION"\.tar\.gz$ ]]
+          sequence=${BASH_REMATCH[1]}
           if release=$(gh api "repos/$GH_REPO/releases/tags/development"); then
             jq -e '.draft == false and .prerelease == true' <<< "$release" >/dev/null
+            latest=$(jq '[.assets[] | select(.state == "uploaded") |
+              .name | select(test("^testbench-update-[1-9][0-9]{0,14}-[0-9a-f]{40}\\.tar\\.gz$")) |
+              split("-")[2] | tonumber] | max // 0' <<< "$release")
+            if (( latest > sequence )); then
+              echo 'A newer tested revision is already published.'
+              exit 0
+            fi
+            jq -e --arg prefix "testbench-update-$sequence-" --arg name "$name" \
+              'all(.assets[]; .name == $name or (.name | startswith($prefix) | not))' <<< "$release" >/dev/null
             if jq -e --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded" and (.digest | type == "string"))' <<< "$release" >/dev/null; then
               echo 'Revision already published.'
             else

@@ -35,10 +35,10 @@ def execute(args, **kwargs):
     return subprocess.check_output(args, timeout=240, stderr=subprocess.DEVNULL, **kwargs)
 
 
-def save(path, value):
+def save(path, value, mode=0o600):
     temporary = path.with_suffix('.tmp')
     with temporary.open('wb') as stream:
-        os.chmod(temporary, 0o600)
+        os.chmod(temporary, mode)
         stream.write(canonical(value))
         stream.flush()
         os.fsync(stream.fileno())
@@ -110,12 +110,12 @@ class Updater:
         self.state.update(values)
         save(self.path, self.state)
         public = self.instance / 'update-public'
-        public.mkdir(mode=0o755, exist_ok=True)
+        public.mkdir(exist_ok=True)
+        public.chmod(0o755)
         status = {key: self.state.get(key) for key in PUBLIC_STATUS}
         if self.state['state'] in ('release_pending', 'recovery_required'):
             status['post_update_pending'] = None
-        save(public / 'status.json', status)
-        os.chmod(public / 'status.json', 0o644)
+        save(public / 'status.json', status, mode=0o644)
         if 'state' in values or 'error' in values:
             LOG.info('State %s. Detail %s', self.state['state'], self.state.get('error') or 'none')
 

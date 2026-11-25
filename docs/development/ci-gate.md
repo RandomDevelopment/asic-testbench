@@ -92,8 +92,8 @@ A push to `main` runs Full CI on its exact commit. The separate
 starts after Full CI succeeds on a main push to the public repository. It fetches
 the exact source revision anonymously and passes one bundle to a separate publisher job.
 The publisher verifies the successful gate for the same run and revision
-before using the Actions token to update the development prerelease. A newer
-main head supersedes a queued publication.
+before using the Actions token to update the development prerelease. A successful
+newer publication supersedes queued older publications.
 
 ## Temporary evidence and verified statuses
 

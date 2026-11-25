@@ -176,17 +176,19 @@ class DevelopmentUpdateTest(unittest.TestCase):
             self.assertEqual(updater.state['state'], 'recovery_required')
             self.assertEqual((root / 'data-evidence').read_text(), 'retained')
 
-    def test_interrupted_completion_never_restarts_after_maintenance_release(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            updater = self.updater(root)
-            with patch.object(updater, 'command', side_effect=KeyboardInterrupt):
-                with self.assertRaises(KeyboardInterrupt):
-                    updater.finish('current', version='0.1.0-dev.2', sequence=2)
-            recovered = self.updater(root)
-            with patch.object(recovered, 'command', side_effect=RuntimeError('lease already released')), patch.object(recovered, 'restart') as restart:
-                recovered.run()
-                restart.assert_not_called()
-            self.assertEqual(recovered.state['state'], 'recovery_required')
-            self.assertEqual(recovered.state['version'], '0.1.0-dev.2')
-            self.assertEqual(recovered.state['error'], 'maintenance_release_requires_inspection')
+    def test_interrupted_completion_releases_idempotently_and_never_restarts(self):
+        for changed_fence in (False, True):
+            with self.subTest(changed_fence=changed_fence), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                updater = self.updater(root)
+                with patch.object(updater, 'command', side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        updater.finish('current', version='0.1.0-dev.2', sequence=2, post_update_pending=REVISION)
+                recovered = self.updater(root)
+                with patch.object(recovered, 'command', side_effect=RuntimeError('lease changed') if changed_fence else None), patch.object(recovered, 'restart') as restart:
+                    recovered.run()
+                    restart.assert_not_called()
+                self.assertEqual(recovered.state['state'], 'recovery_required' if changed_fence else 'current')
+                self.assertEqual(recovered.state['version'], '0.1.0-dev.2')
+                public = json.loads((root / 'update-public/status.json').read_bytes())
+                self.assertEqual(public['post_update_pending'], None if changed_fence else REVISION)

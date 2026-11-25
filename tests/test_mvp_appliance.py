@@ -45,6 +45,8 @@ class AppliancePackageTest(unittest.TestCase):
             preferences = instance / 'update-preferences/preferences.json'
             self.assertEqual(json.loads(preferences.read_bytes()), {'automatic': False})
             self.assertEqual(preferences.stat().st_mode & 0o777, 0o660)
+            self.assertEqual(preferences.parent.stat().st_mode & 0o777, 0o755)
+            self.assertEqual((instance / 'update-public').stat().st_mode & 0o777, 0o755)
             preferences.write_text('{"automatic":true}')
             (instance / 'update-status.json').write_text('{"state":"current","owner":"root-only","checked_at":123}')
             before = {name: (instance / name).read_bytes() for name in ['instance.env', 'compose.json']}
