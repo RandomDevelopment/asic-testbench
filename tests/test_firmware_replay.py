@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 import unittest
 
@@ -29,6 +30,7 @@ class FirmwareReplayInventoryTest(unittest.TestCase):
             path.read_text(), object_pairs_hook=VALIDATOR.reject_duplicate_object_members
         )
         self.assertEqual(manifest["schema_version"], "firmware-replay-1.0")
+        self.assertEqual(manifest["source_class"], "mixed")
         self.assertIs(manifest["hardware_validated"], False)
         self.assertEqual(
             Counter(case["source_class"] for case in manifest["cases"]),
@@ -72,8 +74,9 @@ class FirmwareReplayInventoryTest(unittest.TestCase):
                     self.assertNotEqual(provenance["original_source_sha256"], case["raw_sha256"])
                     self.assertTrue(provenance["source_parser_version"])
                     self.assertTrue(provenance["sanitization"])
-                    times = [event["at"] for event in provenance["events"]]
+                    times = [datetime.fromisoformat(event["at"]) for event in provenance["events"]]
                     self.assertTrue(times)
+                    self.assertTrue(all(time.utcoffset() is not None for time in times))
                     self.assertEqual(times, sorted(times))
                     # Check parsed member names as well as the JSON string in the manifest.
                     payload = json.loads(

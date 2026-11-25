@@ -63,8 +63,7 @@ class FirmwareEvidenceTest extends TestCase
         $this->assertSame($version, $result['version']);
         $this->assertNull($result['distributor']);
         $this->assertSame('$.firmware_family', $result['fields']['family']['path']);
-        $this->assertSame('discovery-candidates/'.$candidate, $result['evidence']['ref']);
-        $this->assertSame($artifact['sha256'], $result['evidence']['sha256']);
+        $this->assertEquals(array_replace($artifact, ['ref' => 'discovery-candidates/'.$candidate]), $result['evidence']);
         $this->assertEquals($artifact, $result['source_artifact']);
         $this->assertFalse($result['transition_authorized']);
         $this->assertEquals($before, DB::table('discovery_candidates')->where('id', $candidate)->first());

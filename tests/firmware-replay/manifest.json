@@ -1253,5 +1253,6 @@
     }
   ],
   "hardware_validated": false,
-  "schema_version": "firmware-replay-1.0"
+  "schema_version": "firmware-replay-1.0",
+  "source_class": "mixed"
 }

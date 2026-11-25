@@ -29,6 +29,7 @@ class FirmwareReplayCorpusTest extends TestCase
     {
         $manifest = json_decode(file_get_contents(__DIR__.'/../firmware-replay/manifest.json'), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame('firmware-replay-1.0', $manifest['schema_version']);
+        $this->assertSame('mixed', $manifest['source_class']);
         $this->assertFalse($manifest['hardware_validated']);
         $this->assertCount(24, array_filter($manifest['cases'], fn ($case) => $case['source_class'] === 'synthetic'));
         $names = array_column($manifest['cases'], 'name');
