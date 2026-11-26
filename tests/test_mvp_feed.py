@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -89,22 +90,32 @@ class GithubUpdateFeedTest(unittest.TestCase):
                 verified.append(path)
                 return 'manifest'
 
-            selected, manifest = client.fetch(root, {}, verify, lambda **_: None)
+            with patch.object(feed.shutil, 'disk_usage', return_value=SimpleNamespace(free=0)):
+                with self.assertRaisesRegex(feed.FeedError, '^insufficient_update_disk_space$'):
+                    client.fetch(root, {}, verify, lambda **_: None)
+            self.assertEqual(calls, [feed.RELEASE_URL])
+            self.assertEqual(verified, [])
+
+            with patch.object(feed.shutil, 'disk_usage', return_value=SimpleNamespace(free=4 * 1024**3)):
+                selected, manifest = client.fetch(root, {}, verify, lambda **_: None)
             self.assertTrue(selected.is_dir())
             self.assertEqual(manifest, 'manifest')
             self.assertEqual(len(verified), 1)
             self.assertFalse(list(root.glob('.download-*')))
             calls.clear()
-            self.assertEqual(client.fetch(root, {}, verify, lambda **_: None), (selected, manifest))
+            with patch.object(feed.shutil, 'disk_usage', return_value=SimpleNamespace(free=0)):
+                self.assertEqual(client.fetch(root, {}, verify, lambda **_: None), (selected, manifest))
             self.assertEqual(calls, [feed.RELEASE_URL])
 
     def test_digest_tamper_never_extracts_or_promotes_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            client, _, release = fixture_client()
+            client, calls, release = fixture_client()
             release['assets'][0]['digest'] = 'sha256:' + '0' * 64
-            with self.assertRaises(ValueError), patch.object(feed, 'unpack') as extract:
-                client.fetch(root, {}, lambda *_: self.fail('Candidate verification reached'), lambda **_: None)
+            with patch.object(feed.shutil, 'disk_usage', return_value=SimpleNamespace(free=4 * 1024**3)):
+                with self.assertRaisesRegex(ValueError, '^invalid_update_feed$'), patch.object(feed, 'unpack') as extract:
+                    client.fetch(root, {}, lambda *_: self.fail('Candidate verification reached'), lambda **_: None)
+            self.assertEqual(calls, [feed.RELEASE_URL, feed.API_ROOT + '/releases/assets/1'])
             extract.assert_not_called()
             self.assertFalse(list(root.iterdir()))
 
