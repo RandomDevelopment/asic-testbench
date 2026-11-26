@@ -89,6 +89,28 @@ Database run 38544971260 at 26fa0455b2c8d233cb8eef7b528eb08dc988f641 showed all 
 
 The disposable test, browser web and advisory-audit services share the application image built by the test service under `${COMPOSE_PROJECT_NAME}-test`. Browser startup reuses that image after guards and migrations instead of building a separate web image. Service environments remain separate, and each invocation retains its unique project tag, containers, network, credentials and artifact volume. Canonical cleanup removes the owned tag after stopping containers. The payload, cleanup and five-minute job budgets are unchanged.
 
+## Secrets scan
+
+`Scan new commits for secrets` runs in the separate [Secrets scan workflow](../../.github/workflows/secrets-scan.yml)
+on GitHub-hosted runners for eligible pull requests and pushes to `main`. GitHub
+currently disables fork PR workflows for this private repository. The job uses a read-only
+token for checkout, removes the checkout credential, and runs checksum-verified
+Gitleaks with default rules outside the checked-out tree. The scan covers commits from the pull request base
+through the test merge, or from the previous `main` tip through the new tip.
+A push that creates `main` scans all reachable commits at the new tip.
+The Actions job log records elapsed step times and the redacted scan result.
+
+Before publishing, require this check alongside the existing Full CI checks.
+Enforce independent review of workflow changes and dismiss stale approvals after
+new commits. A pull request can edit the workflow that publishes its own check.
+
+To audit an entire candidate separately, run `gitleaks dir --redact=100 .` on a
+clean export with the same external rules and empty ignore file as the workflow.
+For history, fetch the intended refs into a bare repository and use the workflow's
+scanner command with `--all` in place of the commit range. Keep the merge diff
+options so the scan includes changes introduced by merge resolutions. Review
+operational details, release artifacts, and historical attachments under #61 and #65.
+
 ## Helper jobs on ci-fleet
 
 Fork PRs are ineligible for private-runner validation. Their stable `Full CI gate`
