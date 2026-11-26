@@ -22,6 +22,7 @@ This is a single-context repository. Treat `PROJECT_SPEC.md`, `FEATURES.md`, and
 
 ### Reviews and CI evidence
 
+- Public repo: fork PRs never run on self-hosted runners; secrets scan must pass.
 - Check a review finding against its reviewed commit and the current tree. Verify cited paths, callers, and documented commands before dismissing it. Fix broken documentation links.
 - Read task exit codes, result metadata, and artifacts at the exact PR head. Intentional failure fixtures pass their lifecycle contract only when the expected failure and cleanup are verified. An automated review's all-clear does not prove CI passed.
 - Count payload and cleanup deadlines, both termination grace periods, checkout, and artifact upload against the five-minute job limit before changing timeouts.
@@ -33,6 +34,10 @@ This is a single-context repository. Treat `PROJECT_SPEC.md`, `FEATURES.md`, and
 - Prefer existing test-runner reports, CI artifacts, or structured logs, or another discoverable project-appropriate destination with useful retention. Document where the records live.
 - Treat this as an engineering habit, not a gate. Use judgment about detail and overhead, and improve coverage as work is touched. Missing timings must not block good work or require timing thresholds, extra test runs, a new logging system, blanket instrumentation, or a retroactive instrumentation sweep.
 
+
+## Firmware transitions
+
+Before code uses a new firmware path, add its model, source, destination, procedure and verification status to both [the firmware transition guide](docs/firmware-transitions.md) and [the application map](config/firmware-transitions.json).
 
 ## Documentation impact
 
