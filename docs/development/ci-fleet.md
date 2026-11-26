@@ -104,8 +104,20 @@ Before publishing, require this check alongside the existing Full CI checks.
 Enforce independent review of workflow changes and dismiss stale approvals after
 new commits. A pull request can edit the workflow that publishes its own check.
 
-To audit an entire candidate separately, run `gitleaks dir --redact=100 .` on a
-clean export with the same external rules and empty ignore file as the workflow.
+To audit the entire candidate tree, use a clean export and Gitleaks 8.30.1.
+If the export has a root `.gitleaksignore`, rename it within the export first.
+Gitleaks loads that filename automatically even with an explicit ignore path.
+
+```sh
+candidate=/path/to/candidate-export
+rules=$(mktemp -d)
+printf '[extend]\nuseDefault = true\n' > "$rules/default.toml"
+touch "$rules/ignore"
+test ! -e "$candidate/.gitleaksignore" && test ! -L "$candidate/.gitleaksignore" &&
+  gitleaks dir --config="$rules/default.toml" --gitleaks-ignore-path="$rules/ignore" \
+    --ignore-gitleaks-allow --redact=100 "$candidate"
+```
+
 For history, fetch the intended refs into a bare repository and use the workflow's
 scanner command with `--all` in place of the commit range. Keep the merge diff
 options so the scan includes changes introduced by merge resolutions. Review
