@@ -78,6 +78,15 @@ class ReleaseBuildTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            source = root / 'source'
+            (source / 'config').mkdir(parents=True)
+            (source / 'config/development.php').write_text("<?php return ['version' => '0.1.0-dev.7'];\n")
+            migrations = source / 'database/migrations'
+            migrations.mkdir(parents=True)
+            first = b'<?php // first migration\n'
+            second = b'<?php // second migration\n'
+            (migrations / '002_second.php').write_bytes(second)
+            (migrations / '001_first.php').write_bytes(first)
             oci = root / 'web.oci'
             with tarfile.open(oci, 'w') as archive:
                 config = build.canonical({'config': {'User': '65534:65534'}})
@@ -88,16 +97,17 @@ class ReleaseBuildTest(unittest.TestCase):
                 add(archive, 'blobs/sha256/' + image_hash, image)
                 add(archive, 'index.json', build.canonical({'manifests': [{'digest': 'sha256:' + image_hash}]}))
             revision = 'a' * 40
-            bundle = package.release(oci, root / 'output', revision, 3)
+            bundle = package.release(oci, root / 'output', revision, 3, source=source)
             self.assertEqual(bundle.name, f'testbench-update-3-{revision}.tar.gz')
             unpack(bundle, root / 'extracted')
             manifest = json.loads((root / 'extracted/manifest.json').read_text())
             self.assertEqual(manifest['image_sha256'], image_hash)
             self.assertEqual(manifest['source_sha'], revision)
             self.assertEqual(manifest['sequence'], 3)
+            self.assertEqual(manifest['version'], '0.1.0-dev.7')
             self.assertEqual((root / 'extracted/web.oci').read_bytes(), oci.read_bytes())
-            schema = b''.join(p.name.encode() + hashlib.sha256(p.read_bytes()).hexdigest().encode()
-                              for p in sorted((ROOT / 'database/migrations').glob('*.php')))
+            schema = (b'001_first.php' + hashlib.sha256(first).hexdigest().encode()
+                      + b'002_second.php' + hashlib.sha256(second).hexdigest().encode())
             self.assertEqual(manifest['migrations_sha256'], hashlib.sha256(schema).hexdigest())
 
     def test_unsigned_mismatched_and_revoked_image_evidence_is_rejected(self):
