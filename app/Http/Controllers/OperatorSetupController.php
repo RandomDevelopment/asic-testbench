@@ -23,6 +23,12 @@ class OperatorSetupController
         } elseif ($setup->pending()) {
             return to_route('operator-setup');
         }
+        $session = $request->session();
+        if ($settings && $session->hasOldInput('settings_revision')
+            && ! $setup->settingsMatch($control, $session->getOldInput('settings_revision'), $session->getOldInput('expected_site'))) {
+            $session->forget(['_old_input', 'errors']);
+            abort(409, 'Bench settings changed. Reload before editing again.');
+        }
         $draft = $setup->draft($control);
         $step = $settings ? ($step ?? 'site') : $draft['step'];
         abort_unless(! $settings || in_array($step, OperatorSetup::SETTINGS, true), 404);

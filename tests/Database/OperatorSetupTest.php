@@ -4,6 +4,7 @@ namespace Tests\Database;
 
 use App\Application\DevelopmentUpdatePreferences;
 use App\Application\OperatorSetup;
+use App\Application\Profiles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\ReusesDatabaseSchema;
@@ -109,6 +110,33 @@ class OperatorSetupTest extends TestCase
             ->assertConflict();
         self::assertNull(DB::table('appliance_control')->value('target_firmware'));
         self::assertSame(0, DB::table('sites')->whereNotNull('profile_version_id')->count());
+
+        $this->withSession(['_old_input' => ['settings_revision' => '1', 'expected_site' => $first, 'slot_names' => 'First-site slot']])
+            ->get('/settings/slots')->assertConflict();
+        $this->get('/settings/slots')->assertOk()->assertDontSee('First-site slot');
+    }
+
+    public function test_profile_and_firmware_writers_invalidate_open_settings_forms(): void
+    {
+        config(['development.appliance_mode' => true]);
+        $this->get('/onboarding');
+        $setup = app(OperatorSetup::class);
+        $setup->control()->update(['setup_completed_at' => now()]);
+        $this->post('/settings/site', ['settings_revision' => '0', 'site_name' => 'Garage', 'timezone' => 'UTC'])
+            ->assertRedirect('/settings/site');
+        $site = $setup->control()->value('bench_site_id');
+        $form = ['settings_revision' => '1', 'expected_site' => $site, 'target_firmware' => 'stock'];
+        $profiles = app(Profiles::class);
+        $profiles->installDefaults(auth()->user());
+        $version = DB::table('profile_versions')->orderBy('id')->value('id');
+        $profiles->select(auth()->user(), $site, $version);
+        $this->post('/settings/profile', $form)->assertConflict();
+
+        $form['settings_revision'] = (string) $setup->control()->value('settings_revision');
+        $this->from('/administration')->post('/administration/target-firmware', ['target_firmware' => 'luxos'])->assertRedirect('/administration');
+        $this->post('/settings/profile', $form)->assertConflict();
+        self::assertSame($version, DB::table('sites')->where('id', $site)->value('profile_version_id'));
+        self::assertSame('luxos', $setup->control()->value('target_firmware'));
     }
 
     /** @param array<string, string> $input */

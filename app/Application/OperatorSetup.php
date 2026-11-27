@@ -66,6 +66,13 @@ class OperatorSetup
         return DB::table('sites')->where('id', $control->bench_site_id)->first();
     }
 
+    public function settingsMatch(stdClass $control, mixed $revision, mixed $site): bool
+    {
+        return (is_string($revision) || is_int($revision))
+            && (string) $revision === (string) $control->settings_revision
+            && $site === $control->bench_site_id;
+    }
+
     /** @param array<string, mixed> $input */
     public function save(User $actor, string $step, array $input, bool $settings): bool
     {
@@ -76,8 +83,7 @@ class OperatorSetup
                 abort_if(config('development.appliance_mode') && $control->setup_completed_at === null, 409);
                 $siteId = $control->bench_site_id;
                 $form = Validator::make($input, ['settings_revision' => 'required|integer|min:0', 'expected_site' => 'nullable|ulid'])->validate();
-                abort_unless((string) $form['settings_revision'] === (string) $control->settings_revision
-                    && ($form['expected_site'] ?? null) === $siteId, 409, 'Bench settings changed. Reload before saving.');
+                abort_unless($this->settingsMatch($control, $form['settings_revision'], $form['expected_site'] ?? null), 409, 'Bench settings changed. Reload before saving.');
                 $values = $this->validate($step, $input);
                 abort_if($step === 'slots' && $siteId === null, 422, 'Save the site before adding bench slots.');
                 $this->apply($actor, $step, $values, $siteId, $control);
