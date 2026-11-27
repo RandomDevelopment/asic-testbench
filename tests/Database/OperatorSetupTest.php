@@ -111,8 +111,10 @@ class OperatorSetupTest extends TestCase
         self::assertNull(DB::table('appliance_control')->value('target_firmware'));
         self::assertSame(0, DB::table('sites')->whereNotNull('profile_version_id')->count());
 
-        $this->withSession(['_old_input' => ['settings_revision' => '1', 'expected_site' => $first, 'slot_names' => 'First-site slot']])
-            ->get('/settings/slots')->assertConflict();
+        $this->from('/settings/slots')->post('/settings/slots', [
+            'settings_revision' => '', 'expected_site' => $first, 'slot_names' => 'First-site slot',
+        ])->assertRedirect('/settings/slots')->assertSessionHasErrors('settings_revision');
+        $this->get('/settings/slots')->assertConflict();
         $this->get('/settings/slots')->assertOk()->assertDontSee('First-site slot');
     }
 
@@ -129,7 +131,7 @@ class OperatorSetupTest extends TestCase
         $profiles = app(Profiles::class);
         $profiles->installDefaults(auth()->user());
         $version = DB::table('profile_versions')->orderBy('id')->value('id');
-        $profiles->select(auth()->user(), $site, $version);
+        $profiles->select(auth()->user(), strtolower($site), $version);
         $this->post('/settings/profile', $form)->assertConflict();
 
         $form['settings_revision'] = (string) $setup->control()->value('settings_revision');
