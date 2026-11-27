@@ -49,6 +49,12 @@ Matching retries also reuse the record during maintenance without queuing anothe
 submission. The scheduler recovers missing deliveries for requested jobs. New
 request keys and reprint intents remain subject to the maintenance gate.
 
+Bench can also print an existing live observation report. The first request
+retains the PDF and binds the print job to the observation run. Repeated Bench
+requests reuse that job even if the default printer changes. Use the printer
+recovery page for an explicitly linked reprint. See the [operator bench
+guide](operator-setup.md#bench).
+
 Completion uses a fresh Get-Job-Attributes query for the exact external job ID.
 The returned job ID, opaque application job name and printer URI must match.
 Queued/held jobs remain `accepted`; processing/stopped jobs are `processing`.
