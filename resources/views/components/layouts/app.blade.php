@@ -37,7 +37,7 @@
 @unless(request()->routeIs('operator-setup', 'operator-setup.post-update'))
     <nav aria-label="Application">
         <a href="{{ route('bench') }}" @if(request()->routeIs('bench', 'observe')) aria-current="page" @endif>Bench</a>
-        @can('administrative-configuration')<a href="{{ route('operator-settings') }}" @if(request()->routeIs('operator-settings')) aria-current="page" @endif>Settings</a>@endcan
+        <a href="{{ auth()->user()->administrator ? route('operator-settings') : route('firmware-planning') }}" @if(request()->routeIs('operator-settings', 'firmware-planning')) aria-current="page" @endif>Settings</a>
     </nav>
 @endunless
 @unless(auth()->user()->appliance_local)
@@ -45,7 +45,7 @@
 @endunless
 @endauth
 </header>
-@unless(request()->routeIs('observe', 'bench', 'bench.replay', 'profiles', 'inventory', 'firmware-catalog', 'administration', 'reports', 'printers', 'appliance'))<x-feedback />@endunless
+@unless(request()->routeIs('observe', 'bench', 'bench.replay', 'profiles', 'inventory', 'firmware-catalog', 'firmware-planning', 'administration', 'reports', 'printers', 'appliance'))<x-feedback />@endunless
 <main id="main">{{ $slot }}</main>
 <footer>Build <code title="{{ config('app.revision') }}">{{ substr(config('app.revision'), 0, 12) }}</code></footer>
 <script>

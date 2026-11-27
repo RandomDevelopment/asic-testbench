@@ -16,6 +16,7 @@ use App\Livewire\Administration;
 use App\Livewire\Appliance;
 use App\Livewire\Bench;
 use App\Livewire\FirmwareCatalogView;
+use App\Livewire\FirmwarePlanning;
 use App\Livewire\Inventory;
 use App\Livewire\Observation;
 use App\Livewire\Printers;
@@ -39,6 +40,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/administration/target-firmware', [TargetFirmwareController::class, 'store'])->middleware('can:administrative-configuration')->name('target-firmware.settings');
     Route::post('/appliance/access', [ApplianceAccessController::class, 'store'])->middleware(['can:administrative-configuration', 'throttle:6,1']);
     Route::redirect('/', '/bench');
+    Route::get('/settings/firmware-planning', FirmwarePlanning::class)->middleware(OperatorBenchReady::class)->name('firmware-planning');
     Route::middleware('can:administrative-configuration')->group(function () {
         Route::get('/onboarding', [OperatorSetupController::class, 'show'])->name('operator-setup');
         Route::post('/onboarding/reset', [OperatorSetupController::class, 'reset'])->name('operator-setup.reset');

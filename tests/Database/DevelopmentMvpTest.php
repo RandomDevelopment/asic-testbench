@@ -6,7 +6,7 @@ use App\Application\Accounts;
 use App\Application\Maintenance;
 use App\Application\Observations;
 use App\Domain\ObservationText;
-use App\Livewire\Observation;
+use App\Livewire\FirmwarePlanning;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -40,7 +40,7 @@ class DevelopmentMvpTest extends TestCase
         $this->post('/setup', $input + ['target_firmware' => 'public-vnish'])->assertSessionHasErrors('target_firmware');
         $this->post('/setup', $input + ['target_firmware' => 'luxos'])->assertRedirect('/bench');
         self::assertSame('luxos', DB::table('appliance_control')->value('target_firmware'));
-        $this->get('/observe')->assertSee('Use saved preference (LuxOS)')->assertDontSee('sample replay');
+        $this->get('/settings/firmware-planning')->assertSee('Use saved preference (LuxOS)')->assertDontSee('sample replay');
         $this->post('/administration/target-firmware', ['target_firmware' => 'braiins'])->assertSessionHasNoErrors();
         self::assertSame('braiins', DB::table('appliance_control')->value('target_firmware'));
         $this->post('/logout');
@@ -101,7 +101,7 @@ class DevelopmentMvpTest extends TestCase
             ->push(['mode' => 'live', 'data' => ['vnish-info' => $read(array_replace($s19, ['fw_version' => '1.9.0']))]])
             ->pushFailedConnection(),
         ]);
-        $start = Livewire::actingAs($actor)->test(Observation::class)
+        $start = Livewire::actingAs($actor)->test(FirmwarePlanning::class)
             ->set('address', '192.0.2.21')->set('authorized', true);
         $start->call('plan')->assertSet('firmwarePlan.status', 'planned')->assertSee('HashCore Toolkit')
             ->assertSet('firmwarePlan.package.version', '1.10.0');

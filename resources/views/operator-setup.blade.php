@@ -8,6 +8,7 @@
             @endforeach
             <a href="{{ route('profiles') }}">Profiles</a>
             <a href="{{ route('printers') }}">Printers</a>
+            <a href="{{ route('firmware-planning') }}">Firmware planning</a>
             <a href="{{ route('firmware-catalog') }}">Firmware catalog</a>
             <a href="{{ route('appliance') }}">Appliance status</a>
             <a href="{{ route('administration') }}">Administration</a>

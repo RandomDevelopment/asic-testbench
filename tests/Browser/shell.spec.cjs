@@ -17,6 +17,7 @@ for (const width of [1280, 375]) {
     await expect(page.getByText('No observations recorded.')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Application' }).getByRole('link')).toHaveText(['Bench', 'Settings']);
     await expect(page.getByRole('link', { name: 'Inventory', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Firmware planning', { exact: true })).toHaveCount(0);
     await page.goto('/bench/replay');
     await expect(page.getByLabel('Discovery address or range')).toHaveValue('192.0.2.0/24');
     await page.getByLabel('Discovery address or range').fill('198.51.100.0/28');
@@ -27,6 +28,9 @@ for (const width of [1280, 375]) {
     await expect(page.getByLabel('Discovery address or range')).toHaveValue('198.51.100.0/28');
     await page.reload();
     await expect(page.getByLabel('Discovery address or range')).toHaveValue('192.0.2.0/24');
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('link', { name: 'Firmware planning', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Firmware planning', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.getByRole('link', { name: 'Appliance status', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Appliance status', exact: true })).toBeVisible();

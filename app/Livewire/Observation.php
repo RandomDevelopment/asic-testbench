@@ -7,7 +7,6 @@ use App\Application\Observations;
 use App\Application\OperatorSetup;
 use App\Application\Printing;
 use App\Domain\DestinationDenied;
-use App\Domain\FirmwareTarget;
 use App\Infrastructure\Printing\DirectIpp;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -15,7 +14,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
-use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use RuntimeException;
@@ -24,23 +22,11 @@ use RuntimeException;
 #[Title('Bench')]
 class Observation extends Component
 {
-    public string $targetOverride = '';
-
-    /** @var array<string, mixed>|null */
-    #[Locked]
-    public ?array $firmwarePlan = null;
-
     public string $address = '';
 
     public int $minutes = 1;
 
     public bool $authorized = false;
-
-    public function plan(Observations $observations): void
-    {
-        $this->firmwarePlan = null;
-        $this->firmwarePlan = $observations->planFirmware($this->actor(), trim($this->address), $this->targetOverride, $this->authorized);
-    }
 
     public function start(Observations $observations): void
     {
@@ -105,8 +91,6 @@ class Observation extends Component
             'runs' => $runs, 'latest' => $latest, 'site' => $site,
             'benchSlots' => $site === null ? collect() : DB::table('bench_slots')->where('site_id', $site->id)->orderBy('name')->pluck('name'),
             'scope' => $control->miner_scope, 'liveEnabled' => config('development.live_enabled'),
-            'savedTarget' => $control->target_firmware ?? FirmwareTarget::DEFAULT->value,
-            'firmwareOptions' => FirmwareTarget::options(),
             'printer' => DB::table('printers')->where(['id' => $control->bench_printer_id, 'backend' => 'direct_ipp'])->value('name'),
             'printerAvailable' => DirectIpp::enabled(),
             'printJobs' => DB::table('print_jobs')->whereIn('observation_run_id', $runs->pluck('id'))->latest('id')->get(['id', 'state', 'reason', 'observation_run_id'])->groupBy('observation_run_id'),

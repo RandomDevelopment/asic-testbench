@@ -22,17 +22,9 @@
             </div>
         </div>
         <p><label><input wire:model="authorized" type="checkbox" required> I authorize read-only access to this miner.</label></p>
-        <button type="submit" wire:loading.attr="disabled" wire:target="start,plan" @disabled(! $liveEnabled)>Start</button>
+        <button type="submit" wire:loading.attr="disabled" wire:target="start" @disabled(! $liveEnabled)>Start</button>
         <span wire:loading wire:target="start" role="status">Starting observation…</span>
-        <details>
-            <summary>Firmware planning</summary>
-            <x-target-firmware id="run-target-firmware" wire:model="targetOverride" :default-label="$firmwareOptions[$savedTarget]" />
-            <button type="button" wire:click="plan" wire:loading.attr="disabled" wire:target="plan,start">Plan firmware</button>
-        </details>
     </form>
-    @if($firmwarePlan !== null)
-        @include('appliance.firmware-plan')
-    @endif
 
     <h3>Observations and reports</h3>
     @if($printer && $printerAvailable)
