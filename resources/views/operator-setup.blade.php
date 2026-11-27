@@ -18,7 +18,12 @@
     <h3>{{ $steps[$step] }}</h3>
     <form method="post" action="{{ route($settings ? 'operator-settings.save' : 'operator-setup.save', ['step' => $step]) }}">
         @csrf
-        @unless($settings)<input type="hidden" name="revision" value="{{ $draft['revision'] }}">@endunless
+        @if($settings)
+            <input type="hidden" name="settings_revision" value="{{ $settingsRevision }}">
+            <input type="hidden" name="expected_site" value="{{ $expectedSite }}">
+        @else
+            <input type="hidden" name="revision" value="{{ $draft['revision'] }}">
+        @endif
         @switch($step)
             @case('access')
                 <dl>
@@ -97,6 +102,9 @@
                 @break
             @case('printer')
                 <p>Optional. Choose a saved IPP printer or enter a new one. Setup sends no printer requests.</p>
+                @unless($printerAvailable)
+                    <p>This deployment can save a printer for later. Printing requires a reviewed installation with IPP network access enabled.</p>
+                @endunless
                 @if($printers->isNotEmpty())
                     <label for="printer_id">Saved printer</label>
                     <select id="printer_id" name="printer_id">

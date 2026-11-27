@@ -8,6 +8,7 @@ use App\Application\OperatorSetup;
 use App\Application\Printing;
 use App\Domain\DestinationDenied;
 use App\Domain\FirmwareTarget;
+use App\Infrastructure\Printing\DirectIpp;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
@@ -67,7 +68,7 @@ class Observation extends Component
         BenchLog::record('Print clicked', $id, ['operator_id' => $actor->getKey()]);
         try {
             $printer = $setup->control()->value('bench_printer_id');
-            if ($printer === null || ! $this->printerAvailable()) {
+            if ($printer === null || ! DirectIpp::enabled()) {
                 throw ValidationException::withMessages(['print' => 'Configure an enabled IPP printer before printing.']);
             }
             $job = $printing->request($actor, $printer, null, observationRun: $id);
@@ -76,11 +77,6 @@ class Observation extends Component
             BenchLog::record('Print failed', $id, ['error_type' => $failure::class]);
             throw $failure;
         }
-    }
-
-    private function printerAvailable(): bool
-    {
-        return config('printing.live_enabled') === true && config('printing.topology_reviewed') === true && config('printing.denied_networks') !== [];
     }
 
     private function actor(): User
@@ -112,7 +108,7 @@ class Observation extends Component
             'savedTarget' => $control->target_firmware ?? FirmwareTarget::DEFAULT->value,
             'firmwareOptions' => FirmwareTarget::options(),
             'printer' => DB::table('printers')->where(['id' => $control->bench_printer_id, 'backend' => 'direct_ipp'])->value('name'),
-            'printerAvailable' => $this->printerAvailable(),
+            'printerAvailable' => DirectIpp::enabled(),
             'printJobs' => DB::table('print_jobs')->whereIn('observation_run_id', $runs->pluck('id'))->latest('id')->get(['id', 'state', 'reason', 'observation_run_id'])->groupBy('observation_run_id'),
         ]);
     }

@@ -178,6 +178,7 @@ test('operator can validate, cancel, and reopen a persisted replay discovery', a
   await page.getByLabel('Email', { exact: true }).fill('browser@example.invalid');
   await page.getByLabel('Password', { exact: true }).fill('synthetic-browser-password-42');
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await page.goto('/bench/replay');
   await page.getByLabel('Discovery address or range').fill('10.0.0.1/33');
   await page.getByRole('button', { name: 'Start read-only discovery', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('CIDR prefix from /0 through /32');

@@ -34,6 +34,8 @@ class OperatorSetupTest extends TestCase
             $this->step('printer', ['printer_name' => 'Bench printer', 'uri' => 'ipp://192.0.2.10:631/ipp/print', 'printer_reviewed' => '1']);
             $this->from('/onboarding')->post('/onboarding/updates', ['revision' => $this->revision(), 'automatic' => '1'])
                 ->assertSessionHasErrors('update_reviewed');
+            $this->postJson('/onboarding/updates', ['revision' => $this->revision(), 'automatic' => true])
+                ->assertUnprocessable()->assertJsonValidationErrors('update_reviewed');
             $this->step('updates', ['automatic' => '1', 'update_reviewed' => '1']);
             $this->from('/onboarding')->post('/onboarding/review', ['revision' => $this->revision()])->assertSessionHasErrors('reviewed');
 
@@ -79,6 +81,34 @@ class OperatorSetupTest extends TestCase
             unlink($preferences);
             unlink($status);
         }
+    }
+
+    public function test_reset_invalidates_an_access_form_from_before_setup_started(): void
+    {
+        config(['development.appliance_mode' => true]);
+        $this->get('/onboarding')->assertOk();
+        $previousRevision = $this->revision();
+        $this->step('access', ['access' => 'open']);
+        $this->post('/onboarding/reset', ['revision' => $this->revision()])->assertRedirect('/onboarding');
+        $this->post('/onboarding/access', ['revision' => $previousRevision, 'access' => 'open'])->assertConflict();
+        $this->step('access', ['access' => 'open']);
+    }
+
+    public function test_settings_reject_a_profile_form_after_the_selected_site_changes(): void
+    {
+        config(['development.appliance_mode' => true]);
+        $this->get('/onboarding');
+        DB::table('appliance_control')->where('id', 1)->update(['setup_completed_at' => now()]);
+        $this->post('/settings/site', ['settings_revision' => '0', 'site_name' => 'First site', 'timezone' => 'UTC'])
+            ->assertRedirect('/settings/site');
+        $first = DB::table('appliance_control')->value('bench_site_id');
+        $this->get('/settings/profile')->assertOk()->assertSee('name="expected_site" value="'.$first.'"', false);
+        $this->post('/settings/site', ['settings_revision' => '1', 'expected_site' => $first, 'site_name' => 'Second site', 'timezone' => 'UTC'])
+            ->assertRedirect('/settings/site');
+        $this->post('/settings/profile', ['settings_revision' => '1', 'expected_site' => $first, 'profile_version' => 'preset:MegaMiner', 'target_firmware' => 'stock'])
+            ->assertConflict();
+        self::assertNull(DB::table('appliance_control')->value('target_firmware'));
+        self::assertSame(0, DB::table('sites')->whereNotNull('profile_version_id')->count());
     }
 
     /** @param array<string, string> $input */

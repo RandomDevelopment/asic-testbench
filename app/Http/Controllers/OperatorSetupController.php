@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application\DevelopmentUpdatePreferences;
 use App\Application\OperatorSetup;
 use App\Domain\FirmwareTarget;
+use App\Infrastructure\Printing\DirectIpp;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,9 +42,9 @@ class OperatorSetupController
         };
 
         return view('operator-setup', [
-            'settings' => $settings, 'step' => $step, 'steps' => OperatorSetup::STEPS, 'sections' => OperatorSetup::SETTINGS,
+            'settings' => $settings, 'settingsRevision' => $control->settings_revision, 'expectedSite' => $control->bench_site_id, 'step' => $step, 'steps' => OperatorSetup::STEPS, 'sections' => OperatorSetup::SETTINGS,
             'draft' => $draft, 'values' => ($draft[$step] ?? []) + $defaults, 'sites' => $sites, 'slots' => $slots,
-            'dhcp' => $setup->dhcpScope(), 'updatePreferencesAvailable' => $updates->available(),
+            'dhcp' => $setup->dhcpScope(), 'printerAvailable' => DirectIpp::enabled(), 'updatePreferencesAvailable' => $updates->available(),
             'profiles' => DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')->select('profile_versions.id', 'profiles.name', 'profile_versions.version')->orderBy('profiles.name')->orderByDesc('profile_versions.version')->get()->keyBy('id'),
             'printers' => DB::table('printers')->where('backend', 'direct_ipp')->orderBy('name')->get()->keyBy('id'),
         ]);

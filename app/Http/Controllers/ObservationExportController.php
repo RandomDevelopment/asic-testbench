@@ -47,7 +47,7 @@ class ObservationExportController
         $reportBytes = $this->runs()->whereIn('id', $ids)->selectRaw('COALESCE(SUM(OCTET_LENGTH(report)), 0) AS bytes')->value('bytes');
         $sampleBytes = DB::table('observation_samples')->whereIn('run_id', $this->runs()->whereIn('id', $ids)->select('id'))->selectRaw('COALESCE(SUM(OCTET_LENGTH(data)), 0) AS bytes')->value('bytes');
         abort_if((int) $reportBytes + (int) $sampleBytes > 16777216, 413, 'Select fewer or shorter observations for this diagnostics export.');
-        $runs = $this->runs()->whereIn('id', $ids)->orderBy('id')->get();
+        $runs = $this->runs()->whereIn('id', $ids)->orderBy('id')->get(['id', 'mode', 'address', 'state', 'started_at', 'ended_at', 'report']);
         if ($runs->isEmpty()) {
             return response()->json(['message' => 'No selected runs are available. Select at least one saved run.', 'included_run_count' => 0], 422);
         }

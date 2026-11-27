@@ -74,10 +74,14 @@ class OperatorSetup
             $control = $this->control()->lockForUpdate()->first();
             if ($settings) {
                 abort_if(config('development.appliance_mode') && $control->setup_completed_at === null, 409);
-                $values = $this->validate($step, $input);
                 $siteId = $control->bench_site_id;
+                $form = Validator::make($input, ['settings_revision' => 'required|integer|min:0', 'expected_site' => 'nullable|ulid'])->validate();
+                abort_unless((string) $form['settings_revision'] === (string) $control->settings_revision
+                    && ($form['expected_site'] ?? null) === $siteId, 409, 'Bench settings changed. Reload before saving.');
+                $values = $this->validate($step, $input);
                 abort_if($step === 'slots' && $siteId === null, 422, 'Save the site before adding bench slots.');
                 $this->apply($actor, $step, $values, $siteId, $control);
+                $this->control()->increment('settings_revision');
 
                 return false;
             }
@@ -95,7 +99,8 @@ class OperatorSetup
                 $updates = app(DevelopmentUpdatePreferences::class);
                 if (array_key_exists('automatic', $draft['updates'])) {
                     abort_unless($updates->available(), 409, 'Update preferences are unavailable. Reset setup or try again when they are available.');
-                    $updates->setAutomatic($draft['updates']['automatic']);
+                    $reviewed = $this->validate('updates', $draft['updates']);
+                    $updates->setAutomatic($reviewed['automatic']);
                 }
                 $this->control()->update(['setup_completed_at' => now(), 'setup_draft' => null]);
 
@@ -125,7 +130,7 @@ class OperatorSetup
             $control = $this->control()->lockForUpdate()->first();
             abort_if($control->setup_completed_at !== null, 404);
             abort_unless($this->draft($control)['revision'] === $revision, 409, 'Setup changed. Reload to continue.');
-            $this->control()->update(['setup_draft' => null]);
+            $this->control()->update(['setup_draft' => json_encode(['step' => 'access', 'revision' => (string) Str::ulid()], JSON_THROW_ON_ERROR)]);
         });
     }
 
@@ -156,7 +161,7 @@ class OperatorSetup
                 'printer_reviewed' => 'nullable|required_with:printer_id,uri|in:1',
             ],
             'updates' => app(DevelopmentUpdatePreferences::class)->available()
-                ? ['automatic' => 'required|boolean', 'update_reviewed' => 'nullable|required_if:automatic,1|in:1']
+                ? ['automatic' => 'required|boolean', 'update_reviewed' => 'nullable|in:1']
                 : [],
             default => throw new InvalidArgumentException('Unknown setup step.'),
         })->validate();
@@ -193,6 +198,9 @@ class OperatorSetup
         }
         if (array_key_exists('automatic', $values)) {
             $values['automatic'] = (bool) $values['automatic'];
+            if ($values['automatic']) {
+                Validator::make($values, ['update_reviewed' => 'accepted'])->validate();
+            }
         }
 
         return $values;
