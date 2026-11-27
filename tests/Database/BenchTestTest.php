@@ -13,6 +13,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\Support\ReusesDatabaseSchema;
 use Tests\TestCase;
@@ -169,6 +170,45 @@ class BenchTestTest extends TestCase
             'uri' => 'ipp://192.168.20.20:631/printers/HP_DeskJet_2700', 'replay_scenario' => 'ready']);
         $this->expectException(ValidationException::class);
         $printing->request($actor, $printer, null, observationRun: $run);
+    }
+
+    public function test_bench_keeps_unresolved_runs_visible_after_newer_runs_fill_history(): void
+    {
+        [$actor, $attentionSlot] = $this->setupBench();
+        $site = DB::table('bench_slots')->where('id', $attentionSlot)->value('site_id');
+        $benches = app(Benches::class);
+        $activeSlot = $benches->createSlot($actor, $site, 'Position 2');
+        $historySlot = $benches->createSlot($actor, $site, 'Position 3');
+        $attention = (string) Str::ulid(now()->subMinutes(2));
+        $active = (string) Str::ulid(now()->subMinute());
+        $newest = (string) Str::ulid(now()->addMinutes(21));
+        $base = ['user_id' => $actor->getKey(), 'mode' => 'live', 'duration_seconds' => 1800];
+        $rows = [
+            $base + ['id' => $attention, 'address' => '192.168.20.10', 'bench_slot_id' => $attentionSlot,
+                'state' => 'safety_attention', 'stage' => 'complete', 'started_at' => now()->subMinutes(40), 'ended_at' => now()->subMinutes(2),
+                'bench_progress' => CanonicalJson::encode(['outcome' => 'BLOCKED', 'reason' => 'Closeout could not verify a stop.', 'safety' => 'attention'])],
+            $base + ['id' => $active, 'address' => '192.168.20.11', 'bench_slot_id' => $activeSlot,
+                'state' => 'active', 'stage' => 'measuring', 'started_at' => now()->subMinute(), 'ended_at' => null,
+                'bench_progress' => CanonicalJson::encode(['elapsed' => 0])],
+            $base + ['id' => $newest, 'address' => '192.168.20.12', 'bench_slot_id' => $historySlot,
+                'state' => 'active', 'stage' => 'identify', 'started_at' => now()->addMinutes(21), 'ended_at' => null,
+                'bench_progress' => CanonicalJson::encode(['identity_reads' => 0])],
+        ];
+        for ($i = 0; $i < 21; $i++) {
+            $at = now()->addMinutes($i);
+            $rows[] = $base + ['id' => (string) Str::ulid($at), 'address' => '192.168.20.12', 'bench_slot_id' => $historySlot,
+                'state' => 'complete', 'stage' => 'complete', 'started_at' => $at, 'ended_at' => $at,
+                'bench_progress' => CanonicalJson::encode(['outcome' => 'UNSUPPORTED', 'reason' => 'Not supported yet.', 'safety' => 'no_effect'])];
+        }
+        DB::table('observation_runs')->insert($rows);
+
+        $bench = $this->actingAs($actor)->get('/bench')->assertOk()
+            ->assertSeeHtml('wire:click="verifyStopped(\''.$attention.'\')"')
+            ->assertSee('Verify stopped state')
+            ->assertSeeHtml('wire:click="stop(\''.$active.'\')"')
+            ->assertDontSee($rows[3]['id']);
+        self::assertSame(1, substr_count($bench->getContent(), 'wire:key="observation-'.$newest.'"'));
+        self::assertSame(22, substr_count($bench->getContent(), 'class="bench-run"'));
     }
 
     /** @return array{User,string} */
