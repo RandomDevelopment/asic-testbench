@@ -61,6 +61,44 @@ class VnishBenchTest extends TestCase
         $agent->execute(['operation' => 'prepared', 'misc_digest' => $sensors['misc_digest']] + $command, 'offline-test');
     }
 
+    public function test_pool_verification_sample_unlocks_summary_when_unauthenticated_users_are_masked(): void
+    {
+        $info = $this->info();
+        $model = $this->model();
+        $pools = array_map(fn ($i) => ['url' => 'stratum+tcp://pool'.$i.'.example.invalid:3333', 'user' => 'bench.02d8472b0ade'], [1, 2, 3]);
+        $requests = [];
+        $agent = new VnishBench(static fn () => null, static function ($endpoint, $body, $token) use (&$requests, $info, $model, $pools) {
+            $requests[] = [$endpoint, $token];
+
+            return match ($endpoint) {
+                'info' => $info,
+                'model' => $model,
+                'unlock' => ['token' => 'test-auth-token'],
+                'summary' => ['miner' => ['hr_realtime' => 0, 'miner_status' => ['miner_state' => 'stopped'], 'pools' => array_map(
+                    fn ($i, $pool) => ['id' => $i, 'status' => $i === 0 ? 'active' : 'alive', 'pool_type' => 'UserPool',
+                        'url' => $pool['url'], 'user' => $token === 'test-auth-token' ? $pool['user'] : '*****'],
+                    array_keys($pools), $pools,
+                )]],
+                'status' => ['miner_state' => 'stopped'],
+                'boards' => [],
+            };
+        });
+        $address = '192.168.20.10';
+        $command = ['operation' => 'sample', 'address' => $address, 'identity' => VnishReadback::identity($address, $info, $model),
+            'deadline_ms' => (int) floor(microtime(true) * 1000) + 20000];
+
+        $sample = $agent->execute($command + ['pools' => $pools], 'offline-test')['sample'];
+        self::assertTrue($sample['active_pool']);
+        self::assertSame([true, true, true], array_column($sample['pools'], 'configured_pool'));
+        self::assertSame([['info', null], ['model', null], ['unlock', null], ['summary', 'test-auth-token'],
+            ['status', null], ['boards', null], ['info', null], ['model', null]], $requests);
+
+        $requests = [];
+        $sample = $agent->execute($command + ['pools' => []], '')['sample'];
+        self::assertTrue(VnishBench::stopped($sample));
+        self::assertSame([['info', null], ['model', null], ['summary', null], ['status', null], ['info', null], ['model', null]], $requests);
+    }
+
     public function test_pause_dispatches_before_telemetry_and_rechecks_identity_after_readback(): void
     {
         $info = $this->info();

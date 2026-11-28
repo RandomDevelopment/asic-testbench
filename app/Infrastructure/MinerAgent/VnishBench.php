@@ -28,7 +28,7 @@ final class VnishBench
             ! in_array($operation, ['identify', 'sample', 'prepared', ...self::WRITES], true)) {
             throw new RuntimeException('invalid_command');
         }
-        $read = fn (string $endpoint) => $this->request($address, $deadline, $endpoint);
+        $read = fn (string $endpoint, ?string $token = null) => $this->request($address, $deadline, $endpoint, token: $token);
         try {
             $info = $read('info');
         } catch (RuntimeException $failure) {
@@ -60,8 +60,19 @@ final class VnishBench
         }
 
         $pools = $this->pools($command['pools'] ?? [], $identity['mac'], $operation === 'pools' || $operation === 'prepared');
-        $summary = function (bool $chips = false) use ($read, $info, $identity, $pools, $address, $deadline): array {
-            $data = $read('summary');
+        $unlock = function () use ($address, $deadline, $password): string {
+            if ($password === '') {
+                throw new RuntimeException('agent_unconfigured');
+            }
+            $token = $this->request($address, $deadline, 'unlock', ['pw' => $password])['token'] ?? null;
+            if (! is_string($token) || ! preg_match('~^[A-Za-z0-9._\~+/-]{1,2048}={0,2}$~D', $token)) {
+                throw new RuntimeException('authentication_failed');
+            }
+
+            return $token;
+        };
+        $summary = function (bool $chips = false, ?string $token = null) use ($read, $info, $identity, $pools, $address, $deadline): array {
+            $data = $read('summary', $token);
             $status = $read('status');
             if ($chips) {
                 try {
@@ -92,7 +103,8 @@ final class VnishBench
             }
         };
         if ($operation === 'sample') {
-            $sample = $summary($pools !== []);
+            // VNish 1.3.6 masks pool usernames as ***** on unauthenticated /api/v1/summary.
+            $sample = $summary($pools !== [], $pools !== [] ? $unlock() : null);
             if ($sample['reported_state'] === 'failure' && $sample['faults'] === [] && is_int($command['resume_at'] ?? null) && $this->transport === null) {
                 $sample['faults'] = $this->minerLogFaults($address, $deadline, $command['resume_at']);
             }
@@ -105,14 +117,7 @@ final class VnishBench
             ! is_int($command['actor'] ?? null) || $command['actor'] < 1) {
             throw new RuntimeException('invalid_fences');
         }
-        if ($password === '') {
-            throw new RuntimeException('agent_unconfigured');
-        }
-
-        $token = $this->request($address, $deadline, 'unlock', ['pw' => $password])['token'] ?? null;
-        if (! is_string($token) || ! preg_match('~^[A-Za-z0-9._\~+/-]{1,2048}={0,2}$~D', $token)) {
-            throw new RuntimeException('authentication_failed');
-        }
+        $token = $unlock();
         $settings = fn () => $this->request($address, $deadline, 'settings', token: $token);
         $write = function (string $endpoint, array $body = []) use ($address, $deadline, $token, $requireSame): array {
             $requireSame();
@@ -179,7 +184,7 @@ final class VnishBench
         }
         if ($operation === 'resume' || $operation === 'pause') {
             if ($operation === 'resume') {
-                $before = $summary();
+                $before = $summary(false, $token);
                 if ($before['reported_state'] === 'mining' && $before['summary_state'] === 'mining') {
                     $requireSame();
 
@@ -188,7 +193,7 @@ final class VnishBench
             }
             // A telemetry failure is a reason to stop, so it cannot gate a verified target's stop command.
             $write($operation === 'resume' ? 'mining/start' : 'mining/stop');
-            $after = $summary();
+            $after = $summary(false, $token);
             $requireSame();
 
             return ['already' => false, 'sample' => $after];
