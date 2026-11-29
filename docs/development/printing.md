@@ -186,7 +186,9 @@ there is no active bench run or unfinished final pause, run `systemctl restart
 testbench.service` so `web`, `worker`, and `scheduler` recreate with the updated
 `PRINT_*` environment variables. Bridge queue names are immutable once bound to
 a target URI (including case variations); choose a new queue name when configuring
-a replacement printer. Keep deployment changes separate from browser printer setup and follow the
+a replacement printer. The host retains earlier bindings in a 16 KiB record. If
+that record fills, the bridge rejects new bindings and can still revoke tracked
+queues. Keep deployment changes separate from browser printer setup and follow the
 [protected-producer review procedure](ci-gate.md) for Compose changes.
 Do not broaden the database or web container's network as an incidental print fix.
 

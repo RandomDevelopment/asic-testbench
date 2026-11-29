@@ -49,7 +49,7 @@ class AppliancePackageTest(unittest.TestCase):
             host_root = instance.parent / 'host-root'
             self.create_host_bridge_root(host_root)
         source = (APPLIANCE_DIR / 'start.sh').read_text()
-        configuration = source.split('# Bundled images', 1)[0]
+        configuration = source.split('update_state() {', 1)[0]
         configuration = configuration.replace('cd /opt/testbench', 'cd ' + str(instance.parent))
         configuration = configuration.replace('/var/lib/testbench/instance', str(instance))
         subprocess.run(['bash', '-e'], input=configuration, text=True, check=True,
@@ -164,6 +164,7 @@ class AppliancePackageTest(unittest.TestCase):
             ('activating', 'rolled_back', True),
             ('activating', 'recovery_required', False),
             ('recovery_required', 'recovery_required', False),
+            ('corrupt', 'recovery_required', False),
         ):
             with self.subTest(initial_state=initial_state, final_state=final_state), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -175,7 +176,7 @@ class AppliancePackageTest(unittest.TestCase):
                 (instance / 'images-loaded').write_text('')
                 candidate = {'services': {role: {'image': 'candidate-image'} for role in ('database', 'web', 'worker', 'scheduler')}}
                 (instance / 'compose.json').write_text(json.dumps(candidate))
-                (instance / 'update-status.json').write_text(json.dumps({'state': initial_state}))
+                (instance / 'update-status.json').write_text('{' if initial_state == 'corrupt' else json.dumps({'state': initial_state}))
                 self.prepare_instance(instance, host_root=host_root)
                 self.assertEqual(json.loads((instance / 'compose.json').read_text()), candidate)
 
@@ -202,9 +203,10 @@ class AppliancePackageTest(unittest.TestCase):
                 script = script.replace('/var/lib/testbench/instance', str(instance))
                 script = script.replace('/usr/lib/testbench-release/update.py', str(fake_update))
                 script = script.replace('/usr/local/sbin/testbench-console', str(fake_console))
-                subprocess.run(['bash', '-e'], input=script, text=True, check=True,
+                result = subprocess.run(['bash', '-e'], input=script, text=True, check=False,
                                env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root)})
 
+                self.assertEqual(result.returncode, 0 if expect_migrate else 1)
                 calls = log_file.read_text().splitlines()
                 self.assertIn(' stop web worker scheduler', calls[0])
                 if initial_state == 'activating':
@@ -344,6 +346,29 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertTrue((wants / 'testbench-cups-sync.path').is_symlink())
             self.assertTrue((wants / 'cups.service').is_symlink())
 
+    def test_cups_binding_capacity_preserves_active_queue_revocation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config, status, env_file = (root / name for name in ('queue.json', 'status.json', 'instance.env'))
+            env_file.write_text('PRINT_LIVE_ENABLED=true\nPRINT_TOPOLOGY_REVIEWED=true\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n')
+            managed = root / 'managed.json'
+            target = 'ipp://192.0.2.20:631/' + 'p' * 248
+            existing = {f'old_{i}': target for i in range(56)}
+            cups_sync.save_managed(managed, existing, {})
+            config.write_text(json.dumps({'queues': {f'new_{i}': target for i in range(8)}}))
+            with patch.object(cups_sync, 'run_command'):
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+            self.assertEqual(json.loads(status.read_text())['error'], 'managed_queue_limit_reached')
+            active = cups_sync.read_managed(managed)['active_queues']
+            self.assertTrue(active)
+            config.unlink()
+            with patch.object(cups_sync, 'run_command') as run_command:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+                for queue in active.values():
+                    run_command.assert_any_call(['lpadmin', '-x', queue])
+            self.assertEqual(json.loads(status.read_text())['error'], 'missing_bridge_configuration')
+            self.assertEqual(cups_sync.read_managed(managed)['active_queues'], {})
+
     def test_cups_sync_validates_configures_revokes_and_enforces_immutability(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -457,12 +482,14 @@ class AppliancePackageTest(unittest.TestCase):
 
             def partial_fail(args):
                 if args[0] in ('cupsenable', 'cupsreject', 'cupsdisable', 'lpadmin') and args != ['lpadmin', '-p', 'Partial_Q', '-v', 'ipp://192.0.2.25:631/ipp/print', '-m', 'everywhere']:
-                    if args[0] in ('cupsenable', 'cupsreject'):
+                    if args[0] in ('cupsenable', 'cupsreject') or args[0:2] == ['lpadmin', '-x']:
                         raise subprocess.CalledProcessError(1, args)
 
-            with patch.object(cups_sync, 'run_command', side_effect=partial_fail):
+            with patch.object(cups_sync, 'run_command', side_effect=partial_fail) as run_cmd:
                 self.assertEqual(cups_sync.sync(config, status, env_file), 1)
-            env_file.write_text('PRINT_LIVE_ENABLED=false\nPRINT_TOPOLOGY_REVIEWED=true\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n')
+                run_cmd.assert_any_call(['cupsdisable', 'Partial_Q'])
+                run_cmd.assert_any_call(['lpadmin', '-x', 'Partial_Q'])
+            env_file.write_bytes(b'\xff')
             with patch.object(cups_sync, 'run_command') as run_cmd:
                 self.assertEqual(cups_sync.sync(config, status, env_file), 1)
             self.assertEqual(
@@ -530,6 +557,11 @@ class AppliancePackageTest(unittest.TestCase):
                     else:
                         run_cmd.assert_not_called()
                 self.assertEqual(json.loads(status.read_text())['state'], 'error')
+
+            config.write_text('{"queues":{"Q":"ipp://192.0.2.20:631/ipp","Q":"ipp://192.0.2.21:631/ipp"}}')
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+                run_cmd.assert_not_called()
 
             config.unlink()
             config.symlink_to(status)

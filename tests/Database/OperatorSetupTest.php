@@ -216,10 +216,14 @@ class OperatorSetupTest extends TestCase
             $this->actingAs($admin)->post('/settings/network/bench-credentials', [
                 'bench_network' => '192.0.2.16/28',
                 'denied_networks' => '127.0.0.0/8, 169.254.0.0/16, 172.30.88.0/24',
-                'vnish_password' => 'synthetic-vnish-unlock-secret',
+                'vnish_password' => ' synthetic-vnish-unlock-secret ',
                 'pool_secret_ref' => 'pool:primary',
-                'pool_secret_value' => 'synthetic-pool-worker-secret',
+                'pool_secret_value' => ' synthetic-pool-worker-secret ',
             ])->assertRedirect('/settings/network');
+
+            $stored = json_decode((string) file_get_contents($benchConfigFile), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(' synthetic-vnish-unlock-secret ', $stored['password']);
+            self::assertSame(' synthetic-pool-worker-secret ', $stored['pool_secrets']['pool:primary']);
 
             $page = $this->actingAs($admin)->get('/settings/network')->assertOk();
             $page->assertSee('Configured (write-only)')

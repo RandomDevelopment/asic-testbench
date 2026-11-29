@@ -431,8 +431,17 @@ class PrintingTest extends TestCase
                     ->assertSee('CUPS queue 0')
                     ->assertSee('pending');
                 self::assertSame('{"queues":{"0":"ipp://192.0.2.40:631/ipp/print"}}', trim((string) file_get_contents($numQueue)));
+                $targetUri = 'ipp://192.0.2.40:631/ipp/print';
+                $readyQueues = ['0' => ['state' => 'ready', 'target_uri' => $targetUri]];
+                for ($i = 1; $i < 16; $i++) {
+                    $readyQueues['queue_'.$i] = ['state' => 'ready', 'target_uri' => $targetUri.str_repeat('p', 230)];
+                }
+                $hostStatus = json_encode(['state' => 'ready', 'queues' => (object) $readyQueues], JSON_THROW_ON_ERROR);
+                self::assertGreaterThan(4096, strlen($hostStatus));
+                file_put_contents($numStatus, $hostStatus);
                 $bridgeStatus = app(AppliancePrinterBridge::class)->status();
                 self::assertSame('0', $bridgeStatus['queue']);
+                self::assertSame('ready', $bridgeStatus['state']);
                 self::assertSame('ipp://192.0.2.40:631/ipp/print', $bridgeStatus['target_uri']);
                 Livewire::actingAs($admin)->test(Printers::class)
                     ->set('bridgeQueue', '0')

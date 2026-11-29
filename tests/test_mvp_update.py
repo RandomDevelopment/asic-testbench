@@ -466,6 +466,26 @@ class DevelopmentUpdateTest(unittest.TestCase):
             self.assertFalse((root / 'pre-update.sql.gz').exists())
             self.assertEqual(updater.state['state'], 'disabled')
 
+    def test_failed_compose_stop_restarts_services_before_releasing_maintenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            updater = self.updater(root, enabled=True)
+            (root / 'compose.json').write_text(json.dumps({'services': {r: {'image': 'old'} for r in ('web', 'worker', 'scheduler')}}))
+
+            def fake_execute(args, **kwargs):
+                if args[-2:] == ['-r', update.MIGRATIONS_MAP_PROBE]:
+                    return CURRENT_PROBE
+                if args[-2:] == ['-r', update.INCOMING_MIGRATIONS_PROBE]:
+                    return ADDED_INCOMING_PROBE
+                if 'stop' in args:
+                    raise subprocess.CalledProcessError(1, args)
+                return b''
+
+            with patch.object(update, 'execute', side_effect=fake_execute), patch.object(update, 'load_image', return_value='sha256:new'), patch.object(updater, 'command', side_effect=[{'fence': 9}, {'backup': 'b1'}, {}]), patch.object(updater, 'restart') as restart:
+                updater.check(root, V2_MANIFEST)
+            restart.assert_called_once()
+            self.assertEqual(updater.state['state'], 'rejected')
+
     def test_rollback_after_migration_restores_verified_dump_and_holds_on_corrupt_dump(self):
         for corrupt_dump in (False, True):
             with self.subTest(corrupt_dump=corrupt_dump), tempfile.TemporaryDirectory() as directory:

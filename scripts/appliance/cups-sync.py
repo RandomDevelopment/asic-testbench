@@ -13,6 +13,7 @@ import time
 
 DEFAULT_ENV_PATH = Path('/var/lib/testbench/instance/instance.env')
 MAX_QUEUES = 16
+MAX_MANAGED_BYTES = 16384
 QUEUE_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 URI_PATTERN = re.compile(r'^(ipp|ipps)://([0-9]{1,3}(?:\.[0-9]{1,3}){3}):([1-9][0-9]{0,4})(/[A-Za-z0-9._~/-]{0,511})?$')
 FORBIDDEN_PORTS = {22, 23, 2375, 2376, 3306, 5432, 6379, 6443, 11211}
@@ -37,8 +38,12 @@ def require(condition, code='invalid_bridge_configuration'):
         raise BridgeError(code)
 
 
+def encode_json(payload):
+    return (json.dumps(payload, sort_keys=True, separators=(',', ':')) + '\n').encode('utf-8')
+
+
 def write_json_atomic(path, payload, mode=0o644):
-    raw = (json.dumps(payload, sort_keys=True, separators=(',', ':')) + '\n').encode('utf-8')
+    raw = encode_json(payload)
     temporary = path.with_suffix('.tmp')
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
     try:
@@ -63,7 +68,9 @@ def write_status(path, payload):
 
 
 def save_managed(path, bound_targets, active_queues):
-    write_json_atomic(path, {'bound_targets': bound_targets, 'active_queues': active_queues}, mode=0o600)
+    payload = {'bound_targets': bound_targets, 'active_queues': active_queues}
+    require(len(encode_json(payload)) <= MAX_MANAGED_BYTES, 'managed_queue_limit_reached')
+    write_json_atomic(path, payload, mode=0o600)
 
 
 def parse_env(path):
@@ -76,8 +83,12 @@ def parse_env(path):
         require(stat.S_ISREG(metadata.st_mode) and metadata.st_size <= 65536, 'invalid_printing_policy')
         raw = stream.read(65537)
     require(len(raw) <= 65536, 'invalid_printing_policy')
+    try:
+        lines = raw.decode('utf-8').splitlines()
+    except UnicodeError as error:
+        raise BridgeError('invalid_printing_policy') from error
     values = {}
-    for line in raw.decode('utf-8', errors='strict').splitlines():
+    for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith('#') or '=' not in stripped:
             continue
@@ -107,6 +118,14 @@ def load_printing_policy(env_path):
     return tuple(denied_networks), denied_hosts
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result)
+        result[key] = value
+    return result
+
+
 def read_config(path):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, 'rb') as stream:
@@ -116,7 +135,7 @@ def read_config(path):
         raw = stream.read(4097)
     require(len(raw) <= 4096)
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, object_pairs_hook=unique_object)
     except ValueError as error:
         raise BridgeError('invalid_bridge_configuration') from error
     require(isinstance(data, dict))
@@ -132,9 +151,9 @@ def read_managed(path):
         raise BridgeError('invalid_managed_state') from error
     with os.fdopen(descriptor, 'rb') as stream:
         metadata = os.fstat(stream.fileno())
-        require(stat.S_ISREG(metadata.st_mode) and metadata.st_size <= 16384, 'invalid_managed_state')
-        raw = stream.read(16385)
-    require(len(raw) <= 16384, 'invalid_managed_state')
+        require(stat.S_ISREG(metadata.st_mode) and metadata.st_size <= MAX_MANAGED_BYTES, 'invalid_managed_state')
+        raw = stream.read(MAX_MANAGED_BYTES + 1)
+    require(len(raw) <= MAX_MANAGED_BYTES, 'invalid_managed_state')
     try:
         data = json.loads(raw)
     except ValueError as error:
@@ -190,9 +209,12 @@ def run_command(args):
 def revoke_queue(queue):
     if not isinstance(queue, str) or QUEUE_PATTERN.fullmatch(queue) is None:
         return True
+    for command in ('cupsreject', 'cupsdisable'):
+        try:
+            run_command([command, queue])
+        except (OSError, subprocess.SubprocessError):
+            continue
     try:
-        run_command(['cupsreject', queue])
-        run_command(['cupsdisable', queue])
         run_command(['lpadmin', '-x', queue])
         return True
     except (OSError, subprocess.SubprocessError):
@@ -285,7 +307,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
         queues = data['queues']
         denied_networks, denied_hosts = load_printing_policy(env_path)
     except BridgeError as error:
-        revoke_queues(list(active_queues), active_queues)
+        revoked = revoke_queues(list(active_queues), active_queues)
         save_managed(managed_path, bound_targets, active_queues)
         write_status(status_path, {
             'state': 'error',
@@ -293,7 +315,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             'target_uri': None,
             'queues': {},
             'updated_at': int(time.time()),
-            'error': str(error),
+            'error': str(error) if revoked else 'cups_revoke_failed',
         })
         return 1
 
@@ -368,9 +390,17 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             continue
 
         # Record intent before invoking lpadmin so partial queue setup cannot escape future revocation.
-        bound_targets[lower_key] = target_uri
-        active_queues[lower_key] = queue
-        save_managed(managed_path, bound_targets, active_queues)
+        next_bound = {**bound_targets, lower_key: target_uri}
+        next_active = {**active_queues, lower_key: queue}
+        try:
+            save_managed(managed_path, next_bound, next_active)
+        except BridgeError as error:
+            code = str(error)
+            first_error = first_error or code
+            had_error = True
+            queue_statuses[queue] = {'state': 'error', 'target_uri': target_uri, 'error': code}
+            continue
+        bound_targets, active_queues = next_bound, next_active
         try:
             run_command(['lpadmin', '-p', queue, '-v', target_uri, '-m', 'everywhere'])
             run_command(['cupsaccept', queue])

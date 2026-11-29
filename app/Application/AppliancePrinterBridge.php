@@ -18,6 +18,8 @@ class AppliancePrinterBridge
 {
     private const int MAX_BYTES = 4096;
 
+    private const int MAX_STATUS_BYTES = 32768;
+
     private const int MAX_QUEUES = 16;
 
     public function available(): bool
@@ -46,7 +48,7 @@ class AppliancePrinterBridge
             return $empty;
         }
         $queuedMap = $this->extractQueuedMap($this->readJsonObject($this->queuePath()));
-        $status = $this->readJsonObject((string) config('appliance.printer_bridge_status', ''));
+        $status = $this->readJsonObject((string) config('appliance.printer_bridge_status', ''), self::MAX_STATUS_BYTES);
         $statusQueues = $this->extractStatusQueues($status);
         $topState = $status !== null && is_string($status->state ?? null) ? $status->state : 'unconfigured';
         $topError = $status !== null && is_string($status->error ?? null) ? $status->error : null;
@@ -132,7 +134,7 @@ class AppliancePrinterBridge
         $cupsUri = 'ipp://'.$gateway.':631/printers/'.$queueName;
 
         return DB::transaction(fn (): string => $this->withQueueLock(function (array $queues) use ($actor, $validated, $queueName, $cleanTarget, $cupsUri): array {
-            $statusQueues = $this->extractStatusQueues($this->readJsonObject((string) config('appliance.printer_bridge_status', '')));
+            $statusQueues = $this->extractStatusQueues($this->readJsonObject((string) config('appliance.printer_bridge_status', ''), self::MAX_STATUS_BYTES));
             $lowerQueue = strtolower($queueName);
             $sameBinding = false;
 
@@ -300,13 +302,13 @@ class AppliancePrinterBridge
         return $result;
     }
 
-    private function readJsonObject(string $path): ?stdClass
+    private function readJsonObject(string $path, int $maxBytes = self::MAX_BYTES): ?stdClass
     {
         if ($path === '') {
             return null;
         }
         $meta = @lstat($path);
-        if ($meta === false || ($meta['mode'] & 0170000) !== 0100000 || $meta['size'] > self::MAX_BYTES) {
+        if ($meta === false || ($meta['mode'] & 0170000) !== 0100000 || $meta['size'] > $maxBytes) {
             return null;
         }
         $stream = @fopen($path, 'rb');
@@ -322,8 +324,8 @@ class AppliancePrinterBridge
                 || ($handleMeta['mode'] & 0170000) !== 0100000) {
                 return null;
             }
-            $raw = stream_get_contents($stream, self::MAX_BYTES + 1);
-            if (! is_string($raw) || strlen($raw) > self::MAX_BYTES) {
+            $raw = stream_get_contents($stream, $maxBytes + 1);
+            if (! is_string($raw) || strlen($raw) > $maxBytes) {
                 return null;
             }
             $decoded = json_decode($raw, false);

@@ -38,7 +38,9 @@ status = p / 'update-status.json'
 existing_state = ''
 if status.exists():
     try:
-        existing_state = json.loads(status.read_bytes()).get('state', '')
+        existing_state = json.loads(status.read_bytes()).get('state')
+        if not isinstance(existing_state, str):
+            raise ValueError('invalid update state')
     except (OSError, ValueError, AttributeError):
         existing_state = 'recovery_required'
 compose=p/'compose.json'
@@ -149,23 +151,29 @@ public = p / 'update-public'
 public.mkdir(exist_ok=True)
 public.chmod(0o755)
 snapshot = public / 'status.json'
-initial = json.loads(status.read_bytes())
+try:
+    initial = json.loads(status.read_bytes())
+    if not isinstance(initial.get('state'), str):
+        raise ValueError('invalid update state')
+except (OSError, ValueError, AttributeError):
+    initial = {'state': 'recovery_required'}
 keys = ('version', 'source_sha', 'available_version', 'available_revision', 'state', 'error', 'checked_at', 'post_update_pending')
 visible = {key: initial[key] for key in keys if key in initial}
 if initial['state'] in ('release_pending', 'recovery_required'):
     visible.pop('post_update_pending', None)
 replace(snapshot, json.dumps(visible), mode=0o644)
 PY
-# Bundled images are a development-release exception. Data stays on its own disk.
-if [[ ! -f "$instance/images-loaded" ]]; then
-  docker load -i /opt/testbench/initial-images.tar
-  touch "$instance/images-loaded"
-fi
 update_state() {
   python3 - "$instance/update-status.json" <<'PYSTATE'
 import json, pathlib, sys
 path = pathlib.Path(sys.argv[1])
-print(json.loads(path.read_bytes()).get('state', '') if path.is_file() else '')
+try:
+    state = json.loads(path.read_bytes()).get('state')
+    if not isinstance(state, str):
+        raise ValueError('invalid update state')
+except (OSError, ValueError, AttributeError):
+    state = 'recovery_required'
+print(state)
 PYSTATE
 }
 stop_app_services() {
@@ -211,12 +219,17 @@ if [[ "$state" == 'recovery_required' ]]; then
   stop_app_services
   echo 'Appliance update requires inspection before starting application services.' >&2
   /usr/local/sbin/testbench-console
-  exit 0
+  exit 1
 elif [[ "$state" == 'activating' || "$state" == 'rolling_back' || "$state" == 'backing_up' ]]; then
   stop_app_services
   echo 'Appliance update recovery did not resolve; refusing startup.' >&2
   /usr/local/sbin/testbench-console
   exit 1
+fi
+# Bundled images are a development-release exception. Data stays on its own disk.
+if [[ ! -f "$instance/images-loaded" ]]; then
+  docker load -i /opt/testbench/initial-images.tar
+  touch "$instance/images-loaded"
 fi
 "${compose[@]}" up -d --wait --wait-timeout 900 database web
 "${compose[@]}" exec -T web php artisan config:clear

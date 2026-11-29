@@ -525,8 +525,8 @@ class Updater:
             document = json.loads((self.instance / 'compose.json').read_bytes())
             save(self.instance / 'previous-compose.json', document)
             if needs_migration:
-                execute(self.compose + ['stop', *stop_application_services(document)])
                 stopped_for_dump = True
+                execute(self.compose + ['stop', *stop_application_services(document)])
                 self.dump_database(dump_path)
             for role in application_services(document):
                 document['services'][role]['image'] = images['web']

@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [ApplianceSession::class, AuthenticateSession::class]);
         $middleware->prependToPriorityList(AuthenticatesRequests::class, ApplianceSession::class);
         $middleware->redirectUsersTo('/bench');
+        $middleware->trimStrings(except: ['vnish_password', 'pool_secret_value']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['setup_code', 'uri', 'vnish_password', 'pool_secret_value']);
