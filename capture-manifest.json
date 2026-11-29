@@ -1,0 +1,47 @@
+{
+  "base_sha": "ae695cde8862ca933515bcaa2f5123b1daac5483",
+  "head_sha": "9277dacd15f4e2ef7733ea8699355ccdd3007d21",
+  "app_env": "production",
+  "viewport": {
+    "width": 1280,
+    "height": 1500
+  },
+  "full_page": true,
+  "dhcp_lease_directory": null,
+  "fresh_appliance_defaults": true,
+  "seeded_miner_data": false,
+  "seeded_printer_data": false,
+  "live_cups_probed": false,
+  "printing_env_in_capture": {
+    "PRINT_LIVE_ENABLED": "false",
+    "PRINT_TOPOLOGY_REVIEWED": "false",
+    "PRINT_DENIED_NETWORKS": "",
+    "PRINT_DENIED_HOSTS": ""
+  },
+  "files": {
+    "after-printers.png": {
+      "sha256": "0f264d7333461958846d1781a09138709517a896e50510d6cd6849f270af6466",
+      "bytes": 153655,
+      "width": 1280,
+      "height": 1606
+    },
+    "after-settings-network.png": {
+      "sha256": "3615ff46f233b4da099c1890a10a8cfd2337f568aef858ef8826641eb845288f",
+      "bytes": 129630,
+      "width": 1280,
+      "height": 1553
+    },
+    "before-printers.png": {
+      "sha256": "60aafc4c4e143b9de7a031800647947dd6300182fdbf44d5622422aa47385b99",
+      "bytes": 92654,
+      "width": 1280,
+      "height": 1500
+    },
+    "before-settings-network.png": {
+      "sha256": "c8b89339410ba4229be8153a4eac281c9ce4c29ffc6bb6d41f8c7513f21e219f",
+      "bytes": 59876,
+      "width": 1280,
+      "height": 1500
+    }
+  }
+}
