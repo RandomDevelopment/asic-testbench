@@ -23,7 +23,7 @@
                 <h3 id="cups-bridge-title">Local CUPS printer bridge</h3>
                 <p>Forwards print jobs from the isolated appliance network to an IPP-Everywhere printer on your LAN. Queue names are immutable once assigned; choose a new queue name when changing printer targets.</p>
                 @if(! $printerLiveEnabled)
-                    <p>Live printing is disabled until the installation configures <code>PRINT_LIVE_ENABLED=true</code>, <code>PRINT_TOPOLOGY_REVIEWED=true</code>, and site <code>PRINT_DENIED_NETWORKS</code> in <code>instance.env</code>.</p>
+                    <p>Live printing is disabled until the installation configures <code>PRINT_LIVE_ENABLED=true</code>, <code>PRINT_TOPOLOGY_REVIEWED=true</code>, and site <code>PRINT_DENIED_NETWORKS</code> in <code>instance.env</code> and restarts <code>testbench.service</code>.</p>
                 @endif
                 <dl>
                     <dt>Bridge status</dt><dd>{{ $printerBridge['state'] }}@if($printerBridge['error']) ({{ str_replace('_', ' ', $printerBridge['error']) }})@endif</dd>

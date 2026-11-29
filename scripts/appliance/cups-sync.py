@@ -62,6 +62,10 @@ def write_status(path, payload):
     write_json_atomic(path, payload, mode=0o644)
 
 
+def save_managed(path, bound_targets, active_queues):
+    write_json_atomic(path, {'bound_targets': bound_targets, 'active_queues': active_queues}, mode=0o600)
+
+
 def parse_env(path):
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -121,7 +125,7 @@ def read_config(path):
 
 def read_managed(path):
     if not path.exists() and not path.is_symlink():
-        return {'bound_targets': {}, 'active_queues': []}
+        return {'bound_targets': {}, 'active_queues': {}}
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as error:
@@ -138,13 +142,29 @@ def read_managed(path):
     require(isinstance(data, dict) and set(data) == {'bound_targets', 'active_queues'}, 'invalid_managed_state')
     bound = data['bound_targets']
     active = data['active_queues']
-    require(isinstance(bound, dict) and isinstance(active, list), 'invalid_managed_state')
+    require(isinstance(bound, dict), 'invalid_managed_state')
+    normalized_bound = {}
     for queue, target_uri in bound.items():
         require(isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None, 'invalid_managed_state')
         require(isinstance(target_uri, str) and len(target_uri) <= 1024, 'invalid_managed_state')
-    for queue in active:
-        require(isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None, 'invalid_managed_state')
-    return {'bound_targets': dict(bound), 'active_queues': sorted(set(active))}
+        lower_key = queue.lower()
+        require(lower_key not in normalized_bound or normalized_bound[lower_key] == target_uri, 'invalid_managed_state')
+        normalized_bound[lower_key] = target_uri
+
+    normalized_active = {}
+    if isinstance(active, list):
+        for queue in active:
+            require(isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None, 'invalid_managed_state')
+            normalized_active[queue.lower()] = queue
+    elif isinstance(active, dict):
+        for lower_key, queue in active.items():
+            require(isinstance(lower_key, str) and isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None, 'invalid_managed_state')
+            require(lower_key == queue.lower(), 'invalid_managed_state')
+            normalized_active[lower_key] = queue
+    else:
+        raise BridgeError('invalid_managed_state')
+
+    return {'bound_targets': normalized_bound, 'active_queues': normalized_active}
 
 
 def validate_entry(queue, target_uri, denied_networks=DENIED_NETWORKS, denied_hosts=()):
@@ -179,11 +199,13 @@ def revoke_queue(queue):
         return False
 
 
-def revoke_queues(queues, active_set):
+def revoke_queues(lower_keys, active_queues):
     ok = True
-    for queue in list(queues):
-        if revoke_queue(queue):
-            active_set.discard(queue)
+    for lower_key in sorted(lower_keys):
+        if lower_key not in active_queues:
+            continue
+        if revoke_queue(active_queues[lower_key]):
+            del active_queues[lower_key]
         else:
             ok = False
     return ok
@@ -205,26 +227,39 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
         return 1
 
     bound_targets = managed['bound_targets']
-    active_set = set(managed['active_queues'])
+    active_queues = managed['active_queues']
 
     try:
         data = read_config(config_path)
-    except (OSError, BridgeError) as error:
-        revoke_queues(sorted(active_set), active_set)
-        write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
+    except FileNotFoundError:
+        revoked = revoke_queues(list(active_queues), active_queues)
+        save_managed(managed_path, bound_targets, active_queues)
         write_status(status_path, {
             'state': 'error',
             'queue': None,
             'target_uri': None,
             'queues': {},
             'updated_at': int(time.time()),
-            'error': error.args[0] if isinstance(error, BridgeError) else 'cups_sync_failed',
+            'error': 'missing_bridge_configuration' if revoked else 'cups_revoke_failed',
+        })
+        return 1
+    except (OSError, BridgeError) as error:
+        revoked = revoke_queues(list(active_queues), active_queues)
+        save_managed(managed_path, bound_targets, active_queues)
+        fallback = error.args[0] if isinstance(error, BridgeError) else 'cups_sync_failed'
+        write_status(status_path, {
+            'state': 'error',
+            'queue': None,
+            'target_uri': None,
+            'queues': {},
+            'updated_at': int(time.time()),
+            'error': fallback if revoked else 'cups_revoke_failed',
         })
         return 1
 
     if data == {} or data == {'queues': {}}:
-        revoked = revoke_queues(sorted(active_set), active_set)
-        write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
+        revoked = revoke_queues(list(active_queues), active_queues)
+        save_managed(managed_path, bound_targets, active_queues)
         if not revoked:
             write_status(status_path, {
                 'state': 'error',
@@ -250,8 +285,8 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
         queues = data['queues']
         denied_networks, denied_hosts = load_printing_policy(env_path)
     except BridgeError as error:
-        revoke_queues(sorted(active_set), active_set)
-        write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
+        revoke_queues(list(active_queues), active_queues)
+        save_managed(managed_path, bound_targets, active_queues)
         write_status(status_path, {
             'state': 'error',
             'queue': None,
@@ -262,51 +297,88 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
         })
         return 1
 
-    revoked_stale = revoke_queues(sorted(q for q in active_set if q not in queues), active_set)
-    had_error = not revoked_stale
+    by_lower = {}
+    invalid_queue_error = False
+    for queue in sorted(queues, key=lambda item: str(item)):
+        if isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None:
+            by_lower.setdefault(queue.lower(), []).append((queue, queues[queue]))
+        else:
+            invalid_queue_error = True
+
+    revoked_stale = revoke_queues([k for k in list(active_queues) if k not in by_lower], active_queues)
+    had_error = (not revoked_stale) or invalid_queue_error
     first_error = None if revoked_stale else 'cups_revoke_failed'
+    if invalid_queue_error and first_error is None:
+        first_error = 'invalid_queue_name'
     queue_statuses = {}
 
-    for queue in sorted(queues, key=lambda item: str(item)):
-        target_uri = queues[queue]
-        valid_name = isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None
-        try:
-            validate_entry(queue, target_uri, denied_networks, denied_hosts)
-        except BridgeError as error:
-            if valid_name and queue in active_set:
-                revoke_queues([queue], active_set)
-            code = str(error)
+    for lower_key in sorted(by_lower):
+        entries = by_lower[lower_key]
+        if len(entries) > 1:
+            if lower_key in active_queues:
+                bound_target = bound_targets.get(lower_key)
+                try:
+                    require(isinstance(bound_target, str))
+                    validate_entry(active_queues[lower_key], bound_target, denied_networks, denied_hosts)
+                except BridgeError:
+                    if not revoke_queues([lower_key], active_queues):
+                        first_error = first_error or 'cups_revoke_failed'
+            code = 'immutable_queue_target_conflict'
             first_error = first_error or code
             had_error = True
-            if valid_name:
-                queue_statuses[queue] = {
+            for orig_name, orig_uri in entries:
+                queue_statuses[orig_name] = {
                     'state': 'error',
-                    'target_uri': target_uri if isinstance(target_uri, str) else None,
+                    'target_uri': bound_targets.get(lower_key) if lower_key in bound_targets else (orig_uri if isinstance(orig_uri, str) else None),
                     'error': code,
                 }
             continue
 
-        if queue in bound_targets and bound_targets[queue] != target_uri:
-            if queue in active_set:
+        queue, target_uri = entries[0]
+        try:
+            validate_entry(queue, target_uri, denied_networks, denied_hosts)
+        except BridgeError as error:
+            if lower_key in active_queues and not revoke_queues([lower_key], active_queues):
+                code = 'cups_revoke_failed'
+            else:
+                code = str(error)
+            first_error = first_error or code
+            had_error = True
+            queue_statuses[queue] = {
+                'state': 'error',
+                'target_uri': target_uri if isinstance(target_uri, str) else None,
+                'error': code,
+            }
+            continue
+
+        if lower_key in bound_targets and bound_targets[lower_key] != target_uri:
+            if lower_key in active_queues:
                 try:
-                    validate_entry(queue, bound_targets[queue], denied_networks, denied_hosts)
+                    validate_entry(active_queues[lower_key], bound_targets[lower_key], denied_networks, denied_hosts)
                 except BridgeError:
-                    revoke_queues([queue], active_set)
+                    revoke_queues([lower_key], active_queues)
             code = 'immutable_queue_target_conflict'
             first_error = first_error or code
             had_error = True
             queue_statuses[queue] = {
                 'state': 'error',
-                'target_uri': bound_targets[queue],
+                'target_uri': bound_targets[lower_key],
                 'error': code,
             }
             continue
 
+        # Record intent before invoking lpadmin so partial queue setup cannot escape future revocation.
+        bound_targets[lower_key] = target_uri
+        active_queues[lower_key] = queue
+        save_managed(managed_path, bound_targets, active_queues)
         try:
-            run_command(['lpadmin', '-p', queue, '-E', '-v', target_uri, '-m', 'everywhere'])
-            run_command(['cupsenable', queue])
+            run_command(['lpadmin', '-p', queue, '-v', target_uri, '-m', 'everywhere'])
             run_command(['cupsaccept', queue])
+            run_command(['cupsenable', queue])
         except (OSError, subprocess.SubprocessError):
+            if revoke_queue(queue):
+                active_queues.pop(lower_key, None)
+            save_managed(managed_path, bound_targets, active_queues)
             first_error = first_error or 'cups_sync_failed'
             had_error = True
             queue_statuses[queue] = {
@@ -316,15 +388,13 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             }
             continue
 
-        bound_targets[queue] = target_uri
-        active_set.add(queue)
         queue_statuses[queue] = {
             'state': 'ready',
             'target_uri': target_uri,
             'error': None,
         }
 
-    write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
+    save_managed(managed_path, bound_targets, active_queues)
     summary_queue = 'HP_DeskJet_2700' if 'HP_DeskJet_2700' in queue_statuses else (sorted(queue_statuses)[0] if queue_statuses else None)
     summary_target = queue_statuses[summary_queue]['target_uri'] if summary_queue else None
     write_status(status_path, {

@@ -222,6 +222,53 @@ class AppliancePackageTest(unittest.TestCase):
                     self.assertGreater(len(stop_calls), 0)
                     self.assertLess(stop_calls[-1], console_idx)
 
+        # A failing Compose stop or a missing updater helper during activating must abort startup before migrations.
+        for mode in ('stop_fails', 'missing_helper'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                instance = root / 'instance'
+                instance.mkdir()
+                host_root = root / 'host'
+                self.create_host_bridge_root(host_root)
+                (instance / 'instance.env').write_text('APP_KEY=k\n')
+                (instance / 'images-loaded').write_text('')
+                candidate = {'services': {role: {'image': 'candidate-image'} for role in ('database', 'web', 'worker', 'scheduler')}}
+                (instance / 'compose.json').write_text(json.dumps(candidate))
+                (instance / 'update-status.json').write_text(json.dumps({'state': 'activating'}))
+                self.prepare_instance(instance, host_root=host_root)
+
+                bin_dir = root / 'bin'
+                bin_dir.mkdir()
+                log_file = root / 'calls.log'
+                docker_bin = bin_dir / 'docker'
+                stop_exit = 1 if mode == 'stop_fails' else 0
+                docker_bin.write_text(
+                    '#!/bin/bash\n'
+                    f'echo "docker $*" >> {json.dumps(str(log_file))}\n'
+                    'for arg in "$@"; do\n'
+                    f'  if [[ "$arg" == "stop" ]]; then exit {stop_exit}; fi\n'
+                    'done\n'
+                )
+                docker_bin.chmod(0o755)
+                fake_console = root / 'fake-console'
+                fake_console.write_text(f'#!/bin/bash\necho "console" >> {json.dumps(str(log_file))}\n')
+                fake_console.chmod(0o755)
+
+                script = source
+                script = script.replace('cd /opt/testbench', 'cd ' + str(root))
+                script = script.replace('/var/lib/testbench/instance', str(instance))
+                if mode == 'missing_helper':
+                    script = script.replace('/usr/lib/testbench-release/update.py', str(root / 'absent-update.py'))
+                script = script.replace('/usr/local/sbin/testbench-console', str(fake_console))
+                res = subprocess.run(['bash', '-e'], input=script, text=True, capture_output=True,
+                                     env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root)})
+                self.assertNotEqual(res.returncode, 0)
+                calls = log_file.read_text().splitlines()
+                self.assertIn(' stop web worker scheduler', calls[0])
+                self.assertFalse(any('--recover-only' in line for line in calls))
+                self.assertFalse(any('migrate --force' in line for line in calls))
+                self.assertFalse(any(' up -d ' in line for line in calls))
+
     def test_packager_installs_bounded_persistent_journal_and_debug_timer(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -286,7 +333,9 @@ class AppliancePackageTest(unittest.TestCase):
                 self.assertIn('Allow localhost', protected_body)
                 self.assertNotIn('172.30.88.0/24', protected_body)
             self.assertTrue((root / 'usr/lib/testbench-release/cups-sync.py').is_file())
-            self.assertTrue((root / 'etc/systemd/system/testbench-cups-sync.service').is_file())
+            service_unit = (root / 'etc/systemd/system/testbench-cups-sync.service').read_text()
+            self.assertIn('ConditionPathIsDirectory=/var/lib/testbench/instance/printer-bridge', service_unit)
+            self.assertNotIn('ConditionPathExists=/var/lib/testbench/instance/printer-bridge/queue.json', service_unit)
             path_unit = (root / 'etc/systemd/system/testbench-cups-sync.path').read_text()
             self.assertIn('PathModified=/var/lib/testbench/instance/printer-bridge/queue.json', path_unit)
             self.assertIn('PathModified=/var/lib/testbench/instance/instance.env', path_unit)
@@ -325,12 +374,12 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertEqual(
                 [call.args[0] for call in run_cmd.call_args_list],
                 [
-                    ['lpadmin', '-p', 'HP_2', '-E', '-v', 'ipp://192.0.2.21:631/ipp/print', '-m', 'everywhere'],
-                    ['cupsenable', 'HP_2'],
+                    ['lpadmin', '-p', 'HP_2', '-v', 'ipp://192.0.2.21:631/ipp/print', '-m', 'everywhere'],
                     ['cupsaccept', 'HP_2'],
-                    ['lpadmin', '-p', 'HP_DeskJet_2700', '-E', '-v', 'ipp://192.0.2.20:631/ipp/print', '-m', 'everywhere'],
-                    ['cupsenable', 'HP_DeskJet_2700'],
+                    ['cupsenable', 'HP_2'],
+                    ['lpadmin', '-p', 'HP_DeskJet_2700', '-v', 'ipp://192.0.2.20:631/ipp/print', '-m', 'everywhere'],
                     ['cupsaccept', 'HP_DeskJet_2700'],
+                    ['cupsenable', 'HP_DeskJet_2700'],
                 ],
             )
             ready = json.loads(status.read_text())
@@ -338,20 +387,20 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertEqual(ready['queue'], 'HP_DeskJet_2700')
             self.assertEqual(managed.stat().st_mode & 0o777, 0o600)
 
-            # Rebinding an existing queue name to a different URI is blocked in CUPS sync too.
-            config.write_text(json.dumps({
-                'queues': {
-                    'HP_DeskJet_2700': 'ipp://192.0.2.30:631/ipp/print',
-                    'HP_2': 'ipp://192.0.2.21:631/ipp/print',
-                }
-            }))
-            with patch.object(cups_sync, 'run_command') as run_cmd:
-                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
-            conflict_cmds = [call.args[0] for call in run_cmd.call_args_list]
-            self.assertFalse(any('HP_DeskJet_2700' in cmd for cmd in conflict_cmds))
-            conflict_status = json.loads(status.read_text())
-            self.assertEqual(conflict_status['state'], 'error')
-            self.assertEqual(conflict_status['error'], 'immutable_queue_target_conflict')
+            # Rebinding an existing queue name (including different capitalization) or colliding case keys is blocked.
+            for conflict_cfg in (
+                {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.30:631/ipp/print', 'HP_2': 'ipp://192.0.2.21:631/ipp/print'}},
+                {'queues': {'hp_deskjet_2700': 'ipp://192.0.2.30:631/ipp/print', 'HP_2': 'ipp://192.0.2.21:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.20:631/ipp/print', 'hp_deskjet_2700': 'ipp://192.0.2.30:631/ipp/print'}},
+            ):
+                config.write_text(json.dumps(conflict_cfg))
+                with patch.object(cups_sync, 'run_command') as run_cmd:
+                    self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+                conflict_cmds = [call.args[0] for call in run_cmd.call_args_list]
+                self.assertFalse(any('HP_DeskJet_2700' in cmd or 'hp_deskjet_2700' in cmd for cmd in conflict_cmds))
+                conflict_status = json.loads(status.read_text())
+                self.assertEqual(conflict_status['state'], 'error')
+                self.assertEqual(conflict_status['error'], 'immutable_queue_target_conflict')
 
             # Revising instance.env policy while queue.json also attempts a conflicting rebind still revokes the denied active queue.
             config.write_text(json.dumps({
@@ -374,10 +423,10 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertIn(['lpadmin', '-x', 'HP_DeskJet_2700'], revoked_cmds)
             self.assertFalse(any(cmd[:1] == ['lpadmin'] and 'ipp://192.0.2.30:631/ipp/print' in cmd for cmd in revoked_cmds))
 
-            # Emptying queue.json revokes remaining active queues.
-            config.write_text('{}\n')
+            # Deleting queue.json while HP_2 is still active revokes HP_2 cleanly.
+            config.unlink()
             with patch.object(cups_sync, 'run_command') as run_cmd:
-                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
             self.assertEqual(
                 [call.args[0] for call in run_cmd.call_args_list],
                 [
@@ -386,9 +435,63 @@ class AppliancePackageTest(unittest.TestCase):
                     ['lpadmin', '-x', 'HP_2'],
                 ],
             )
+            missing_status = json.loads(status.read_text())
+            self.assertEqual(missing_status['state'], 'error')
+            self.assertEqual(missing_status['error'], 'missing_bridge_configuration')
+
+            # Emptying queue.json with no active queues leaves unconfigured cleanly.
+            config.write_text('{}\n')
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
+                run_cmd.assert_not_called()
             self.assertEqual(json.loads(status.read_text())['state'], 'unconfigured')
 
-            # Reset managed state for invalid target matrix and env-disable revocation checks.
+            # Partial failure after lpadmin preserves managed tracking for subsequent revocation when rollback fails too.
+            managed.unlink()
+            env_file.write_text(
+                'PRINT_LIVE_ENABLED=true\n'
+                'PRINT_TOPOLOGY_REVIEWED=true\n'
+                'PRINT_DENIED_NETWORKS=127.0.0.0/8,198.51.100.0/24\n'
+            )
+            config.write_text(json.dumps({'queues': {'Partial_Q': 'ipp://192.0.2.25:631/ipp/print'}}))
+
+            def partial_fail(args):
+                if args[0] in ('cupsenable', 'cupsreject', 'cupsdisable', 'lpadmin') and args != ['lpadmin', '-p', 'Partial_Q', '-v', 'ipp://192.0.2.25:631/ipp/print', '-m', 'everywhere']:
+                    if args[0] in ('cupsenable', 'cupsreject'):
+                        raise subprocess.CalledProcessError(1, args)
+
+            with patch.object(cups_sync, 'run_command', side_effect=partial_fail):
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+            env_file.write_text('PRINT_LIVE_ENABLED=false\nPRINT_TOPOLOGY_REVIEWED=true\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n')
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+            self.assertEqual(
+                [call.args[0] for call in run_cmd.call_args_list],
+                [['cupsreject', 'Partial_Q'], ['cupsdisable', 'Partial_Q'], ['lpadmin', '-x', 'Partial_Q']],
+            )
+
+            # Reset managed state for invalid target matrix, numeric queue key, and env-disable revocation checks.
+            managed.unlink()
+            env_file.write_text(
+                'PRINT_LIVE_ENABLED=true\n'
+                'PRINT_TOPOLOGY_REVIEWED=true\n'
+                'PRINT_DENIED_NETWORKS=127.0.0.0/8,198.51.100.0/24\n'
+                'PRINT_DENIED_HOSTS=192.0.2.20\n'
+            )
+            config.write_text(json.dumps({'queues': {'0': 'ipp://192.0.2.40:631/ipp/print'}}))
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
+            self.assertEqual(
+                [call.args[0] for call in run_cmd.call_args_list],
+                [
+                    ['lpadmin', '-p', '0', '-v', 'ipp://192.0.2.40:631/ipp/print', '-m', 'everywhere'],
+                    ['cupsaccept', '0'],
+                    ['cupsenable', '0'],
+                ],
+            )
+            config.write_text('{}\n')
+            with patch.object(cups_sync, 'run_command'):
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
             managed.unlink()
             for bad in (
                 {'queues': {'../bad': 'ipp://192.0.2.20:631/ipp/print'}},

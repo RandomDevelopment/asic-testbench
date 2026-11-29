@@ -3,7 +3,7 @@ Description=Synchronize ASIC Testbench local CUPS printer bridge
 After=cups.service testbench.service
 Wants=cups.service
 RequiresMountsFor=/var/lib/testbench
-ConditionPathExists=/var/lib/testbench/instance/printer-bridge/queue.json
+ConditionPathIsDirectory=/var/lib/testbench/instance/printer-bridge
 
 [Service]
 Type=oneshot

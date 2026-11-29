@@ -181,10 +181,12 @@ alone cannot enable live printing on standalone Compose. On packaged
 and configures `PRINT_DENIED_NETWORKS` (and optional `PRINT_DENIED_HOSTS`) in
 `instance.env`. Editing `instance.env` triggers `testbench-cups-sync.path` to
 re-validate active bridge queues and immediately reject/disable/delete any CUPS
-queue whose target becomes denied or when live printing is turned off. Bridge
-queue names are immutable once bound to a target URI; choose a new queue name
-when configuring a replacement printer. Keep deployment changes separate from
-browser printer setup and follow the
+queue whose target becomes denied or when live printing is turned off; once
+there is no active bench run or unfinished final pause, run `systemctl restart
+testbench.service` so `web`, `worker`, and `scheduler` recreate with the updated
+`PRINT_*` environment variables. Bridge queue names are immutable once bound to
+a target URI (including case variations); choose a new queue name when configuring
+a replacement printer. Keep deployment changes separate from browser printer setup and follow the
 [protected-producer review procedure](ci-gate.md) for Compose changes.
 Do not broaden the database or web container's network as an incidental print fix.
 

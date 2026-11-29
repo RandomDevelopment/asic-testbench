@@ -2,6 +2,7 @@
 
 namespace Tests\Database;
 
+use App\Application\AppliancePrinterBridge;
 use App\Application\Observations;
 use App\Application\Printing;
 use App\Application\ReportArtifacts;
@@ -384,6 +385,11 @@ class PrintingTest extends TestCase
                 ->set('bridgeTargetUri', 'ipp://192.0.2.30:631/ipp/print')
                 ->call('saveBridge')
                 ->assertHasErrors('bridgeQueue');
+            Livewire::actingAs($admin)->test(Printers::class)
+                ->set('bridgeQueue', 'hp_deskjet_2700')
+                ->set('bridgeTargetUri', 'ipp://192.0.2.30:631/ipp/print')
+                ->call('saveBridge')
+                ->assertHasErrors('bridgeQueue');
             $queuedAfterConflict = json_decode((string) file_get_contents($queueFile), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame(['queues' => ['HP_DeskJet_2700' => 'ipp://192.0.2.20:631/ipp/print']], $queuedAfterConflict);
             self::assertSame(1, DB::table('printers')->count());
@@ -403,6 +409,41 @@ class PrintingTest extends TestCase
             ], $queuedTwo);
             self::assertSame(2, DB::table('printers')->count());
             self::assertTrue(DB::table('printers')->where('uri', 'ipp://172.30.88.1:631/printers/HP_DeskJet_2700_2')->exists());
+
+            // Numeric queue name '0' must stay a JSON object in queue.json and preserve string key '0' across status reads.
+            $numericDir = sys_get_temp_dir().'/tb-cups-num-'.bin2hex(random_bytes(6));
+            mkdir($numericDir, 0700, true);
+            $numQueue = $numericDir.'/queue.json';
+            $numStatus = $numericDir.'/status.json';
+            file_put_contents($numQueue, "{}\n");
+            file_put_contents($numStatus, json_encode(['state' => 'unconfigured', 'queue' => null, 'target_uri' => null, 'queues' => (object) [], 'error' => null])."\n");
+            try {
+                config([
+                    'appliance.printer_bridge' => $numQueue,
+                    'appliance.printer_bridge_status' => $numStatus,
+                ]);
+                Livewire::actingAs($admin)->test(Printers::class)
+                    ->set('bridgeName', 'Numeric zero printer')
+                    ->set('bridgeQueue', '0')
+                    ->set('bridgeTargetUri', 'ipp://192.0.2.40:631/ipp/print')
+                    ->call('saveBridge')
+                    ->assertHasNoErrors()
+                    ->assertSee('CUPS queue 0')
+                    ->assertSee('pending');
+                self::assertSame('{"queues":{"0":"ipp://192.0.2.40:631/ipp/print"}}', trim((string) file_get_contents($numQueue)));
+                $bridgeStatus = app(AppliancePrinterBridge::class)->status();
+                self::assertSame('0', $bridgeStatus['queue']);
+                self::assertSame('ipp://192.0.2.40:631/ipp/print', $bridgeStatus['target_uri']);
+                Livewire::actingAs($admin)->test(Printers::class)
+                    ->set('bridgeQueue', '0')
+                    ->set('bridgeTargetUri', 'ipp://192.0.2.41:631/ipp/print')
+                    ->call('saveBridge')
+                    ->assertHasErrors('bridgeQueue');
+            } finally {
+                @unlink($numQueue);
+                @unlink($numStatus);
+                @rmdir($numericDir);
+            }
         } finally {
             @unlink($queueFile);
             @unlink($statusFile);

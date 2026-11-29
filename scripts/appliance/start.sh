@@ -40,7 +40,7 @@ if status.exists():
     try:
         existing_state = json.loads(status.read_bytes()).get('state', '')
     except (OSError, ValueError, AttributeError):
-        existing_state = ''
+        existing_state = 'recovery_required'
 compose=p/'compose.json'
 if compose.exists() and existing_state not in ('activating', 'rolling_back', 'backing_up', 'recovery_required'):
     document=json.loads(compose.read_bytes())
@@ -182,7 +182,7 @@ if path.is_file():
 PYROLES
 )
   if (( ${#roles[@]} )); then
-    "${compose[@]}" stop "${roles[@]}" || true
+    "${compose[@]}" stop "${roles[@]}"
   fi
 }
 compose=(docker compose --env-file "$instance/instance.env" -f "$instance/compose.json")
@@ -191,14 +191,20 @@ if [[ "$state" == 'activating' || "$state" == 'rolling_back' || "$state" == 'bac
   stop_app_services
 fi
 if [[ "$state" == 'activating' || "$state" == 'rolling_back' ]]; then
-  if [[ -f /usr/lib/testbench-release/update.py ]]; then
-    "${compose[@]}" up -d --wait --wait-timeout 900 database
-    python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
+  if [[ ! -f /usr/lib/testbench-release/update.py ]]; then
+    echo 'Appliance update helper is missing during interrupted update; refusing startup.' >&2
+    /usr/local/sbin/testbench-console
+    exit 1
   fi
+  "${compose[@]}" up -d --wait --wait-timeout 900 database
+  python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
 elif [[ "$state" == 'backing_up' ]]; then
-  if [[ -f /usr/lib/testbench-release/update.py ]]; then
-    python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
+  if [[ ! -f /usr/lib/testbench-release/update.py ]]; then
+    echo 'Appliance update helper is missing during interrupted backup; refusing startup.' >&2
+    /usr/local/sbin/testbench-console
+    exit 1
   fi
+  python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
 fi
 state="$(update_state)"
 if [[ "$state" == 'recovery_required' ]]; then
@@ -206,6 +212,11 @@ if [[ "$state" == 'recovery_required' ]]; then
   echo 'Appliance update requires inspection before starting application services.' >&2
   /usr/local/sbin/testbench-console
   exit 0
+elif [[ "$state" == 'activating' || "$state" == 'rolling_back' || "$state" == 'backing_up' ]]; then
+  stop_app_services
+  echo 'Appliance update recovery did not resolve; refusing startup.' >&2
+  /usr/local/sbin/testbench-console
+  exit 1
 fi
 "${compose[@]}" up -d --wait --wait-timeout 900 database web
 "${compose[@]}" exec -T web php artisan config:clear
