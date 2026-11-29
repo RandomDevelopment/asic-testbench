@@ -38,6 +38,18 @@ MIGRATIONS_MAP_PROBE = (
     "foreach ($files as $p) { $map[basename($p)] = hash_file('sha256', $p); }"
     "echo json_encode($map, JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT);"
 )
+INCOMING_MIGRATIONS_PROBE = (
+    "$files = glob('/workspace/database/migrations/*.php') ?: [];"
+    "sort($files, SORT_STRING);"
+    "$map = [];"
+    "foreach ($files as $p) { $map[basename($p)] = hash_file('sha256', $p); }"
+    "$policyPath = '/workspace/config/automatic-update-migrations.json';"
+    "$policy = null;"
+    "if (is_file($policyPath) && ! is_link($policyPath)) {"
+    " $policy = json_decode((string) file_get_contents($policyPath), true);"
+    "}"
+    "echo json_encode(['migrations' => (object) $map, 'policy' => $policy], JSON_THROW_ON_ERROR);"
+)
 DUMP_NAME = re.compile(r'^[A-Za-z0-9._-]+$')
 PRE_UPDATE_DUMP = 'pre-update.sql.gz'
 
@@ -91,6 +103,33 @@ def parse_migrations_map(raw):
         require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9._-]+\.php', name) is not None)
         digest(sha)
     return mapping
+
+
+def parse_incoming_migrations_probe(raw):
+    payload = decode(raw)
+    require(isinstance(payload, dict) and set(payload) == {'migrations', 'policy'})
+    mapping = payload['migrations']
+    require(isinstance(mapping, dict))
+    for name, sha in mapping.items():
+        require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9._-]+\.php', name) is not None)
+        digest(sha)
+    return mapping, payload['policy']
+
+
+def has_reviewed_additive_migrations(added, policy):
+    if not added:
+        return True
+    if not isinstance(policy, dict) or type(policy.get('schema_version')) is not int or policy['schema_version'] != 1:
+        return False
+    entries = policy.get('migrations')
+    if not isinstance(entries, dict):
+        return False
+    for name, sha in added.items():
+        entry = entries.get(name)
+        if (not isinstance(entry, dict) or set(entry) != {'sha256', 'classification'}
+                or entry.get('sha256') != sha or entry.get('classification') != 'additive'):
+            return False
+    return True
 
 
 def migrations_digest(mapping):
@@ -281,7 +320,7 @@ class Updater:
             raise
         verify_gzip_dump(path)
 
-    def restore_database(self, path):
+    def restore_database(self, path, timeout=240):
         LOG.info('Verifying and restoring pre-update MariaDB dump')
         verify_gzip_dump(path)
         execute(self.compose + [
@@ -291,7 +330,7 @@ class Updater:
             '--execute="DROP DATABASE IF EXISTS \\`$MARIADB_DATABASE\\`; '
             'CREATE DATABASE \\`$MARIADB_DATABASE\\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"',
         ])
-        deadline = time.monotonic() + 240
+        deadline = time.monotonic() + timeout
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(descriptor, 'rb') as raw_stream, gzip.GzipFile(fileobj=raw_stream, mode='rb') as gz_stream:
             process = subprocess.Popen(
@@ -305,17 +344,35 @@ class Updater:
                 start_new_session=True,
             )
             try:
-                try:
-                    while chunk := gz_stream.read(65536):
-                        if time.monotonic() >= deadline:
+                fd = process.stdin.fileno()
+                os.set_blocking(fd, False)
+                while chunk := gz_stream.read(65536):
+                    view = memoryview(chunk)
+                    offset = 0
+                    while offset < len(view):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
                             raise TimeoutError('mariadb_restore_timed_out')
-                        process.stdin.write(chunk)
-                    process.stdin.close()
-                except BrokenPipeError:
-                    pass
+                        _, writable, _ = select.select([], [fd], [], min(5.0, remaining))
+                        if not writable:
+                            continue
+                        try:
+                            written = os.write(fd, view[offset:])
+                        except BlockingIOError:
+                            continue
+                        except BrokenPipeError as error:
+                            raise RuntimeError('mariadb_restore_broken_pipe') from error
+                        if written == 0:
+                            raise RuntimeError('mariadb_restore_broken_pipe')
+                        offset += written
+                process.stdin.close()
                 remaining = deadline - time.monotonic()
                 require(remaining > 0 and process.wait(timeout=remaining) == 0)
             except Exception:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
                 if process.poll() is None:
                     try:
                         os.killpg(process.pid, signal.SIGKILL)
@@ -332,8 +389,11 @@ class Updater:
         execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'view:clear'])
 
     def finish(self, state, **values):
-        # Persist completion before releasing maintenance so interruption cannot restart images without it.
+        # Persist completion before deleting rollback artifacts or releasing maintenance.
         self.record(state='release_pending', completion_state=state, **values)
+        dump = self.instance / PRE_UPDATE_DUMP
+        dump.unlink(missing_ok=True)
+        dump.with_suffix('.tmp').unlink(missing_ok=True)
         try:
             self.command('release')
             self.record(state=state)
@@ -353,20 +413,19 @@ class Updater:
                 self.restore_database(dump_path)
             self.restart()
             self.health(self.state['version'], self.state.get('source_sha'))
-            if isinstance(dump_name, str) and DUMP_NAME.fullmatch(dump_name) is not None:
-                (self.instance / dump_name).unlink(missing_ok=True)
             self.finish('rolled_back', error='candidate_activation_failed',
                         failed_manifest=self.state.get('candidate_manifest'),
                         migrations_applied=False, pre_update_dump=None)
         except Exception:
             self.record(state='recovery_required', error='rollback_failed_maintenance_held')
 
-    def run(self):
-        with self.preferences() as preferences:
-            pending = self.state.get('post_update_pending')
-            if pending and preferences.get('acknowledged_revision') == pending:
-                self.record(post_update_pending=None)
-                LOG.info('Cleared acknowledged post-update wizard flag for %s', pending)
+    def run(self, recover_only=False):
+        if not recover_only:
+            with self.preferences() as preferences:
+                pending = self.state.get('post_update_pending')
+                if pending and preferences.get('acknowledged_revision') == pending:
+                    self.record(post_update_pending=None)
+                    LOG.info('Cleared acknowledged post-update wizard flag for %s', pending)
         if self.state['state'] == 'backing_up':
             self.record(state='recovery_required', error='interrupted_backup_maintenance_held')
             return
@@ -385,6 +444,8 @@ class Updater:
                 self.finish('waiting_idle', error=None)
             else:
                 self.record(state='waiting_idle', error=None)
+            return
+        if recover_only:
             return
         if not self.enabled():
             self.record(state='disabled', error=None, available_version=None, available_revision=None)
@@ -422,16 +483,21 @@ class Updater:
         try:
             LOG.info('Checking installed migration files')
             current_migrations = parse_migrations_map(execute(self.compose + ['exec', '-T', 'web', 'php', '-r', MIGRATIONS_MAP_PROBE]))
-            current_digest = migrations_digest(current_migrations)
             LOG.info('Verifying and loading application OCI image')
             web_image = load_image(candidate / 'web.oci', 'sha256:' + manifest['image_sha256'])
-            incoming_migrations = parse_migrations_map(execute(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'php', web_image, '-r', MIGRATIONS_MAP_PROBE]))
+            incoming_migrations, incoming_policy = parse_incoming_migrations_probe(
+                execute(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'php', web_image, '-r', INCOMING_MIGRATIONS_PROBE])
+            )
             incoming_digest = migrations_digest(incoming_migrations)
             require(incoming_digest == manifest['migrations_sha256'])
             if any(incoming_migrations.get(name) != sha for name, sha in current_migrations.items()):
                 self.record(state='rejected', error='destructive_migration_rejected')
                 return
-            needs_migration = current_digest != incoming_digest
+            added_migrations = {name: sha for name, sha in incoming_migrations.items() if name not in current_migrations}
+            if not has_reviewed_additive_migrations(added_migrations, incoming_policy):
+                self.record(state='rejected', error='unclassified_migration_rejected')
+                return
+            needs_migration = bool(added_migrations)
             images = {'web': web_image}
             if manifest.get('schema_version', 1) == 2:
                 images['observation-agent'] = load_image(candidate / 'observation-agent.oci', 'sha256:' + manifest['images']['observation-agent'])
@@ -470,7 +536,7 @@ class Updater:
                 if preferences.get('automatic') is not True:
                     aborted_disabled = True
                 else:
-                    self.record(state='activating', migrations_applied=False,
+                    self.record(state='activating', migrations_applied=needs_migration,
                                 pre_update_dump=PRE_UPDATE_DUMP if needs_migration else None)
                     save(self.instance / 'compose.json', document)
             if aborted_disabled:
@@ -483,7 +549,6 @@ class Updater:
             if needs_migration:
                 LOG.info('Starting web container and running forward database migrations')
                 execute(self.compose + ['up', '-d', '--wait', '--wait-timeout', '180', 'web'])
-                self.record(migrations_applied=True)
                 execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'config:clear'])
                 execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'migrate', '--force'])
                 execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'view:clear'])
@@ -493,8 +558,6 @@ class Updater:
             else:
                 self.restart()
             self.health(manifest['version'], manifest['source_sha'])
-            if needs_migration:
-                dump_path.unlink(missing_ok=True)
             self.finish('current', version=manifest['version'], sequence=manifest['sequence'],
                         source_sha=manifest['source_sha'], error=None, post_update_pending=manifest['source_sha'],
                         migrations_applied=False, pre_update_dump=None)
@@ -545,12 +608,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--instance', type=Path, default=Path('/var/lib/testbench/instance'))
     parser.add_argument('--health-url', default='http://127.0.0.1/health')
+    parser.add_argument('--recover-only', action='store_true')
     args = parser.parse_args()
     logging.Formatter.converter = time.gmtime
     logging.basicConfig(level=logging.INFO, format='%(asctime)sZ %(levelname)s %(message)s', datefmt='%Y-%m-%dT%H:%M:%S')
     with (args.instance / 'updater.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        Updater(args.instance, args.health_url).run()
+        flags = fcntl.LOCK_EX if args.recover_only else (fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, flags)
+        Updater(args.instance, args.health_url).run(recover_only=args.recover_only)
 
 
 if __name__ == '__main__':

@@ -38,8 +38,8 @@ class DebugLogsTest(unittest.TestCase):
             }))
             bench_dir = root / 'bench-config'
             bench_dir.mkdir()
-            vnish_pw = 'synthetic-vnish-bench-pass'
-            pool_secret = 'synthetic-pool-secret-pass'
+            vnish_pw = 'vn7#p!x'
+            pool_secret = 'p00l!x9'
             (bench_dir / 'config.json').write_text(json.dumps({
                 'password': vnish_pw,
                 'pool_secrets': {'pool:primary': pool_secret},
@@ -75,7 +75,7 @@ class DebugLogsTest(unittest.TestCase):
                     self.assertIn(role, roles)
                     return (f'{role} marker\nexport RANDOM_ENV=environment-value-fixture\n'
                             f'key seen as {quote(app_key, safe="")}\nformatted {escaped_key}\n'
-                            f'vnish={vnish_pw} pool={pool_secret}\n'
+                            f'unlabeled bench diagnostic line {vnish_pw} and {pool_secret}\n'
                             '{"password":"quoted multi word secret"}\nhttps://user:url-secret@fixture.invalid/\n'
                             '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----\n').encode(), 'collected'
                 self.assertIn('65534:65534', command)
@@ -83,8 +83,9 @@ class DebugLogsTest(unittest.TestCase):
                 return (b'truncated partial credential\nLaravel marker\nCookie: session=unrelated-cookie-secret\n'
                         b'#2 /app/Test.php(1): login("stack-password-fixture")\n'), 'truncated'
 
-            with patch.object(debug_logs, 'capture', side_effect=capture):
+            with patch.object(debug_logs, 'capture', side_effect=capture), patch.object(debug_logs.fcntl, 'flock', wraps=debug_logs.fcntl.flock) as flock_spy:
                 debug_logs.collect(root, build, destination, root)
+                flock_spy.assert_called()
 
             with tarfile.open(destination) as archive:
                 expected = {'journal/current-boot.log', 'journal/previous-boots.log', 'journal/units.log',

@@ -33,15 +33,25 @@ final class VnishBenchConfig
         return is_array($stored) ? self::stringMap($stored) : [];
     }
 
-    public static function network(): string
+    /** @return list<string> */
+    public static function networks(): array
     {
         $configured = getenv('VNISH_BENCH_NETWORK');
-        if (is_string($configured) && $configured !== '') {
-            return $configured;
+        if (is_string($configured) && trim($configured) !== '') {
+            return self::cleanList(explode(',', $configured));
         }
-        $stored = self::read()['bench_network'] ?? '';
+        $storedConfig = self::read();
+        $stored = $storedConfig['bench_networks'] ?? $storedConfig['bench_network'] ?? null;
+        if (is_string($stored)) {
+            return self::cleanList(explode(',', $stored));
+        }
 
-        return is_string($stored) ? $stored : '';
+        return is_array($stored) ? self::cleanList($stored) : [];
+    }
+
+    public static function network(): string
+    {
+        return implode(', ', self::networks());
     }
 
     /** @return list<string> */

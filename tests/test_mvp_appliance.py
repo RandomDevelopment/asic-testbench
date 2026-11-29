@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -29,12 +30,29 @@ class AppliancePackageTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Composer lock does not match'):
                 mvp.verify_web_image('image-id', version)
 
-    def prepare_instance(self, instance):
+    def create_host_bridge_root(self, host_root):
+        (host_root / 'usr/sbin').mkdir(parents=True, exist_ok=True)
+        (host_root / 'usr/sbin/cupsd').write_text('')
+        (host_root / 'usr/sbin/lpadmin').write_text('')
+        (host_root / 'usr/lib/testbench-release').mkdir(parents=True, exist_ok=True)
+        (host_root / 'usr/lib/testbench-release/cups-sync.py').write_text('')
+        (host_root / 'etc/cups').mkdir(parents=True, exist_ok=True)
+        (host_root / 'etc/cups/cupsd.conf').write_text('Allow 172.30.88.0/24\n')
+        (host_root / 'etc/nftables.conf').write_text('ip daddr 172.30.88.1 tcp dport 631 accept;\n')
+        wants = host_root / 'etc/systemd/system/multi-user.target.wants'
+        wants.mkdir(parents=True, exist_ok=True)
+        (wants / 'testbench-cups-sync.path').write_text('')
+
+    def prepare_instance(self, instance, host_root=None):
+        if host_root is None:
+            host_root = instance.parent / 'host-root'
+            self.create_host_bridge_root(host_root)
         source = (APPLIANCE_DIR / 'start.sh').read_text()
         configuration = source.split('# Bundled images', 1)[0]
         configuration = configuration.replace('cd /opt/testbench', 'cd ' + str(instance.parent))
         configuration = configuration.replace('/var/lib/testbench/instance', str(instance))
-        subprocess.run(['bash', '-e'], input=configuration, text=True, check=True)
+        subprocess.run(['bash', '-e'], input=configuration, text=True, check=True,
+                       env={**os.environ, 'TESTBENCH_HOST_ROOT': str(host_root)})
 
     def web_mounts(self, instance):
         return [
@@ -121,6 +139,76 @@ class AppliancePackageTest(unittest.TestCase):
                 self.assertEqual(upgraded['services'][role]['networks'], ['application', 'printer-egress'])
             self.assertEqual(upgraded['services']['web']['volumes'], self.web_mounts(instance))
 
+    def test_legacy_instance_without_host_cups_does_not_advertise_printer_bridge(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            instance = root / 'instance'
+            instance.mkdir()
+            empty_host = root / 'old-host'
+            empty_host.mkdir()
+            (instance / 'instance.env').write_text('APP_KEY=retained-instance-key\n')
+            document = {'services': {role: {'image': 'retained-image'} for role in ['web', 'worker', 'scheduler']}}
+            (instance / 'compose.json').write_text(json.dumps(document))
+            self.prepare_instance(instance, host_root=empty_host)
+            self.assertFalse((instance / 'printer-bridge').exists())
+            upgraded = json.loads((instance / 'compose.json').read_bytes())
+            self.assertNotIn('printer-egress', upgraded.get('networks', {}))
+            self.assertNotIn(f'{instance}/printer-bridge:/run/testbench-printer:rw', upgraded['services']['web']['volumes'])
+
+    def test_start_sh_runs_boot_recovery_before_migrations_and_skips_compose_rewrite_during_activating(self):
+        source = (APPLIANCE_DIR / 'start.sh').read_text()
+        for final_state, expect_migrate in (('rolled_back', True), ('recovery_required', False)):
+            with self.subTest(final_state=final_state), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                instance = root / 'instance'
+                instance.mkdir()
+                host_root = root / 'host'
+                self.create_host_bridge_root(host_root)
+                (instance / 'instance.env').write_text('APP_KEY=k\n')
+                (instance / 'images-loaded').write_text('')
+                candidate = {'services': {role: {'image': 'candidate-image'} for role in ('web', 'worker', 'scheduler')}}
+                (instance / 'compose.json').write_text(json.dumps(candidate))
+                (instance / 'update-status.json').write_text(json.dumps({'state': 'activating'}))
+                self.prepare_instance(instance, host_root=host_root)
+                self.assertEqual(json.loads((instance / 'compose.json').read_text()), candidate)
+
+                bin_dir = root / 'bin'
+                bin_dir.mkdir()
+                log_file = root / 'calls.log'
+                docker_bin = bin_dir / 'docker'
+                docker_bin.write_text(f'#!/bin/bash\necho "docker $*" >> {json.dumps(str(log_file))}\n')
+                docker_bin.chmod(0o755)
+                fake_update = root / 'fake-update.py'
+                fake_update.write_text(
+                    'import json, pathlib, sys\n'
+                    f'with open({json.dumps(str(log_file))}, "a") as f:\n'
+                    '    f.write("update " + " ".join(sys.argv[1:]) + "\\n")\n'
+                    f'p = pathlib.Path({json.dumps(str(instance / "update-status.json"))})\n'
+                    f'p.write_text(json.dumps({{"state": {json.dumps(final_state)}}}))\n'
+                )
+                fake_console = root / 'fake-console'
+                fake_console.write_text(f'#!/bin/bash\necho "console" >> {json.dumps(str(log_file))}\n')
+                fake_console.chmod(0o755)
+
+                script = source
+                script = script.replace('cd /opt/testbench', 'cd ' + str(root))
+                script = script.replace('/var/lib/testbench/instance', str(instance))
+                script = script.replace('/usr/lib/testbench-release/update.py', str(fake_update))
+                script = script.replace('/usr/local/sbin/testbench-console', str(fake_console))
+                subprocess.run(['bash', '-e'], input=script, text=True, check=True,
+                               env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root)})
+
+                calls = log_file.read_text().splitlines()
+                self.assertIn('--recover-only', calls[1])
+                self.assertIn('database', calls[0])
+                if expect_migrate:
+                    recover_idx = next(i for i, line in enumerate(calls) if '--recover-only' in line)
+                    migrate_idx = next(i for i, line in enumerate(calls) if 'migrate --force' in line)
+                    self.assertLess(recover_idx, migrate_idx)
+                else:
+                    self.assertFalse(any('migrate --force' in line for line in calls))
+                    self.assertIn('console', calls)
+
     def test_packager_installs_bounded_persistent_journal_and_debug_timer(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -143,6 +231,13 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertIn('Listen 0.0.0.0:631', cupsd)
             self.assertIn('Allow 172.30.88.0/24', cupsd)
             self.assertIn('DefaultEncryption Never', cupsd)
+            self.assertIn('<Location /jobs>', cupsd)
+            self.assertIn('<Limit Print-Job Get-Printer-Attributes Get-Job-Attributes Cancel-Job>', cupsd)
+            self.assertNotIn('Order deny,allow', cupsd)
+            self.assertNotIn('CUPS-Get-Document', cupsd)
+            policy_section = cupsd.split('<Policy default>', 1)[1]
+            self.assertIn('JobPrivateAccess all', policy_section)
+            self.assertNotIn('172.30.88.0/24', policy_section.split('<Limit All>', 1)[1])
             self.assertTrue((root / 'usr/lib/testbench-release/cups-sync.py').is_file())
             self.assertTrue((root / 'etc/systemd/system/testbench-cups-sync.service').is_file())
             self.assertTrue((root / 'etc/systemd/system/testbench-cups-sync.path').is_file())
@@ -156,15 +251,22 @@ class AppliancePackageTest(unittest.TestCase):
             root = Path(temporary)
             config = root / 'queue.json'
             status = root / 'status.json'
+            env_file = root / 'instance.env'
+            env_file.write_text(
+                'PRINT_LIVE_ENABLED=true\n'
+                'PRINT_TOPOLOGY_REVIEWED=true\n'
+                'PRINT_DENIED_NETWORKS=127.0.0.0/8,198.51.100.0/24\n'
+                'PRINT_DENIED_HOSTS=192.0.2.99\n'
+            )
             config.write_text('{}\n')
             with patch.object(cups_sync, 'run_command') as run_cmd:
-                self.assertEqual(cups_sync.sync(config, status), 0)
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
                 run_cmd.assert_not_called()
             self.assertEqual(json.loads(status.read_text())['state'], 'unconfigured')
 
             config.write_text(json.dumps({'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:631/ipp/print'}))
             with patch.object(cups_sync, 'run_command') as run_cmd:
-                self.assertEqual(cups_sync.sync(config, status), 0)
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
             self.assertEqual(
                 [call.args[0] for call in run_cmd.call_args_list],
                 [
@@ -182,6 +284,8 @@ class AppliancePackageTest(unittest.TestCase):
                 {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://127.0.0.1:631/ipp/print'},
                 {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://169.254.1.10:631/ipp/print'},
                 {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://172.30.88.1:631/printers/HP_DeskJet_2700'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://198.51.100.10:631/ipp/print'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.99:631/ipp/print'},
                 {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://printer.local:631/ipp/print'},
                 {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://user:pass@192.0.2.20:631/ipp/print'},
                 {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:3306/ipp/print'},
@@ -189,14 +293,26 @@ class AppliancePackageTest(unittest.TestCase):
             ):
                 config.write_text(json.dumps(bad))
                 with patch.object(cups_sync, 'run_command') as run_cmd:
-                    self.assertEqual(cups_sync.sync(config, status), 1)
+                    self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+                    run_cmd.assert_not_called()
+                self.assertEqual(json.loads(status.read_text())['state'], 'error')
+
+            config.write_text(json.dumps({'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:631/ipp/print'}))
+            for bad_env in (
+                'PRINT_LIVE_ENABLED=false\nPRINT_TOPOLOGY_REVIEWED=true\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n',
+                'PRINT_LIVE_ENABLED=true\nPRINT_TOPOLOGY_REVIEWED=false\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n',
+                'PRINT_LIVE_ENABLED=true\nPRINT_TOPOLOGY_REVIEWED=true\n',
+            ):
+                env_file.write_text(bad_env)
+                with patch.object(cups_sync, 'run_command') as run_cmd:
+                    self.assertEqual(cups_sync.sync(config, status, env_file), 1)
                     run_cmd.assert_not_called()
                 self.assertEqual(json.loads(status.read_text())['state'], 'error')
 
             config.unlink()
             config.symlink_to(status)
             with patch.object(cups_sync, 'run_command') as run_cmd:
-                self.assertEqual(cups_sync.sync(config, status), 1)
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
                 run_cmd.assert_not_called()
 
     def test_descriptor_has_disk_and_resources_but_no_fixed_mac(self):

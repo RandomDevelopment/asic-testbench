@@ -7,13 +7,13 @@ The timed bench supports plain Antminer S21 and S19j Pro miners that identify th
 1. In Settings, select the site and timezone, configure the reviewed miner network, and name the physical bench slots.
 2. In Profiles, publish and select a version of the MegaMiner profile with three pool entries. End each worker template in `{{miner}}`. Bench substitutes the verified MAC in lowercase without separators. Use a `pool:name` secret reference for each pool password that differs from `x`.
 3. On the OVA appliance, open **Printers > Local CUPS printer bridge**, leave the default `HP_DeskJet_2700` display and queue name or set a custom queue name, and enter the LAN printer's IPP-Everywhere URI (such as `ipp://192.0.2.20:631/ipp/print`, replacing with your printer's literal IPv4 address). Saving writes `/run/testbench-printer/queue.json`, syncs the local CUPS queue, and registers `ipp://172.30.88.1:631/printers/<queue>` automatically. For standalone Compose deployments, configure an external CUPS queue `HP_DeskJet_2700` and complete the [live IPP topology and credential setup](../development/printing.md#live-configuration-and-credentials).
-4. On the OVA appliance, open **Bench settings > Miner network > Live bench credentials and admission** to set the write-only VNish unlock password, `pool:name` secret values, `bench_network`, and `denied_networks` in `/run/testbench-bench/config.json`; changes apply immediately without container restarts. On standalone Compose deployments (or to override the appliance config file with non-empty values), set the private environment variables below:
+4. On the OVA appliance, open **Bench settings > Miner network > Live bench credentials and admission** to set the write-only VNish unlock password, `pool:name` secret values, comma-separated `bench_network` CIDRs, and `denied_networks` in `/run/testbench-bench/config.json`; changes apply immediately without container restarts and are blocked while an active or unverified-stop run exists. Every non-empty saved password or pool secret in `config.json` is redacted in the appliance debug-log export. On standalone Compose deployments (or to override the appliance config file with non-empty values), set the private environment variables below:
 
    | Variable | Value |
    | --- | --- |
    | `TESTBENCH_LIVE_ENABLED` | `true` for live reads |
    | `TESTBENCH_BENCH_ENABLED` | `true` to enable timed bench controls |
-   | `VNISH_BENCH_NETWORK` | One dedicated private IPv4 CIDR. The agent independently checks this network on every request. |
+   | `VNISH_BENCH_NETWORK` | One or more comma-separated dedicated private IPv4 CIDRs. The agent independently checks these networks on every request. |
    | `VNISH_BENCH_DENIED_NETWORKS` | Comma-separated CIDRs for the gateway, management, appliance and other excluded networks. |
    | `VNISH_BENCH_PASSWORD` | The unlock password for the dedicated bench miners. |
    | `VNISH_POOL_SECRETS` | A JSON object that maps configured `pool:name` references to their passwords. Omit when no references are used. |

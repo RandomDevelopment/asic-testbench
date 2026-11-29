@@ -10,4 +10,4 @@ Type=oneshot
 UMask=0022
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/bin/python3 -B /usr/lib/testbench-release/cups-sync.py
+ExecStart=/usr/bin/python3 -B /usr/lib/testbench-release/cups-sync.py --env-file=/var/lib/testbench/instance/instance.env

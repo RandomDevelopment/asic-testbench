@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Domain\BenchTiming;
+use App\Domain\DiscoveryScope;
 use App\Infrastructure\MinerAgent\VnishBench;
 use App\Infrastructure\MinerAgent\VnishBenchConfig;
 use App\Infrastructure\MinerAgent\VnishReadback;
@@ -178,24 +179,31 @@ class VnishBenchTest extends TestCase
             file_put_contents($configPath, json_encode([
                 'password' => 'file-bench-pw',
                 'pool_secrets' => ['pool:primary' => 'file-pool-pw'],
-                'bench_network' => '192.0.2.0/28',
+                'bench_network' => '192.0.2.10/31, 192.0.2.12/30',
                 'denied_networks' => ['127.0.0.0/8', '172.30.88.0/24'],
             ], JSON_THROW_ON_ERROR));
             putenv('TESTBENCH_BENCH_CONFIG='.$configPath);
 
             self::assertSame('file-bench-pw', VnishBenchConfig::password());
             self::assertSame(['pool:primary' => 'file-pool-pw'], VnishBenchConfig::poolSecrets());
-            self::assertSame('192.0.2.0/28', VnishBenchConfig::network());
+            self::assertSame('192.0.2.10/31, 192.0.2.12/30', VnishBenchConfig::network());
+            self::assertSame(['192.0.2.10/31', '192.0.2.12/30'], VnishBenchConfig::networks());
             self::assertSame(['127.0.0.0/8', '172.30.88.0/24'], VnishBenchConfig::deniedNetworks());
 
             putenv('VNISH_BENCH_PASSWORD=env-bench-pw');
             putenv('VNISH_POOL_SECRETS='.json_encode(['pool:primary' => 'env-pool-pw'], JSON_THROW_ON_ERROR));
-            putenv('VNISH_BENCH_NETWORK=198.51.100.0/24');
+            putenv('VNISH_BENCH_NETWORK=198.51.100.0/24, 203.0.113.4/30');
             putenv('VNISH_BENCH_DENIED_NETWORKS=10.0.0.0/8, 169.254.0.0/16');
             self::assertSame('env-bench-pw', VnishBenchConfig::password());
             self::assertSame(['pool:primary' => 'env-pool-pw'], VnishBenchConfig::poolSecrets());
-            self::assertSame('198.51.100.0/24', VnishBenchConfig::network());
+            self::assertSame('198.51.100.0/24, 203.0.113.4/30', VnishBenchConfig::network());
+            self::assertSame(['198.51.100.0/24', '203.0.113.4/30'], VnishBenchConfig::networks());
             self::assertSame(['10.0.0.0/8', '169.254.0.0/16'], VnishBenchConfig::deniedNetworks());
+
+            self::assertSame(['192.0.2.21/32'], (new DiscoveryScope('192.0.2.21', 30000))->cidrs());
+            self::assertSame(['192.0.2.0/28'], (new DiscoveryScope('192.0.2.0/28', 30000))->cidrs());
+            self::assertSame(['192.0.2.10/31', '192.0.2.12/30', '192.0.2.16/30', '192.0.2.20/32'], (new DiscoveryScope('192.0.2.10-192.0.2.20', 30000))->cidrs());
+            self::assertSame(['0.0.0.0/0'], (new DiscoveryScope('0.0.0.0/0', 30000))->cidrs());
 
             foreach (['VNISH_BENCH_PASSWORD', 'VNISH_POOL_SECRETS', 'VNISH_BENCH_NETWORK', 'VNISH_BENCH_DENIED_NETWORKS'] as $name) {
                 putenv($name.'=');

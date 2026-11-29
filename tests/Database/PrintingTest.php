@@ -311,7 +311,30 @@ class PrintingTest extends TestCase
                 ->assertForbidden();
 
             $admin = $this->operator(true);
-            foreach (['ipp://127.0.0.1:631/ipp/print', 'ipp://172.30.88.1:631/printers/HP_DeskJet_2700', 'ipp://printer.local:631/ipp/print', 'ipp://192.0.2.20:631/ipp/print?bad=1'] as $badUri) {
+            config([
+                'printing.live_enabled' => false,
+                'printing.topology_reviewed' => false,
+                'printing.denied_networks' => [],
+            ]);
+            Livewire::actingAs($admin)->test(Printers::class)
+                ->set('bridgeTargetUri', 'ipp://192.0.2.20:631/ipp/print')
+                ->call('saveBridge')
+                ->assertHasErrors('bridgeTargetUri');
+
+            config([
+                'printing.live_enabled' => true,
+                'printing.topology_reviewed' => true,
+                'printing.denied_networks' => ['127.0.0.0/8', '198.51.100.0/24'],
+                'printing.denied_hosts' => ['192.0.2.99'],
+            ]);
+            foreach ([
+                'ipp://127.0.0.1:631/ipp/print',
+                'ipp://172.30.88.1:631/printers/HP_DeskJet_2700',
+                'ipp://198.51.100.10:631/ipp/print',
+                'ipp://192.0.2.99:631/ipp/print',
+                'ipp://printer.local:631/ipp/print',
+                'ipp://192.0.2.20:631/ipp/print?bad=1',
+            ] as $badUri) {
                 Livewire::actingAs($admin)->test(Printers::class)
                     ->set('bridgeTargetUri', $badUri)
                     ->call('saveBridge')

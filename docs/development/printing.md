@@ -3,9 +3,12 @@
 Issue [#45](https://github.com/RandomDevelopment/asic-testbench/issues/45) adds
 explicit operator submission of a saved PDF through direct IPP or a synthetic
 replay backend. It implements the separation in [ADR-0009](../adr/ADR-0009-independent-report-and-print-state.md).
-Direct IPP exposes capabilities and job identifiers without adding a CUPS daemon,
-spool volume or executable to the appliance. A CUPS queue that exposes the same
-IPP contract can be the configured endpoint.
+The application container uses Direct IPP without bundling CUPS or a spool volume inside that container.
+On `0.1.0-dev.6+` OVA appliances, **Printers > Local CUPS printer bridge** manages an isolated host CUPS
+IPP-Everywhere queue on `172.30.88.1:631` (enforcing `PRINT_LIVE_ENABLED`, `PRINT_TOPOLOGY_REVIEWED`,
+`PRINT_DENIED_NETWORKS`, and `PRINT_DENIED_HOSTS` on the host before probing any target). Older guests upgraded
+only with the updater kit lack host CUPS and firewall admission and do not advertise the bridge. A standalone
+external CUPS queue that exposes the same IPP contract can also be configured as a direct IPP endpoint.
 
 ## Operator use
 

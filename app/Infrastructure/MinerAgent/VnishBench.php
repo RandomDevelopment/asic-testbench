@@ -390,13 +390,13 @@ final class VnishBench
 
     private function admission(string $address, string $path, DestinationPurpose $purpose, int $now, int $deadline, int $port = 80): DestinationAdmission
     {
-        $network = VnishBenchConfig::network();
+        $networks = VnishBenchConfig::networks();
         $excluded = VnishBenchConfig::deniedNetworks();
-        if ($network === '' || $excluded === []) {
+        if ($networks === [] || $excluded === []) {
             throw new RuntimeException('agent_network_unconfigured');
         }
 
-        return (new DestinationPolicy([['purpose' => $purpose, 'host' => $address, 'networks' => [$network],
+        return (new DestinationPolicy([['purpose' => $purpose, 'host' => $address, 'networks' => $networks,
             'scheme' => 'http', 'port' => $port, 'timeout_ms' => 3500, 'max_response_bytes' => 262144]], $excluded))
             ->admit($purpose, 'http://'.$address.':'.$port.$path, [$address], $now, $deadline);
     }

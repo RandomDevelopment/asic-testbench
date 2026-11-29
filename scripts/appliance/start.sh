@@ -8,6 +8,21 @@ if [[ ! -f "$instance/compose.json" ]]; then cp /opt/testbench/compose.json "$in
 python3 - <<'PY'
 import base64, json, os, re, secrets, pathlib
 p=pathlib.Path('/var/lib/testbench/instance')
+host_root=pathlib.Path(os.environ.get('TESTBENCH_HOST_ROOT', '/'))
+def host_bridge_supported():
+    cups_conf = host_root / 'etc/cups/cupsd.conf'
+    nft_conf = host_root / 'etc/nftables.conf'
+    return (
+        (host_root / 'usr/sbin/cupsd').is_file()
+        and (host_root / 'usr/sbin/lpadmin').is_file()
+        and (host_root / 'usr/lib/testbench-release/cups-sync.py').is_file()
+        and cups_conf.is_file()
+        and '172.30.88.0/24' in cups_conf.read_text(errors='ignore')
+        and nft_conf.is_file()
+        and 'tcp dport 631 accept' in nft_conf.read_text(errors='ignore')
+        and (host_root / 'etc/systemd/system/multi-user.target.wants/testbench-cups-sync.path').exists()
+    )
+bridge_supported = host_bridge_supported()
 def replace(path, text, mode=0o600):
     temporary=path.with_suffix(path.suffix+'.tmp')
     temporary.write_bytes(text.encode());temporary.chmod(mode);temporary.replace(path)
@@ -19,8 +34,15 @@ else:
     text=environment.read_bytes().decode()
     if not re.search(r'(?m)^[\t ]*(?:export[\t ]+)?TESTBENCH_APPLIANCE_MODE[\t ]*=', text):
         replace(environment, text+('' if not text or text.endswith('\n') else '\n')+'TESTBENCH_APPLIANCE_MODE=true\n')
+status = p / 'update-status.json'
+existing_state = ''
+if status.exists():
+    try:
+        existing_state = json.loads(status.read_bytes()).get('state', '')
+    except (OSError, ValueError, AttributeError):
+        existing_state = ''
 compose=p/'compose.json'
-if compose.exists():
+if compose.exists() and existing_state not in ('activating', 'rolling_back', 'backing_up', 'recovery_required'):
     document=json.loads(compose.read_bytes())
     changed=False
     role_env = {
@@ -40,20 +62,21 @@ if compose.exists():
             if key not in application:
                 application[key]=value
                 changed=True
-        role_networks = document['services'][role].get('networks')
-        if isinstance(role_networks, dict):
-            if 'printer-egress' not in role_networks:
-                role_networks['printer-egress'] = None
+        if bridge_supported:
+            role_networks = document['services'][role].get('networks')
+            if isinstance(role_networks, dict):
+                if 'printer-egress' not in role_networks:
+                    role_networks['printer-egress'] = None
+                    changed=True
+            elif isinstance(role_networks, list):
+                if 'printer-egress' not in role_networks:
+                    role_networks.append('printer-egress')
+                    changed=True
+            else:
+                document['services'][role]['networks'] = ['application', 'printer-egress']
                 changed=True
-        elif isinstance(role_networks, list):
-            if 'printer-egress' not in role_networks:
-                role_networks.append('printer-egress')
-                changed=True
-        else:
-            document['services'][role]['networks'] = ['application', 'printer-egress']
-            changed=True
     networks = document.setdefault('networks', {})
-    if 'printer-egress' not in networks:
+    if bridge_supported and 'printer-egress' not in networks:
         networks['printer-egress'] = {
             'driver': 'bridge',
             'internal': True,
@@ -66,8 +89,9 @@ if compose.exists():
         f'{p}/update-public:/run/testbench-update:ro',
         f'{p}/update-preferences:/run/testbench-update-preferences:rw',
         f'{p}/bench-config:/run/testbench-bench:rw',
-        f'{p}/printer-bridge:/run/testbench-printer:rw',
     ]
+    if bridge_supported:
+        mounts.append(f'{p}/printer-bridge:/run/testbench-printer:rw')
     for mount in mounts:
         if mount not in web_volumes:
             web_volumes.append(mount)
@@ -89,19 +113,20 @@ if not bench_file.exists():
     replace(bench_file, '{}\n', mode=0o660)
 os.chown(bench_file, -1, 65534)
 bench_file.chmod(0o660)
-printer_dir = p / 'printer-bridge'
-printer_dir.mkdir(exist_ok=True)
-os.chown(printer_dir, -1, 65534)
-printer_dir.chmod(0o755)
-queue_file = printer_dir / 'queue.json'
-if not queue_file.exists():
-    replace(queue_file, '{}\n', mode=0o660)
-os.chown(queue_file, -1, 65534)
-queue_file.chmod(0o660)
-printer_status = printer_dir / 'status.json'
-if not printer_status.exists():
-    replace(printer_status, json.dumps({'state': 'unconfigured', 'queue': None, 'target_uri': None, 'error': None}) + '\n', mode=0o644)
-printer_status.chmod(0o644)
+if bridge_supported:
+    printer_dir = p / 'printer-bridge'
+    printer_dir.mkdir(exist_ok=True)
+    os.chown(printer_dir, -1, 65534)
+    printer_dir.chmod(0o755)
+    queue_file = printer_dir / 'queue.json'
+    if not queue_file.exists():
+        replace(queue_file, '{}\n', mode=0o660)
+    os.chown(queue_file, -1, 65534)
+    queue_file.chmod(0o660)
+    printer_status = printer_dir / 'status.json'
+    if not printer_status.exists():
+        replace(printer_status, json.dumps({'state': 'unconfigured', 'queue': None, 'target_uri': None, 'error': None}) + '\n', mode=0o644)
+    printer_status.chmod(0o644)
 preferences = p / 'update-preferences'
 preferences.mkdir(exist_ok=True)
 preferences.chmod(0o755)
@@ -110,7 +135,6 @@ if not policy.exists():
     replace(policy, '{"automatic":false}\n')
 os.chown(policy, -1, 65534)
 policy.chmod(0o660)
-status = p / 'update-status.json'
 if not status.exists():
     build = json.loads(pathlib.Path('build.json').read_bytes()) if pathlib.Path('build.json').is_file() else {}
     initial = {'version': build.get('version', '0.1.0-dev.1'), 'sequence': build.get('sequence', 0), 'state': 'disabled'}
@@ -133,10 +157,37 @@ if [[ ! -f "$instance/images-loaded" ]]; then
   docker load -i /opt/testbench/initial-images.tar
   touch "$instance/images-loaded"
 fi
+update_state() {
+  python3 - "$instance/update-status.json" <<'PYSTATE'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+print(json.loads(path.read_bytes()).get('state', '') if path.is_file() else '')
+PYSTATE
+}
 compose=(docker compose --env-file "$instance/instance.env" -f "$instance/compose.json")
+state="$(update_state)"
+if [[ "$state" == 'activating' || "$state" == 'rolling_back' ]]; then
+  if [[ -f /usr/lib/testbench-release/update.py ]]; then
+    "${compose[@]}" up -d --wait --wait-timeout 900 database
+    python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
+  fi
+elif [[ "$state" == 'backing_up' ]]; then
+  if [[ -f /usr/lib/testbench-release/update.py ]]; then
+    python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
+  fi
+fi
+state="$(update_state)"
+if [[ "$state" == 'recovery_required' ]]; then
+  echo 'Appliance update requires inspection before starting application services.' >&2
+  /usr/local/sbin/testbench-console
+  exit 0
+fi
 "${compose[@]}" up -d --wait --wait-timeout 900 database web
 "${compose[@]}" exec -T web php artisan config:clear
 "${compose[@]}" exec -T web php artisan migrate --force
 "${compose[@]}" exec -T web php artisan view:clear
 "${compose[@]}" up -d --wait --wait-timeout 900
+if [[ "$(update_state)" == 'release_pending' && -f /usr/lib/testbench-release/update.py ]]; then
+  python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
+fi
 /usr/local/sbin/testbench-console

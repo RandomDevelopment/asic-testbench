@@ -57,8 +57,23 @@ def release(image, output, revision, sequence, source=ROOT, *, observation_image
         ])
     version = re.search(r"'version' => '([^']+)'", (source / 'config/development.php').read_text())[1]
     migrations = hashlib.sha256()
+    migration_hashes = {}
     for path in sorted((source / 'database/migrations').glob('*.php')):
-        migrations.update((path.name + checksum(path)).encode())
+        file_hash = checksum(path)
+        migration_hashes[path.name] = file_hash
+        migrations.update((path.name + file_hash).encode())
+    policy_path = source / 'config/automatic-update-migrations.json'
+    if policy_path.exists() or policy_path.is_symlink():
+        require(not policy_path.is_symlink() and policy_path.is_file())
+        policy = json.loads(policy_path.read_bytes())
+        require(isinstance(policy, dict) and set(policy) == {'schema_version', 'migrations'})
+        require(type(policy['schema_version']) is int and policy['schema_version'] == 1)
+        entries = policy['migrations']
+        require(isinstance(entries, dict) and set(entries) == set(migration_hashes))
+        for name, file_hash in migration_hashes.items():
+            entry = entries[name]
+            require(isinstance(entry, dict) and set(entry) == {'sha256', 'classification'})
+            require(entry['sha256'] == file_hash and entry['classification'] in ('additive', 'manual_only'))
     require(sum(path.stat().st_size for _, _, path in oci_files) <= MAX_UNPACKED - 1024 * 1024)
     digests = {}
     for role, _, path in oci_files:

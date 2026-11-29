@@ -4,6 +4,8 @@ namespace App\Application;
 
 use App\Domain\DestinationPolicy;
 use App\Domain\DestinationPurpose;
+use App\Domain\DiscoveryScope;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -57,6 +59,15 @@ class ApplianceBenchConfig
         ];
     }
 
+    public function assertNoActiveRuns(): void
+    {
+        abort_if(
+            DB::table('observation_runs')->whereIn('state', ['active', 'safety_attention'])->lockForUpdate()->exists(),
+            409,
+            'Finish or resolve active bench runs before changing live bench credentials or admission.',
+        );
+    }
+
     /** @param array<string, mixed> $input */
     public function save(array $input): void
     {
@@ -64,7 +75,7 @@ class ApplianceBenchConfig
         abort_unless($this->available(), 404);
 
         $validated = Validator::make($input, [
-            'bench_network' => 'nullable|string|max:64',
+            'bench_network' => 'nullable|string|max:2048',
             'denied_networks' => 'required|string|max:1024',
             'vnish_password' => 'nullable|string|max:255',
             'clear_vnish_password' => 'nullable|boolean',
@@ -73,70 +84,77 @@ class ApplianceBenchConfig
             'remove_pool_secret_ref' => 'nullable|string|regex:/^pool:[A-Za-z0-9._-]{1,100}$/D',
         ])->validate();
 
-        $benchNetwork = trim((string) ($validated['bench_network'] ?? ''));
-        if ($benchNetwork !== '') {
-            $benchNetwork = $this->normalizeIpv4Cidr($benchNetwork, 'bench_network');
-        }
+        $benchNetworks = $this->parseBenchNetworks((string) ($validated['bench_network'] ?? ''));
         $deniedNetworks = $this->parseDeniedNetworks((string) $validated['denied_networks']);
 
-        $this->mutate(function (array $data) use ($validated, $benchNetwork, $deniedNetworks): array {
-            if ($benchNetwork === '') {
-                unset($data['bench_network']);
-            } else {
-                $data['bench_network'] = $benchNetwork;
-            }
-            $data['denied_networks'] = $deniedNetworks;
+        DB::transaction(function () use ($validated, $benchNetworks, $deniedNetworks): void {
+            DB::table('identity_registry')->where('id', 1)->lockForUpdate()->first();
+            abort_if(app(OperatorSetup::class)->pending(), 409);
+            $this->assertNoActiveRuns();
 
-            if (! empty($validated['clear_vnish_password'])) {
-                unset($data['password']);
-            } elseif (is_string($validated['vnish_password'] ?? null) && $validated['vnish_password'] !== '') {
-                $data['password'] = $validated['vnish_password'];
-            }
+            $this->mutate(function (array $data) use ($validated, $benchNetworks, $deniedNetworks): array {
+                if ($benchNetworks === []) {
+                    unset($data['bench_network']);
+                } else {
+                    $data['bench_network'] = implode(', ', $benchNetworks);
+                }
+                $data['denied_networks'] = $deniedNetworks;
 
-            $poolSecrets = [];
-            if (is_array($data['pool_secrets'] ?? null)) {
-                foreach ($data['pool_secrets'] as $ref => $val) {
-                    if (is_string($ref) && is_string($val) && $val !== '') {
-                        $poolSecrets[$ref] = $val;
+                if (! empty($validated['clear_vnish_password'])) {
+                    unset($data['password']);
+                } elseif (is_string($validated['vnish_password'] ?? null) && $validated['vnish_password'] !== '') {
+                    $data['password'] = $validated['vnish_password'];
+                }
+
+                $poolSecrets = [];
+                if (is_array($data['pool_secrets'] ?? null)) {
+                    foreach ($data['pool_secrets'] as $ref => $val) {
+                        if (is_string($ref) && is_string($val) && $val !== '') {
+                            $poolSecrets[$ref] = $val;
+                        }
                     }
                 }
-            }
-            if (is_string($validated['remove_pool_secret_ref'] ?? null) && $validated['remove_pool_secret_ref'] !== '') {
-                unset($poolSecrets[$validated['remove_pool_secret_ref']]);
-            }
-            if (is_string($validated['pool_secret_ref'] ?? null) && $validated['pool_secret_ref'] !== '') {
-                $poolSecrets[$validated['pool_secret_ref']] = (string) $validated['pool_secret_value'];
-            }
-            if (count($poolSecrets) > 32) {
-                throw ValidationException::withMessages(['pool_secret_ref' => 'At most 32 pool secrets can be stored.']);
-            }
-            if ($poolSecrets === []) {
-                unset($data['pool_secrets']);
-            } else {
-                $data['pool_secrets'] = $poolSecrets;
-            }
+                if (is_string($validated['remove_pool_secret_ref'] ?? null) && $validated['remove_pool_secret_ref'] !== '') {
+                    unset($poolSecrets[$validated['remove_pool_secret_ref']]);
+                }
+                if (is_string($validated['pool_secret_ref'] ?? null) && $validated['pool_secret_ref'] !== '') {
+                    $poolSecrets[$validated['pool_secret_ref']] = (string) $validated['pool_secret_value'];
+                }
+                if (count($poolSecrets) > 32) {
+                    throw ValidationException::withMessages(['pool_secret_ref' => 'At most 32 pool secrets can be stored.']);
+                }
+                if ($poolSecrets === []) {
+                    unset($data['pool_secrets']);
+                } else {
+                    $data['pool_secrets'] = $poolSecrets;
+                }
 
-            return $data;
+                return $data;
+            });
         });
     }
 
     public function syncFromMinerScope(?string $scope): void
     {
-        if (! $this->available() || $scope === null) {
+        if (! $this->available()) {
             return;
         }
-        $trimmed = trim($scope);
-        if ($trimmed === '' || str_contains($trimmed, '-') || str_contains($trimmed, ':')) {
+        $trimmed = trim((string) $scope);
+        if ($trimmed === '') {
+            $this->mutate(static function (array $data): array {
+                unset($data['bench_network']);
+
+                return $data;
+            });
+
             return;
-        }
-        if (filter_var($trimmed, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
-            $trimmed .= '/32';
         }
         try {
+            $cidrs = (new DiscoveryScope($trimmed, 30000))->cidrs();
             new DestinationPolicy([[
                 'purpose' => DestinationPurpose::MinerRead,
                 'host' => null,
-                'networks' => [$trimmed],
+                'networks' => $cidrs,
                 'scheme' => 'http',
                 'port' => 80,
                 'timeout_ms' => 3500,
@@ -146,14 +164,41 @@ class ApplianceBenchConfig
             return;
         }
 
-        $this->mutate(function (array $data) use ($trimmed): array {
-            $data['bench_network'] = $trimmed;
+        $this->mutate(function (array $data) use ($cidrs): array {
+            $data['bench_network'] = implode(', ', $cidrs);
             if ($this->stringList($data['denied_networks'] ?? null) === []) {
                 $data['denied_networks'] = self::DEFAULT_DENIED_NETWORKS;
             }
 
             return $data;
         });
+    }
+
+    /** @return list<string> */
+    private function parseBenchNetworks(string $raw): array
+    {
+        $items = array_values(array_filter(array_map('trim', explode(',', $raw)), static fn (string $v): bool => $v !== ''));
+        if (count($items) > 64) {
+            throw ValidationException::withMessages(['bench_network' => 'Enter at most 64 IPv4 addresses or CIDR subnets separated by commas.']);
+        }
+        $networks = array_map(fn (string $item): string => $this->normalizeIpv4Cidr($item, 'bench_network'), $items);
+        if ($networks !== []) {
+            try {
+                new DestinationPolicy([[
+                    'purpose' => DestinationPurpose::MinerRead,
+                    'host' => null,
+                    'networks' => $networks,
+                    'scheme' => 'http',
+                    'port' => 80,
+                    'timeout_ms' => 3500,
+                    'max_response_bytes' => 262144,
+                ]]);
+            } catch (InvalidArgumentException) {
+                throw ValidationException::withMessages(['bench_network' => 'Enter valid canonical IPv4 addresses or CIDR subnets separated by commas.']);
+            }
+        }
+
+        return $networks;
     }
 
     private function normalizeIpv4Cidr(string $value, string $field): string

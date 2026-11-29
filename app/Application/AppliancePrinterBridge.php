@@ -4,6 +4,7 @@ namespace App\Application;
 
 use App\Domain\DestinationPolicy;
 use App\Domain\DestinationPurpose;
+use App\Infrastructure\Printing\DirectIpp;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -65,6 +66,9 @@ class AppliancePrinterBridge
     {
         Gate::forUser($actor)->authorize('administrative-configuration');
         abort_unless($this->available(), 404);
+        if (! DirectIpp::enabled()) {
+            throw ValidationException::withMessages(['bridgeTargetUri' => 'Live printing and reviewed network exclusions must be enabled before configuring the CUPS bridge.']);
+        }
 
         $validated = Validator::make([
             'bridgeName' => trim($displayName),
@@ -118,6 +122,13 @@ class AppliancePrinterBridge
             throw ValidationException::withMessages(['bridgeTargetUri' => 'Enter a literal IPv4 ipp:// or ipps:// URI with explicit port and path.']);
         }
         try {
+            $configuredDeniedNetworks = config('printing.denied_networks', []);
+            $deniedNetworks = array_values(array_unique([
+                ...array_values(array_filter(is_array($configuredDeniedNetworks) ? $configuredDeniedNetworks : [], is_string(...))),
+                '172.30.88.0/24',
+            ]));
+            $configuredDeniedHosts = config('printing.denied_hosts', []);
+            $deniedHosts = array_values(array_filter(is_array($configuredDeniedHosts) ? $configuredDeniedHosts : [], is_string(...)));
             $policy = new DestinationPolicy([[
                 'purpose' => DestinationPurpose::Printing,
                 'host' => $address,
@@ -126,10 +137,10 @@ class AppliancePrinterBridge
                 'port' => $port,
                 'timeout_ms' => 5000,
                 'max_response_bytes' => 65536,
-            ]], ['172.30.88.0/24']);
+            ]], $deniedNetworks, $deniedHosts);
             $policy->admit(DestinationPurpose::Printing, $uri, [$address], 0, 5000);
         } catch (Throwable) {
-            throw ValidationException::withMessages(['bridgeTargetUri' => 'Enter an allowed LAN IPv4 IPP-Everywhere printer URI outside loopback and bridge subnets.']);
+            throw ValidationException::withMessages(['bridgeTargetUri' => 'Enter an allowed LAN IPv4 IPP-Everywhere printer URI outside denied networks and bridge subnets.']);
         }
     }
 

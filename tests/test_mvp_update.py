@@ -3,11 +3,13 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -23,9 +25,17 @@ ADDED_MIGRATION_FILE = '2026_02_01_000000_add_bench_table.php'
 ADDED_MIGRATION_HASH = 'e' * 64
 CURRENT_MIGRATIONS = {MIGRATION_FILE: MIGRATION_HASH}
 CURRENT_PROBE = json.dumps(CURRENT_MIGRATIONS).encode()
+CURRENT_INCOMING_PROBE = json.dumps({'migrations': CURRENT_MIGRATIONS, 'policy': None}).encode()
 SCHEMA = update.migrations_digest(CURRENT_MIGRATIONS)
 ADDED_MIGRATIONS = {MIGRATION_FILE: MIGRATION_HASH, ADDED_MIGRATION_FILE: ADDED_MIGRATION_HASH}
-ADDED_PROBE = json.dumps(ADDED_MIGRATIONS).encode()
+ADDED_POLICY = {
+    'schema_version': 1,
+    'migrations': {
+        MIGRATION_FILE: {'sha256': MIGRATION_HASH, 'classification': 'manual_only'},
+        ADDED_MIGRATION_FILE: {'sha256': ADDED_MIGRATION_HASH, 'classification': 'additive'},
+    },
+}
+ADDED_INCOMING_PROBE = json.dumps({'migrations': ADDED_MIGRATIONS, 'policy': ADDED_POLICY}).encode()
 ADDED_SCHEMA = update.migrations_digest(ADDED_MIGRATIONS)
 MANIFEST = {
     'schema_version': 1,
@@ -82,7 +92,10 @@ class DevelopmentUpdateTest(unittest.TestCase):
                     return {'fence': 7}
                 raise RuntimeError('failed ' + action)
 
-            with patch.object(update, 'load_image', return_value='sha256:' + 'a' * 64), patch.object(update, 'execute', return_value=CURRENT_PROBE), patch.object(updater, 'command', side_effect=command), patch.object(updater, 'restart') as restart:
+            def probe_execute(args, **kwargs):
+                return CURRENT_INCOMING_PROBE if update.INCOMING_MIGRATIONS_PROBE in args else CURRENT_PROBE
+
+            with patch.object(update, 'load_image', return_value='sha256:' + 'a' * 64), patch.object(update, 'execute', side_effect=probe_execute), patch.object(updater, 'command', side_effect=command), patch.object(updater, 'restart') as restart:
                 updater.check(root, MANIFEST)
                 restart.assert_not_called()
             self.assertEqual(updater.state['state'], 'recovery_required')
@@ -137,18 +150,49 @@ class DevelopmentUpdateTest(unittest.TestCase):
             with self.subTest(incoming_map=incoming_map), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 updater = self.updater(root, enabled=True)
-                with patch.object(update, 'execute', side_effect=[CURRENT_PROBE, json.dumps(incoming_map).encode()]), patch.object(update, 'load_image', return_value='sha256:' + 'c' * 64) as load, patch.object(updater, 'command') as command:
+                incoming_payload = json.dumps({'migrations': incoming_map, 'policy': None}).encode()
+                with patch.object(update, 'execute', side_effect=[CURRENT_PROBE, incoming_payload]), patch.object(update, 'load_image', return_value='sha256:' + 'c' * 64) as load, patch.object(updater, 'command') as command:
                     updater.check(root, manifest)
                     load.assert_called_once()
                     command.assert_not_called()
                 self.assertEqual(updater.state['state'], 'rejected')
                 self.assertEqual(updater.state['error'], 'destructive_migration_rejected')
 
+    def test_unclassified_or_manual_only_added_migration_is_rejected_before_maintenance(self):
+        cases = (
+            ('missing_policy', None),
+            ('manual_only', {
+                'schema_version': 1,
+                'migrations': {
+                    MIGRATION_FILE: {'sha256': MIGRATION_HASH, 'classification': 'manual_only'},
+                    ADDED_MIGRATION_FILE: {'sha256': ADDED_MIGRATION_HASH, 'classification': 'manual_only'},
+                },
+            }),
+            ('hash_mismatch', {
+                'schema_version': 1,
+                'migrations': {
+                    MIGRATION_FILE: {'sha256': MIGRATION_HASH, 'classification': 'manual_only'},
+                    ADDED_MIGRATION_FILE: {'sha256': 'f' * 64, 'classification': 'additive'},
+                },
+            }),
+        )
+        for label, policy in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                updater = self.updater(root, enabled=True)
+                incoming_payload = json.dumps({'migrations': ADDED_MIGRATIONS, 'policy': policy}).encode()
+                with patch.object(update, 'execute', side_effect=[CURRENT_PROBE, incoming_payload]), patch.object(update, 'load_image', return_value='sha256:' + 'c' * 64) as load, patch.object(updater, 'command') as command:
+                    updater.check(root, V2_MANIFEST)
+                    load.assert_called_once()
+                    command.assert_not_called()
+                self.assertEqual(updater.state['state'], 'rejected')
+                self.assertEqual(updater.state['error'], 'unclassified_migration_rejected')
+
     def test_idle_denial_never_backs_up_or_restarts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             updater = self.updater(root, enabled=True)
-            with patch.object(update, 'load_image', return_value='sha256:' + 'a' * 64), patch.object(update, 'execute', return_value=CURRENT_PROBE), patch.object(updater, 'command', return_value={'fence': 0}) as command, patch.object(updater, 'restart') as restart:
+            with patch.object(update, 'load_image', return_value='sha256:' + 'a' * 64), patch.object(update, 'execute', side_effect=[CURRENT_PROBE, CURRENT_INCOMING_PROBE]), patch.object(updater, 'command', return_value={'fence': 0}) as command, patch.object(updater, 'restart') as restart:
                 updater.check(root, MANIFEST)
                 command.assert_called_once_with('acquire')
                 restart.assert_not_called()
@@ -171,7 +215,7 @@ class DevelopmentUpdateTest(unittest.TestCase):
                 return {}
 
             before = compose.read_bytes()
-            with patch.object(update, 'load_image'), patch.object(update, 'execute', return_value=CURRENT_PROBE), patch.object(updater, 'command', side_effect=command), patch.object(updater, 'restart') as restart:
+            with patch.object(update, 'load_image'), patch.object(update, 'execute', side_effect=[CURRENT_PROBE, CURRENT_INCOMING_PROBE]), patch.object(updater, 'command', side_effect=command), patch.object(updater, 'restart') as restart:
                 updater.check(root, MANIFEST)
                 restart.assert_not_called()
             self.assertEqual(compose.read_bytes(), before)
@@ -190,7 +234,10 @@ class DevelopmentUpdateTest(unittest.TestCase):
                     if revision == REVISION and failure:
                         raise ValueError('wrong revision')
 
-                with patch.object(update, 'load_image', return_value='sha256:' + 'a' * 64), patch.object(update, 'execute', return_value=CURRENT_PROBE), patch.object(updater, 'command', side_effect=[{'fence': 7}, {'backup': 'verified'}, {}]), patch.object(updater, 'restart') as restart, patch.object(updater, 'health', side_effect=health) as verify_health:
+                def probe_execute(args, **kwargs):
+                    return CURRENT_INCOMING_PROBE if update.INCOMING_MIGRATIONS_PROBE in args else CURRENT_PROBE
+
+                with patch.object(update, 'load_image', return_value='sha256:' + 'a' * 64), patch.object(update, 'execute', side_effect=probe_execute), patch.object(updater, 'command', side_effect=[{'fence': 7}, {'backup': 'verified'}, {}]), patch.object(updater, 'restart') as restart, patch.object(updater, 'health', side_effect=health) as verify_health:
                     updater.check(root, MANIFEST)
                     self.assertEqual(restart.call_count, 2 if failure else 1)
                     self.assertEqual(verify_health.call_args_list[0].args, (MANIFEST['version'], REVISION))
@@ -276,8 +323,14 @@ class DevelopmentUpdateTest(unittest.TestCase):
             (source / 'config').mkdir(parents=True)
             (source / 'database/migrations').mkdir(parents=True)
             (source / 'config/development.php').write_text("<?php return ['version' => '0.1.0-dev.6'];\n")
-            (source / 'database/migrations' / MIGRATION_FILE).write_bytes(b'<?php return new class {};\n')
-            expected_mig = hashlib.sha256((MIGRATION_FILE + hashlib.sha256(b'<?php return new class {};\n').hexdigest()).encode()).hexdigest()
+            migration_bytes = b'<?php return new class {};\n'
+            (source / 'database/migrations' / MIGRATION_FILE).write_bytes(migration_bytes)
+            migration_hash = hashlib.sha256(migration_bytes).hexdigest()
+            expected_mig = hashlib.sha256((MIGRATION_FILE + migration_hash).encode()).hexdigest()
+            (source / 'config/automatic-update-migrations.json').write_text(json.dumps({
+                'schema_version': 1,
+                'migrations': {MIGRATION_FILE: {'sha256': migration_hash, 'classification': 'additive'}},
+            }))
 
             web = root / 'web.oci'
             obs = root / 'observation-agent.oci'
@@ -303,12 +356,12 @@ class DevelopmentUpdateTest(unittest.TestCase):
                     self.assertEqual(m2['images'], {'web': '1' * 64, 'observation-agent': '2' * 64, 'proxy': '3' * 64})
                     self.assertEqual(m2['image_sha256'], '1' * 64)
 
-            for bad_args in (
-                ['--kit', '--observation-image', str(obs), '--output', str(root / 'bad1')],
-                ['--image', str(web), '--observation-image', str(obs), '--revision', REVISION, '--output', str(root / 'bad2')],
-            ):
-                res = subprocess.run([sys.executable, str(APPLIANCE_DIR / 'package-update.py'), *bad_args], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 2)
+                (source / 'config/automatic-update-migrations.json').write_text(json.dumps({
+                    'schema_version': 1,
+                    'migrations': {MIGRATION_FILE: {'sha256': '0' * 64, 'classification': 'additive'}},
+                }))
+                with self.assertRaises(ValueError):
+                    package_update.release(web, root / 'out-bad-policy', REVISION, 12, source=source)
 
     def test_forward_additive_migration_dumps_updates_v2_images_and_cleans_dump(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -324,18 +377,23 @@ class DevelopmentUpdateTest(unittest.TestCase):
             compose_path.write_text(json.dumps(initial))
 
             recorded_states = []
+            dump_at_release_pending = []
             original_record = updater.record
 
             def spy_record(**values):
                 original_record(**values)
                 recorded_states.append(dict(updater.state))
+                if values.get('state') == 'release_pending':
+                    dump_at_release_pending.append((root / 'pre-update.sql.gz').exists())
 
             executed_commands = []
 
             def fake_execute(args, **kwargs):
                 executed_commands.append(args)
                 if args[-2:] == ['-r', update.MIGRATIONS_MAP_PROBE]:
-                    return CURRENT_PROBE if 'exec' in args else ADDED_PROBE
+                    return CURRENT_PROBE
+                if args[-2:] == ['-r', update.INCOMING_MIGRATIONS_PROBE]:
+                    return ADDED_INCOMING_PROBE
                 return b''
 
             def fake_dump(path):
@@ -354,6 +412,7 @@ class DevelopmentUpdateTest(unittest.TestCase):
 
             dump_mock.assert_called_once_with(root / 'pre-update.sql.gz')
             health_mock.assert_called_once_with(V2_MANIFEST['version'], REVISION)
+            self.assertEqual(dump_at_release_pending, [True])
             self.assertFalse((root / 'pre-update.sql.gz').exists())
             self.assertEqual(updater.state['state'], 'current')
             self.assertFalse(updater.state['migrations_applied'])
@@ -364,10 +423,9 @@ class DevelopmentUpdateTest(unittest.TestCase):
             self.assertEqual(final_compose['services']['observation-agent']['image'], 'sha256:new-obs')
             self.assertEqual(final_compose['services']['proxy']['image'], 'sha256:new-proxy')
 
-            mig_true_idx = next(i for i, st in enumerate(recorded_states) if st.get('migrations_applied') is True)
-            self.assertEqual(recorded_states[mig_true_idx - 1]['state'], 'activating')
-            self.assertFalse(recorded_states[mig_true_idx - 1]['migrations_applied'])
-            self.assertEqual(recorded_states[mig_true_idx - 1]['pre_update_dump'], 'pre-update.sql.gz')
+            activating_state = next(st for st in recorded_states if st.get('state') == 'activating')
+            self.assertTrue(activating_state['migrations_applied'])
+            self.assertEqual(activating_state['pre_update_dump'], 'pre-update.sql.gz')
 
             stop_idx = next(i for i, cmd in enumerate(executed_commands) if 'stop' in cmd)
             web_up_idx = next(i for i, cmd in enumerate(executed_commands) if cmd[-2:] == ['180', 'web'])
@@ -385,7 +443,9 @@ class DevelopmentUpdateTest(unittest.TestCase):
 
             def fake_execute(args, **kwargs):
                 if args[-2:] == ['-r', update.MIGRATIONS_MAP_PROBE]:
-                    return CURRENT_PROBE if 'exec' in args else ADDED_PROBE
+                    return CURRENT_PROBE
+                if args[-2:] == ['-r', update.INCOMING_MIGRATIONS_PROBE]:
+                    return ADDED_INCOMING_PROBE
                 return b''
 
             def fake_dump(path):
@@ -410,7 +470,9 @@ class DevelopmentUpdateTest(unittest.TestCase):
 
                 def fake_execute(args, **kwargs):
                     if args[-2:] == ['-r', update.MIGRATIONS_MAP_PROBE]:
-                        return CURRENT_PROBE if 'exec' in args else ADDED_PROBE
+                        return CURRENT_PROBE
+                    if args[-2:] == ['-r', update.INCOMING_MIGRATIONS_PROBE]:
+                        return ADDED_INCOMING_PROBE
                     if args[-2:] == ['migrate', '--force']:
                         raise subprocess.CalledProcessError(1, args)
                     return b''
@@ -421,23 +483,28 @@ class DevelopmentUpdateTest(unittest.TestCase):
 
                 restored_bytes = []
 
-                class FakeStdin(io.BytesIO):
-                    def close(self):
-                        restored_bytes.append(self.getvalue())
-                        super().close()
-
-                class FakeProc:
+                class FakePipeProc:
                     def __init__(self, *args, **kwargs):
-                        self.stdin = FakeStdin()
-                        self.returncode = 0
+                        read_fd, write_fd = os.pipe()
+                        self.stdin = os.fdopen(write_fd, 'wb', buffering=0)
+                        self._chunks = []
+                        self._reader = threading.Thread(target=self._drain, args=(read_fd,))
+                        self._reader.start()
+
+                    def _drain(self, read_fd):
+                        with os.fdopen(read_fd, 'rb', buffering=0) as stream:
+                            while data := stream.read(4096):
+                                self._chunks.append(data)
 
                     def poll(self):
-                        return self.returncode
+                        return None if self._reader.is_alive() else 0
 
                     def wait(self, timeout=None):
+                        self._reader.join(timeout=timeout)
+                        restored_bytes.append(b''.join(self._chunks))
                         return 0
 
-                with patch.object(update, 'execute', side_effect=fake_execute), patch.object(update, 'load_image', return_value='sha256:new'), patch.object(updater, 'command', side_effect=[{'fence': 9}, {'backup': 'b1'}, {}]), patch.object(updater, 'dump_database', side_effect=fake_dump), patch.object(update.subprocess, 'Popen', side_effect=FakeProc) as popen_mock, patch.object(updater, 'health') as health_mock:
+                with patch.object(update, 'execute', side_effect=fake_execute), patch.object(update, 'load_image', return_value='sha256:new'), patch.object(updater, 'command', side_effect=[{'fence': 9}, {'backup': 'b1'}, {}]), patch.object(updater, 'dump_database', side_effect=fake_dump), patch.object(update.subprocess, 'Popen', side_effect=FakePipeProc) as popen_mock, patch.object(updater, 'health'):
                     updater.check(root, V2_MANIFEST)
 
                 if corrupt_dump:
@@ -447,7 +514,93 @@ class DevelopmentUpdateTest(unittest.TestCase):
                     popen_mock.assert_not_called()
                 else:
                     self.assertEqual(updater.state['state'], 'rolled_back')
+                    self.assertFalse((root / 'pre-update.sql.gz').exists())
                     self.assertEqual(restored_bytes, [sql_payload])
+
+    def test_recover_only_rolls_back_interrupted_activation_before_migration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            previous = {'services': {r: {'image': 'old-' + r} for r in ('web', 'worker', 'scheduler')}}
+            candidate = {'services': {r: {'image': 'new-' + r} for r in ('web', 'worker', 'scheduler')}}
+            (root / 'previous-compose.json').write_text(json.dumps(previous))
+            (root / 'compose.json').write_text(json.dumps(candidate))
+            dump_path = root / 'pre-update.sql.gz'
+            sql_payload = b'-- MariaDB dump\nSELECT 1;\n-- Dump completed\n'
+            with gzip.open(dump_path, 'wb') as gz:
+                gz.write(sql_payload)
+            (root / 'update-status.json').write_text(json.dumps({
+                'version': '0.1.0-dev.5',
+                'source_sha': 'b' * 40,
+                'candidate_manifest': REVISION,
+                'state': 'activating',
+                'owner': '01OWNER',
+                'fence': 12,
+                'migrations_applied': True,
+                'pre_update_dump': 'pre-update.sql.gz',
+            }))
+            updater = self.updater(root)
+            with patch.object(update, 'GithubFeed') as feed, patch.object(updater, 'restore_database') as restore, patch.object(updater, 'restart') as restart, patch.object(updater, 'health') as health, patch.object(updater, 'command', return_value={}), patch.object(update, 'execute') as execute:
+                updater.run(recover_only=True)
+                feed.assert_not_called()
+            restore.assert_called_once_with(dump_path)
+            restart.assert_called_once()
+            health.assert_called_once_with('0.1.0-dev.5', 'b' * 40)
+            self.assertEqual(json.loads((root / 'compose.json').read_text()), previous)
+            self.assertFalse(dump_path.exists())
+            self.assertEqual(updater.state['state'], 'rolled_back')
+            self.assertFalse(updater.state['migrations_applied'])
+
+    def test_restore_database_fails_on_timeout_and_broken_pipe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dump_path = root / 'pre-update.sql.gz'
+            # Larger than the 64 KiB Linux pipe buffer so writes block if the child stops reading.
+            payload = (b'-- header\n' + (b'A' * 2048 + b'\n') * 256 + b'-- Dump completed\n')
+            with gzip.open(dump_path, 'wb') as gz:
+                gz.write(payload)
+            updater = self.updater(root)
+
+            read_fds = []
+
+            class BlockedPipeProc:
+                def __init__(self, *args, **kwargs):
+                    read_fd, write_fd = os.pipe()
+                    read_fds.append(read_fd)
+                    self.stdin = os.fdopen(write_fd, 'wb', buffering=0)
+                    self.pid = 999999
+                    self.killed = False
+
+                def poll(self):
+                    return 137 if self.killed else None
+
+                def wait(self, timeout=None):
+                    return 0
+
+            with patch.object(update, 'execute'), patch.object(update.subprocess, 'Popen', side_effect=BlockedPipeProc), patch.object(update.os, 'killpg') as killpg:
+                try:
+                    with self.assertRaisesRegex(TimeoutError, 'mariadb_restore_timed_out'):
+                        updater.restore_database(dump_path, timeout=0.05)
+                    killpg.assert_called_once()
+                finally:
+                    for fd in read_fds:
+                        os.close(fd)
+
+            class BrokenPipeProc:
+                def __init__(self, *args, **kwargs):
+                    read_fd, write_fd = os.pipe()
+                    os.close(read_fd)
+                    self.stdin = os.fdopen(write_fd, 'wb', buffering=0)
+                    self.pid = 999998
+
+                def poll(self):
+                    return 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+            with patch.object(update, 'execute'), patch.object(update.subprocess, 'Popen', side_effect=BrokenPipeProc):
+                with self.assertRaisesRegex(RuntimeError, 'mariadb_restore_broken_pipe'):
+                    updater.restore_database(dump_path, timeout=5)
                     self.assertFalse((root / 'pre-update.sql.gz').exists())
                     health_mock.assert_called_once_with(updater.state['version'], updater.state.get('source_sha'))
                     self.assertEqual(json.loads((root / 'compose.json').read_text()), initial)

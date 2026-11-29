@@ -1,4 +1,5 @@
 """Publish a bounded, redacted appliance log snapshot locally."""
+import fcntl
 import io
 import json
 import os
@@ -78,6 +79,7 @@ def secret_values(compose_config, trust, instance=None):
         bench_config = instance / 'bench-config' / 'config.json'
         if bench_config.exists() or bench_config.is_symlink():
             with os.fdopen(os.open(bench_config, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
+                fcntl.flock(source, fcntl.LOCK_SH)
                 metadata = os.fstat(source.fileno())
                 if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 16384:
                     raise ValueError('Invalid bench configuration file')
@@ -88,12 +90,12 @@ def secret_values(compose_config, trust, instance=None):
                 if not isinstance(parsed, dict):
                     raise ValueError('Invalid bench configuration file')
                 password_value = parsed.get('password')
-                if isinstance(password_value, str) and len(password_value) >= 8:
+                if isinstance(password_value, str) and password_value != '':
                     values.add(password_value)
                 pool_secrets = parsed.get('pool_secrets')
                 if isinstance(pool_secrets, dict):
                     for secret in pool_secrets.values():
-                        if isinstance(secret, str) and len(secret) >= 8:
+                        if isinstance(secret, str) and secret != '':
                             values.add(secret)
     values.update(value.removeprefix('base64:') for value in tuple(values) if value.startswith('base64:'))
     variants = {encoded for value in values for encoded in (

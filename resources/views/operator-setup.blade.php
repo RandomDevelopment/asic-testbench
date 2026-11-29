@@ -169,7 +169,7 @@
             </dl>
             <form method="post" action="{{ route('operator-settings.bench-credentials') }}">
                 @csrf
-                <x-field name="bench_network" label="Agent bench network CIDR" :value="old('bench_network', $benchConfig['bench_network'])" maxlength="64" />
+                <x-field name="bench_network" label="Agent bench network CIDR(s) (comma-separated)" :value="old('bench_network', $benchConfig['bench_network'])" maxlength="2048" />
                 <x-field name="denied_networks" label="Agent denied networks (comma-separated CIDRs)" :value="old('denied_networks', $benchConfig['denied_networks'] !== [] ? implode(', ', $benchConfig['denied_networks']) : implode(', ', \App\Application\ApplianceBenchConfig::DEFAULT_DENIED_NETWORKS))" maxlength="1024" required />
                 <x-field name="vnish_password" label="VNish unlock password (leave blank to keep existing)" type="password" autocomplete="new-password" maxlength="255" />
                 <label><input type="checkbox" name="clear_vnish_password" value="1" @checked(old('clear_vnish_password'))> Clear saved VNish password</label>
