@@ -97,11 +97,21 @@ def secret_values(compose_config, trust, instance=None):
                     for secret in pool_secrets.values():
                         if isinstance(secret, str) and secret != '':
                             values.add(secret)
-    values.update(value.removeprefix('base64:') for value in tuple(values) if value.startswith('base64:'))
-    variants = {encoded for value in values for encoded in (
-        value, quote(value, safe=''), quote_plus(value, safe=''),
-        json.dumps(value)[1:-1], json.dumps(value)[1:-1].replace('/', r'\/'),
-    )}
+    values.update(
+        stripped
+        for value in tuple(values)
+        if value.startswith('base64:') and (stripped := value.removeprefix('base64:'))
+    )
+    variants = {
+        encoded
+        for value in values
+        if value
+        for encoded in (
+            value, quote(value, safe=''), quote_plus(value, safe=''),
+            json.dumps(value)[1:-1], json.dumps(value)[1:-1].replace('/', r'\/'),
+        )
+        if encoded
+    }
     return sorted(variants, key=lambda value: (-len(value), value))
 
 

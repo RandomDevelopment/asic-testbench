@@ -122,6 +122,41 @@ class DebugLogsTest(unittest.TestCase):
                     debug_logs.collect(root, build, destination, root)
             self.assertEqual(destination.read_bytes(), original)
 
+    def test_empty_bench_config_and_base64_prefix_secret_do_not_break_collection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / debug_logs.ARCHIVE
+            (root / 'instance.env').write_text('APP_KEY=base64:Fixture+Key=\nDB_PASSWORD=db-secret-value\n')
+            bench_dir = root / 'bench-config'
+            bench_dir.mkdir()
+            (bench_dir / 'config.json').write_text(json.dumps({'password': 'base64:'}))
+            build = root / 'build.json'
+            build.write_text(json.dumps({'version': '0.1.0-dev.6', 'source_sha': 'a' * 40}))
+
+            def capture(command, limit, **kwargs):
+                if 'config' in command:
+                    return json.dumps({'services': {'web': {
+                        'image': 'sha256:' + 'c' * 64,
+                        'environment': {'APP_KEY': 'base64:Fixture+Key=', 'DB_PASSWORD': 'db-secret-value'},
+                    }}}).encode(), 'collected'
+                if '--list-boots' in command:
+                    return b'', 'unavailable'
+                if '--boot=0' in command:
+                    return b'normal boot text base64: trailing db-secret-value\n', 'collected'
+                return b'clean service output\n', 'collected'
+
+            with patch.object(debug_logs, 'capture', side_effect=capture):
+                debug_logs.collect(root, build, destination, root)
+
+            with tarfile.open(destination) as archive:
+                boot = archive.extractfile('journal/current-boot.log').read().decode()
+            self.assertIn('normal boot text [redacted] trailing [redacted]', boot)
+            self.assertNotIn('n[redacted]o', boot)
+
+            (bench_dir / 'config.json').write_text('{}\n')
+            with patch.object(debug_logs, 'capture', side_effect=capture):
+                debug_logs.collect(root, build, destination, root)
+
     def test_capture_bounds_stdout_and_drops_failed_command_output(self):
         command = [sys.executable, '-c']
         self.assertEqual(debug_logs.capture([*command, 'print("x" * 10000)'], 100), (b'x' * 101, 'truncated'))

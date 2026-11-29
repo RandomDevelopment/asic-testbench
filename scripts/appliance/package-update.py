@@ -63,6 +63,8 @@ def release(image, output, revision, sequence, source=ROOT, *, observation_image
         migration_hashes[path.name] = file_hash
         migrations.update((path.name + file_hash).encode())
     policy_path = source / 'config/automatic-update-migrations.json'
+    if observation_image is not None:
+        require(policy_path.exists() and not policy_path.is_symlink() and policy_path.is_file())
     if policy_path.exists() or policy_path.is_symlink():
         require(not policy_path.is_symlink() and policy_path.is_file())
         policy = json.loads(policy_path.read_bytes())

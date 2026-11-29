@@ -189,10 +189,29 @@ class OperatorSetupTest extends TestCase
             $revision = (string) DB::table('appliance_control')->where('id', 1)->value('settings_revision');
             $this->actingAs($admin)->post('/settings/network', [
                 'settings_revision' => $revision,
+                'miner_scope' => '0.0.0.0/0',
+                'network_reviewed' => '1',
+            ])->assertRedirect('/settings/network')->assertSessionHasErrors('miner_scope');
+            $unchanged = json_decode((string) file_get_contents($benchConfigFile), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('192.0.2.10/31, 192.0.2.12/30, 192.0.2.16/30, 192.0.2.20/32', $unchanged['bench_network']);
+
+            $revision = (string) DB::table('appliance_control')->where('id', 1)->value('settings_revision');
+            $this->actingAs($admin)->post('/settings/network', [
+                'settings_revision' => $revision,
                 'miner_scope' => '',
             ])->assertRedirect('/settings/network');
-            $stored = json_decode((string) file_get_contents($benchConfigFile), true, flags: JSON_THROW_ON_ERROR);
+            $rawClearedScope = (string) file_get_contents($benchConfigFile);
+            self::assertStringStartsWith('{', trim($rawClearedScope));
+            $stored = json_decode($rawClearedScope, true, flags: JSON_THROW_ON_ERROR);
             self::assertArrayNotHasKey('bench_network', $stored);
+
+            file_put_contents($benchConfigFile, "{}\n");
+            $revision = (string) DB::table('appliance_control')->where('id', 1)->value('settings_revision');
+            $this->actingAs($admin)->post('/settings/network', [
+                'settings_revision' => $revision,
+                'miner_scope' => '',
+            ])->assertRedirect('/settings/network');
+            self::assertSame('{}', trim((string) file_get_contents($benchConfigFile)));
 
             $this->actingAs($admin)->post('/settings/network/bench-credentials', [
                 'bench_network' => '192.0.2.16/28',

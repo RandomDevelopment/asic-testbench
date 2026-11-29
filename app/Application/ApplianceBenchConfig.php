@@ -134,6 +134,32 @@ class ApplianceBenchConfig
         });
     }
 
+    /** @return list<string> */
+    public function validateMinerScope(string $scope): array
+    {
+        try {
+            $cidrs = (new DiscoveryScope($scope, 30000))->cidrs();
+            if ($cidrs === [] || count($cidrs) > 64) {
+                throw new InvalidArgumentException('Unsupported miner scope CIDR count.');
+            }
+            new DestinationPolicy([[
+                'purpose' => DestinationPurpose::MinerRead,
+                'host' => null,
+                'networks' => $cidrs,
+                'scheme' => 'http',
+                'port' => 80,
+                'timeout_ms' => 3500,
+                'max_response_bytes' => 262144,
+            ]]);
+        } catch (InvalidArgumentException) {
+            throw ValidationException::withMessages([
+                'miner_scope' => 'Enter a supported IPv4 address, range, or canonical CIDR subnet (0.0.0.0/0 is not supported).',
+            ]);
+        }
+
+        return $cidrs;
+    }
+
     public function syncFromMinerScope(?string $scope): void
     {
         if (! $this->available()) {
@@ -149,20 +175,8 @@ class ApplianceBenchConfig
 
             return;
         }
-        try {
-            $cidrs = (new DiscoveryScope($trimmed, 30000))->cidrs();
-            new DestinationPolicy([[
-                'purpose' => DestinationPurpose::MinerRead,
-                'host' => null,
-                'networks' => $cidrs,
-                'scheme' => 'http',
-                'port' => 80,
-                'timeout_ms' => 3500,
-                'max_response_bytes' => 262144,
-            ]]);
-        } catch (InvalidArgumentException) {
-            return;
-        }
+
+        $cidrs = $this->validateMinerScope($trimmed);
 
         $this->mutate(function (array $data) use ($cidrs): array {
             $data['bench_network'] = implode(', ', $cidrs);
@@ -307,7 +321,7 @@ class ApplianceBenchConfig
             }
             $existing = trim($raw) === '' ? [] : json_decode($raw, true);
             $updated = $transform(is_array($existing) ? $existing : []);
-            $encoded = json_encode($updated, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $encoded = json_encode($updated === [] ? (object) [] : $updated, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n";
             if (strlen($encoded) > self::MAX_BYTES) {
                 throw ValidationException::withMessages(['pool_secret_ref' => 'Bench configuration exceeds the 16 KiB size limit.']);
             }

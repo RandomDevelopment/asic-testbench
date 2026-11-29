@@ -4,6 +4,7 @@ RequiresMountsFor=/var/lib/testbench
 
 [Path]
 PathModified=/var/lib/testbench/instance/printer-bridge/queue.json
+PathModified=/var/lib/testbench/instance/instance.env
 MakeDirectory=no
 
 [Install]

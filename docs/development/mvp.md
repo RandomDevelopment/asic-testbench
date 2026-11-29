@@ -16,7 +16,7 @@ Source acceptance is complete. PR187 admitted immutable producer `ca728cb969af68
 
 The delivered dev.4 OVA, updater kit, screenshots, signatures and runtime evidence retain their original identities. Their dependency findings and execution results describe those historical artifacts. The new dev.5 candidate below has separate source, image and archive bindings; it does not relabel or accept an old guest. Actual guest acceptance remains outstanding.
 
-The application version is `0.1.0-dev.6`, adding schema version 2 multi-image update bundles with additive database migrations and verified rollback, out-of-the-box live Bench credentials and network admission settings on **Bench settings > Miner network**, and the built-in local CUPS printer bridge on **Printers**. No signed release or guest acceptance is claimed for `0.1.0-dev.6` until verified separately.
+The application version is `0.1.0-dev.6`, adding schema version 2 multi-image update bundles with additive database migrations and verified rollback, out-of-the-box live Bench credentials and network admission settings on **Bench settings > Miner network**, and the built-in local CUPS printer bridge on **Printers** (`PRINT_LIVE_ENABLED=false` and `PRINT_TOPOLOGY_REVIEWED=false` by default until site exclusions are reviewed in `instance.env`, with `restart: no` on OVA containers so `testbench.service` owns boot recovery). No signed release or guest acceptance is claimed for `0.1.0-dev.6` until verified separately.
 
 Historical dev.5, dev.4, and dev.3 artifact records below describe those earlier builds and remain unchanged.
 

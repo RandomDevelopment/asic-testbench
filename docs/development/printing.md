@@ -170,12 +170,21 @@ records its topology review with `PRINT_TOPOLOGY_REVIEWED=true`. Configure
 exclusions for management interfaces, databases, control services, container
 networks and gateways. An empty network-exclusion list blocks live connections.
 Both flags are operational configuration, not evidence of physical compatibility.
-The supplied Compose application network remains internal, and the bundle does not
-forward host `PRINT_*` values to the application containers. Editing the project's
-`.env` file alone cannot enable live printing. A separately reviewed deployment
-override must supply these application environment settings to web, worker and
-scheduler services and configure printer egress. Keep that deployment change
-separate from browser printer setup and follow the
+The supplied standalone `compose.yaml` network remains internal and does not
+forward host `PRINT_*` values to the application containers; editing `.env`
+alone cannot enable live printing on standalone Compose. On packaged
+`0.1.0-dev.6+` OVA appliances, the generated `compose.json` attaches `web`,
+`worker`, and `scheduler` (never `discovery-worker`) to the internal
+`printer-egress` network (`172.30.88.0/24`), forwards `PRINT_*` from
+`instance.env`, and starts with `PRINT_LIVE_ENABLED=false` and
+`PRINT_TOPOLOGY_REVIEWED=false` until the installation reviews site exclusions
+and configures `PRINT_DENIED_NETWORKS` (and optional `PRINT_DENIED_HOSTS`) in
+`instance.env`. Editing `instance.env` triggers `testbench-cups-sync.path` to
+re-validate active bridge queues and immediately reject/disable/delete any CUPS
+queue whose target becomes denied or when live printing is turned off. Bridge
+queue names are immutable once bound to a target URI; choose a new queue name
+when configuring a replacement printer. Keep deployment changes separate from
+browser printer setup and follow the
 [protected-producer review procedure](ci-gate.md) for Compose changes.
 Do not broaden the database or web container's network as an incidental print fix.
 

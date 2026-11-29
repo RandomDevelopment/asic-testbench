@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synchronize the appliance local CUPS IPP-Everywhere queue from queue.json."""
+"""Synchronize the appliance local CUPS IPP-Everywhere queues from queue.json."""
 import argparse
 import fcntl
 import ipaddress
@@ -12,6 +12,7 @@ import subprocess
 import time
 
 DEFAULT_ENV_PATH = Path('/var/lib/testbench/instance/instance.env')
+MAX_QUEUES = 16
 QUEUE_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 URI_PATTERN = re.compile(r'^(ipp|ipps)://([0-9]{1,3}(?:\.[0-9]{1,3}){3}):([1-9][0-9]{0,4})(/[A-Za-z0-9._~/-]{0,511})?$')
 FORBIDDEN_PORTS = {22, 23, 2375, 2376, 3306, 5432, 6379, 6443, 11211}
@@ -34,6 +35,31 @@ class BridgeError(ValueError):
 def require(condition, code='invalid_bridge_configuration'):
     if not condition:
         raise BridgeError(code)
+
+
+def write_json_atomic(path, payload, mode=0o644):
+    raw = (json.dumps(payload, sort_keys=True, separators=(',', ':')) + '\n').encode('utf-8')
+    temporary = path.with_suffix('.tmp')
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(descriptor, 'wb') as stream:
+            os.chmod(temporary, mode)
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def write_status(path, payload):
+    write_json_atomic(path, payload, mode=0o644)
 
 
 def parse_env(path):
@@ -77,27 +103,6 @@ def load_printing_policy(env_path):
     return tuple(denied_networks), denied_hosts
 
 
-def write_status(path, payload):
-    raw = (json.dumps(payload, sort_keys=True, separators=(',', ':')) + '\n').encode('utf-8')
-    temporary = path.with_suffix('.tmp')
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
-    try:
-        with os.fdopen(descriptor, 'wb') as stream:
-            os.chmod(temporary, 0o644)
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(parent)
-        finally:
-            os.close(parent)
-    except Exception:
-        temporary.unlink(missing_ok=True)
-        raise
-
-
 def read_config(path):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, 'rb') as stream:
@@ -114,12 +119,35 @@ def read_config(path):
     return data
 
 
-def validate_config(data, denied_networks=DENIED_NETWORKS, denied_hosts=()):
-    if not data:
-        return None, None
-    require(set(data) == {'queue', 'target_uri'})
-    queue = data['queue']
-    target_uri = data['target_uri']
+def read_managed(path):
+    if not path.exists() and not path.is_symlink():
+        return {'bound_targets': {}, 'active_queues': []}
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        raise BridgeError('invalid_managed_state') from error
+    with os.fdopen(descriptor, 'rb') as stream:
+        metadata = os.fstat(stream.fileno())
+        require(stat.S_ISREG(metadata.st_mode) and metadata.st_size <= 16384, 'invalid_managed_state')
+        raw = stream.read(16385)
+    require(len(raw) <= 16384, 'invalid_managed_state')
+    try:
+        data = json.loads(raw)
+    except ValueError as error:
+        raise BridgeError('invalid_managed_state') from error
+    require(isinstance(data, dict) and set(data) == {'bound_targets', 'active_queues'}, 'invalid_managed_state')
+    bound = data['bound_targets']
+    active = data['active_queues']
+    require(isinstance(bound, dict) and isinstance(active, list), 'invalid_managed_state')
+    for queue, target_uri in bound.items():
+        require(isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None, 'invalid_managed_state')
+        require(isinstance(target_uri, str) and len(target_uri) <= 1024, 'invalid_managed_state')
+    for queue in active:
+        require(isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None, 'invalid_managed_state')
+    return {'bound_targets': dict(bound), 'active_queues': sorted(set(active))}
+
+
+def validate_entry(queue, target_uri, denied_networks=DENIED_NETWORKS, denied_hosts=()):
     require(isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None, 'invalid_queue_name')
     require(isinstance(target_uri, str) and len(target_uri) <= 1024, 'invalid_target_uri')
     match = URI_PATTERN.fullmatch(target_uri)
@@ -133,67 +161,181 @@ def validate_config(data, denied_networks=DENIED_NETWORKS, denied_hosts=()):
     require(not any(address in network for network in denied_networks), 'denied_target_network')
     port = int(match[3])
     require(1 <= port <= 65535 and port not in FORBIDDEN_PORTS, 'invalid_target_port')
-    return queue, target_uri
 
 
 def run_command(args):
     subprocess.run(args, check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
-    queue = None
-    target_uri = None
+def revoke_queue(queue):
+    if not isinstance(queue, str) or QUEUE_PATTERN.fullmatch(queue) is None:
+        return True
     try:
-        data = read_config(config_path)
-        if not data:
-            write_status(status_path, {
-                'state': 'unconfigured',
-                'queue': None,
-                'target_uri': None,
-                'updated_at': int(time.time()),
-                'error': None,
-            })
-            return 0
-        denied_networks, denied_hosts = load_printing_policy(env_path)
-        queue, target_uri = validate_config(data, denied_networks, denied_hosts)
-        if queue is None:
-            write_status(status_path, {
-                'state': 'unconfigured',
-                'queue': None,
-                'target_uri': None,
-                'updated_at': int(time.time()),
-                'error': None,
-            })
-            return 0
-        run_command(['lpadmin', '-p', queue, '-E', '-v', target_uri, '-m', 'everywhere'])
-        run_command(['cupsenable', queue])
-        run_command(['cupsaccept', queue])
-        write_status(status_path, {
-            'state': 'ready',
-            'queue': queue,
-            'target_uri': target_uri,
-            'updated_at': int(time.time()),
-            'error': None,
-        })
-        return 0
+        run_command(['cupsreject', queue])
+        run_command(['cupsdisable', queue])
+        run_command(['lpadmin', '-x', queue])
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def revoke_queues(queues, active_set):
+    ok = True
+    for queue in list(queues):
+        if revoke_queue(queue):
+            active_set.discard(queue)
+        else:
+            ok = False
+    return ok
+
+
+def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
+    managed_path = status_path.with_name('managed.json')
+    try:
+        managed = read_managed(managed_path)
     except BridgeError as error:
         write_status(status_path, {
             'state': 'error',
-            'queue': queue,
-            'target_uri': target_uri,
+            'queue': None,
+            'target_uri': None,
+            'queues': {},
             'updated_at': int(time.time()),
             'error': str(error),
         })
         return 1
-    except (OSError, subprocess.SubprocessError):
+
+    bound_targets = managed['bound_targets']
+    active_set = set(managed['active_queues'])
+
+    try:
+        data = read_config(config_path)
+    except (OSError, BridgeError) as error:
+        revoke_queues(sorted(active_set), active_set)
+        write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
         write_status(status_path, {
             'state': 'error',
-            'queue': queue,
-            'target_uri': target_uri,
+            'queue': None,
+            'target_uri': None,
+            'queues': {},
             'updated_at': int(time.time()),
-            'error': 'cups_sync_failed',
+            'error': error.args[0] if isinstance(error, BridgeError) else 'cups_sync_failed',
         })
         return 1
+
+    if data == {} or data == {'queues': {}}:
+        revoked = revoke_queues(sorted(active_set), active_set)
+        write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
+        if not revoked:
+            write_status(status_path, {
+                'state': 'error',
+                'queue': None,
+                'target_uri': None,
+                'queues': {},
+                'updated_at': int(time.time()),
+                'error': 'cups_revoke_failed',
+            })
+            return 1
+        write_status(status_path, {
+            'state': 'unconfigured',
+            'queue': None,
+            'target_uri': None,
+            'queues': {},
+            'updated_at': int(time.time()),
+            'error': None,
+        })
+        return 0
+
+    try:
+        require(set(data) == {'queues'} and isinstance(data['queues'], dict) and 1 <= len(data['queues']) <= MAX_QUEUES)
+        queues = data['queues']
+        denied_networks, denied_hosts = load_printing_policy(env_path)
+    except BridgeError as error:
+        revoke_queues(sorted(active_set), active_set)
+        write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
+        write_status(status_path, {
+            'state': 'error',
+            'queue': None,
+            'target_uri': None,
+            'queues': {},
+            'updated_at': int(time.time()),
+            'error': str(error),
+        })
+        return 1
+
+    revoked_stale = revoke_queues(sorted(q for q in active_set if q not in queues), active_set)
+    had_error = not revoked_stale
+    first_error = None if revoked_stale else 'cups_revoke_failed'
+    queue_statuses = {}
+
+    for queue in sorted(queues, key=lambda item: str(item)):
+        target_uri = queues[queue]
+        valid_name = isinstance(queue, str) and QUEUE_PATTERN.fullmatch(queue) is not None
+        try:
+            validate_entry(queue, target_uri, denied_networks, denied_hosts)
+        except BridgeError as error:
+            if valid_name and queue in active_set:
+                revoke_queues([queue], active_set)
+            code = str(error)
+            first_error = first_error or code
+            had_error = True
+            if valid_name:
+                queue_statuses[queue] = {
+                    'state': 'error',
+                    'target_uri': target_uri if isinstance(target_uri, str) else None,
+                    'error': code,
+                }
+            continue
+
+        if queue in bound_targets and bound_targets[queue] != target_uri:
+            if queue in active_set:
+                try:
+                    validate_entry(queue, bound_targets[queue], denied_networks, denied_hosts)
+                except BridgeError:
+                    revoke_queues([queue], active_set)
+            code = 'immutable_queue_target_conflict'
+            first_error = first_error or code
+            had_error = True
+            queue_statuses[queue] = {
+                'state': 'error',
+                'target_uri': bound_targets[queue],
+                'error': code,
+            }
+            continue
+
+        try:
+            run_command(['lpadmin', '-p', queue, '-E', '-v', target_uri, '-m', 'everywhere'])
+            run_command(['cupsenable', queue])
+            run_command(['cupsaccept', queue])
+        except (OSError, subprocess.SubprocessError):
+            first_error = first_error or 'cups_sync_failed'
+            had_error = True
+            queue_statuses[queue] = {
+                'state': 'error',
+                'target_uri': target_uri,
+                'error': 'cups_sync_failed',
+            }
+            continue
+
+        bound_targets[queue] = target_uri
+        active_set.add(queue)
+        queue_statuses[queue] = {
+            'state': 'ready',
+            'target_uri': target_uri,
+            'error': None,
+        }
+
+    write_json_atomic(managed_path, {'bound_targets': bound_targets, 'active_queues': sorted(active_set)}, mode=0o600)
+    summary_queue = 'HP_DeskJet_2700' if 'HP_DeskJet_2700' in queue_statuses else (sorted(queue_statuses)[0] if queue_statuses else None)
+    summary_target = queue_statuses[summary_queue]['target_uri'] if summary_queue else None
+    write_status(status_path, {
+        'state': 'error' if had_error else 'ready',
+        'queue': summary_queue,
+        'target_uri': summary_target,
+        'queues': queue_statuses,
+        'updated_at': int(time.time()),
+        'error': first_error if had_error else None,
+    })
+    return 1 if had_error else 0
 
 
 def main():

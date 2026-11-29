@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Application\AppliancePrinterBridge;
 use App\Application\Printing;
+use App\Infrastructure\Printing\DirectIpp;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Query\Builder;
@@ -138,6 +139,7 @@ class Printers extends Component
             'checks' => DB::table('printer_checks')->whereIn('id', DB::table('printer_checks')->selectRaw('MAX(id)')->groupBy('printer_id'))->get()->keyBy('printer_id'),
             'printerBridgeAvailable' => $bridge->available(),
             'printerBridge' => $bridge->status(),
+            'printerLiveEnabled' => DirectIpp::enabled(),
         ]);
     }
 

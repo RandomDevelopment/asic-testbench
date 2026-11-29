@@ -17,6 +17,8 @@ class AppliancePrinterBridge
 {
     private const int MAX_BYTES = 4096;
 
+    private const int MAX_QUEUES = 16;
+
     public function available(): bool
     {
         $path = $this->queuePath();
@@ -28,37 +30,77 @@ class AppliancePrinterBridge
             && is_writable($path);
     }
 
-    /** @return array{state: string, queue: ?string, target_uri: ?string, updated_at: ?int, error: ?string} */
+    /** @return array{state: string, queue: ?string, target_uri: ?string, queues: array<string, array{state: string, target_uri: ?string, error: ?string}>, updated_at: ?int, error: ?string} */
     public function status(): array
     {
-        $empty = ['state' => 'unconfigured', 'queue' => null, 'target_uri' => null, 'updated_at' => null, 'error' => null];
+        $empty = [
+            'state' => 'unconfigured',
+            'queue' => null,
+            'target_uri' => null,
+            'queues' => [],
+            'updated_at' => null,
+            'error' => null,
+        ];
         if (! $this->available()) {
             return $empty;
         }
-        $queued = $this->readJson($this->queuePath());
+        $queuedMap = $this->extractQueuedMap($this->readJson($this->queuePath()));
         $status = $this->readJson((string) config('appliance.printer_bridge_status', ''));
+        $statusQueues = $this->extractStatusQueues($status);
+        $topState = is_string($status['state'] ?? null) ? $status['state'] : 'unconfigured';
+        $topError = is_string($status['error'] ?? null) ? $status['error'] : null;
+        $updatedAt = is_int($status['updated_at'] ?? null) ? $status['updated_at'] : null;
 
-        $queuedName = is_string($queued['queue'] ?? null) ? $queued['queue'] : null;
-        $queuedTarget = is_string($queued['target_uri'] ?? null) ? $queued['target_uri'] : null;
-        $statusName = is_string($status['queue'] ?? null) ? $status['queue'] : null;
-        $statusTarget = is_string($status['target_uri'] ?? null) ? $status['target_uri'] : null;
+        if ($queuedMap === []) {
+            if ($topState === 'error') {
+                return [
+                    'state' => 'error',
+                    'queue' => null,
+                    'target_uri' => null,
+                    'queues' => $statusQueues,
+                    'updated_at' => $updatedAt,
+                    'error' => $topError,
+                ];
+            }
 
-        if ($queuedName !== null && $queuedTarget !== null && ($statusName !== $queuedName || $statusTarget !== $queuedTarget)) {
-            return [
-                'state' => 'pending',
-                'queue' => $queuedName,
-                'target_uri' => $queuedTarget,
-                'updated_at' => null,
-                'error' => null,
-            ];
+            return $empty;
         }
 
+        $queues = [];
+        $hasError = false;
+        $hasPending = false;
+        $firstError = $topState === 'error' ? $topError : null;
+        if ($topState === 'error' && $statusQueues === []) {
+            $hasError = true;
+        }
+
+        foreach ($queuedMap as $queue => $targetUri) {
+            $host = $statusQueues[$queue] ?? null;
+            if ($host !== null && $host['target_uri'] === $targetUri && $host['state'] === 'ready') {
+                $queues[$queue] = $host;
+            } elseif ($host !== null && ($host['state'] === 'error' || ($host['target_uri'] !== null && $host['target_uri'] !== $targetUri))) {
+                $entryError = $host['error'] ?? ($host['target_uri'] !== $targetUri ? 'immutable_queue_target_conflict' : $topError);
+                $queues[$queue] = ['state' => 'error', 'target_uri' => $targetUri, 'error' => $entryError];
+                $hasError = true;
+                $firstError ??= $entryError;
+            } elseif ($topState === 'error' && $statusQueues === []) {
+                $queues[$queue] = ['state' => 'error', 'target_uri' => $targetUri, 'error' => $topError];
+            } else {
+                $queues[$queue] = ['state' => 'pending', 'target_uri' => $targetUri, 'error' => null];
+                $hasPending = true;
+            }
+        }
+
+        $primaryQueue = array_key_exists('HP_DeskJet_2700', $queues) ? 'HP_DeskJet_2700' : (string) array_key_first($queues);
+        $state = $hasError ? 'error' : ($hasPending ? 'pending' : 'ready');
+
         return [
-            'state' => is_string($status['state'] ?? null) ? $status['state'] : 'unconfigured',
-            'queue' => $statusName ?? $queuedName,
-            'target_uri' => $statusTarget ?? $queuedTarget,
-            'updated_at' => is_int($status['updated_at'] ?? null) ? $status['updated_at'] : null,
-            'error' => is_string($status['error'] ?? null) ? $status['error'] : null,
+            'state' => $state,
+            'queue' => $primaryQueue,
+            'target_uri' => $queues[$primaryQueue]['target_uri'] ?? null,
+            'queues' => $queues,
+            'updated_at' => $hasPending ? null : $updatedAt,
+            'error' => $hasError ? $firstError : null,
         ];
     }
 
@@ -81,31 +123,66 @@ class AppliancePrinterBridge
         ])->validate();
 
         $this->validateTargetUri($validated['bridgeTargetUri']);
-        $this->writeQueue([
-            'queue' => $validated['bridgeQueue'],
-            'target_uri' => $validated['bridgeTargetUri'],
-        ]);
 
+        $queueName = $validated['bridgeQueue'];
+        $cleanTarget = $validated['bridgeTargetUri'];
         $gateway = (string) config('appliance.printer_bridge_gateway', '172.30.88.1');
-        $cupsUri = 'ipp://'.$gateway.':631/printers/'.$validated['bridgeQueue'];
-        $existing = DB::table('printers')
-            ->where('backend', 'direct_ipp')
-            ->where('name', $validated['bridgeName'])
-            ->where('uri', $cupsUri)
-            ->whereNull('credential_ref')
-            ->value('id');
+        $cupsUri = 'ipp://'.$gateway.':631/printers/'.$queueName;
 
-        if (is_string($existing) && $existing !== '') {
-            return $existing;
-        }
+        return DB::transaction(fn (): string => $this->withQueueLock(function (array $queues) use ($actor, $validated, $queueName, $cleanTarget, $cupsUri): array {
+            $statusQueues = $this->extractStatusQueues($this->readJson((string) config('appliance.printer_bridge_status', '')));
+            $existingTarget = $queues[$queueName] ?? null;
+            $statusTarget = $statusQueues[$queueName]['target_uri'] ?? null;
 
-        return app(Printing::class)->configure($actor, [
-            'name' => $validated['bridgeName'],
-            'backend' => 'direct_ipp',
-            'uri' => $cupsUri,
-            'credential_ref' => null,
-            'replay_scenario' => 'ready',
-        ]);
+            if (($existingTarget !== null && $existingTarget !== $cleanTarget)
+                || ($statusTarget !== null && $statusTarget !== $cleanTarget)) {
+                throw ValidationException::withMessages([
+                    'bridgeQueue' => 'Queue names are immutable once assigned to a printer target. Choose a new queue name for a different LAN printer URI.',
+                ]);
+            }
+
+            $sameBinding = $existingTarget === $cleanTarget;
+            if (! $sameBinding && DB::table('printers')->where('uri', $cupsUri)->exists()) {
+                throw ValidationException::withMessages([
+                    'bridgeQueue' => 'That local CUPS queue URI is already registered to an existing printer configuration. Choose a new queue name.',
+                ]);
+            }
+
+            if (! array_key_exists($queueName, $queues) && count($queues) >= self::MAX_QUEUES) {
+                throw ValidationException::withMessages([
+                    'bridgeQueue' => 'At most 16 local CUPS bridge queues can be configured.',
+                ]);
+            }
+
+            $queues[$queueName] = $cleanTarget;
+            ksort($queues, SORT_STRING);
+            $encoded = json_encode(['queues' => $queues], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n";
+            if (strlen($encoded) > self::MAX_BYTES) {
+                throw ValidationException::withMessages(['bridgeQueue' => 'Printer bridge configuration exceeds the 4 KiB size limit.']);
+            }
+
+            $printerId = null;
+            if ($sameBinding) {
+                $existingId = DB::table('printers')
+                    ->where('backend', 'direct_ipp')
+                    ->where('name', $validated['bridgeName'])
+                    ->where('uri', $cupsUri)
+                    ->whereNull('credential_ref')
+                    ->value('id');
+                if (is_string($existingId) && $existingId !== '') {
+                    $printerId = $existingId;
+                }
+            }
+            $printerId ??= app(Printing::class)->configure($actor, [
+                'name' => $validated['bridgeName'],
+                'backend' => 'direct_ipp',
+                'uri' => $cupsUri,
+                'credential_ref' => null,
+                'replay_scenario' => 'ready',
+            ]);
+
+            return ['encoded' => $encoded, 'result' => $printerId];
+        }));
     }
 
     private function validateTargetUri(string $uri): void
@@ -149,6 +226,53 @@ class AppliancePrinterBridge
         return (string) config('appliance.printer_bridge', '');
     }
 
+    /** @param array<string, mixed> $decoded
+     * @return array<string, string>
+     */
+    private function extractQueuedMap(array $decoded): array
+    {
+        $queues = [];
+        if (is_array($decoded['queues'] ?? null)) {
+            foreach ($decoded['queues'] as $name => $uri) {
+                if (is_string($name) && is_string($uri) && $name !== '' && $uri !== '') {
+                    $queues[$name] = $uri;
+                }
+            }
+        }
+
+        return $queues;
+    }
+
+    /** @param array<string, mixed> $status
+     * @return array<string, array{state: string, target_uri: ?string, error: ?string}>
+     */
+    private function extractStatusQueues(array $status): array
+    {
+        $result = [];
+        if (is_array($status['queues'] ?? null)) {
+            foreach ($status['queues'] as $name => $entry) {
+                if (! is_string($name) || $name === '' || ! is_array($entry)) {
+                    continue;
+                }
+                $result[$name] = [
+                    'state' => is_string($entry['state'] ?? null) ? $entry['state'] : 'unconfigured',
+                    'target_uri' => is_string($entry['target_uri'] ?? null) ? $entry['target_uri'] : null,
+                    'error' => is_string($entry['error'] ?? null) ? $entry['error'] : null,
+                ];
+            }
+        }
+        $legacyName = $status['queue'] ?? null;
+        if (is_string($legacyName) && $legacyName !== '' && ! isset($result[$legacyName])) {
+            $result[$legacyName] = [
+                'state' => is_string($status['state'] ?? null) ? $status['state'] : 'unconfigured',
+                'target_uri' => is_string($status['target_uri'] ?? null) ? $status['target_uri'] : null,
+                'error' => is_string($status['error'] ?? null) ? $status['error'] : null,
+            ];
+        }
+
+        return $result;
+    }
+
     /** @return array<string, mixed> */
     private function readJson(string $path): array
     {
@@ -184,8 +308,8 @@ class AppliancePrinterBridge
         }
     }
 
-    /** @param array{queue: string, target_uri: string} $payload */
-    private function writeQueue(array $payload): void
+    /** @param callable(array<string, string>): array{encoded: string, result: string} $callback */
+    private function withQueueLock(callable $callback): string
     {
         $path = $this->queuePath();
         $meta = @lstat($path);
@@ -205,11 +329,20 @@ class AppliancePrinterBridge
                 || ($handleMeta['mode'] & 0170000) !== 0100000) {
                 throw new RuntimeException('Printer bridge configuration file changed unexpectedly.');
             }
-            $encoded = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n";
+            $raw = stream_get_contents($stream, self::MAX_BYTES + 1);
+            if (! is_string($raw) || strlen($raw) > self::MAX_BYTES) {
+                throw new RuntimeException('Printer bridge configuration exceeds size limit.');
+            }
+            $decoded = trim($raw) === '' ? [] : json_decode($raw, true);
+            $current = is_array($decoded) ? $this->extractQueuedMap($decoded) : [];
+            $outcome = $callback($current);
+            $encoded = $outcome['encoded'];
             if (! rewind($stream) || ! ftruncate($stream, 0) || fwrite($stream, $encoded) !== strlen($encoded)
                 || ! fflush($stream) || ! fsync($stream)) {
                 throw new RuntimeException('Could not save printer bridge configuration.');
             }
+
+            return $outcome['result'];
         } finally {
             fclose($stream);
         }

@@ -184,6 +184,7 @@ class OperatorSetup
             } catch (InvalidArgumentException $error) {
                 throw ValidationException::withMessages(['miner_scope' => $error->getMessage()]);
             }
+            app(ApplianceBenchConfig::class)->validateMinerScope($values['miner_scope']);
         }
         if ($step === 'slots') {
             $this->slotNames($values['slot_names'] ?? '');

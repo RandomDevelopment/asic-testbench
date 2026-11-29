@@ -28,7 +28,7 @@ def replace(path, text, mode=0o600):
     temporary.write_bytes(text.encode());temporary.chmod(mode);temporary.replace(path)
 environment=p/'instance.env'
 if not environment.exists():
-    values={'COMPOSE_PROJECT_NAME':'asic-testbench','APP_ENV':'production','APP_KEY':'base64:'+base64.b64encode(secrets.token_bytes(32)).decode(),'APP_URL':'http://asic-testbench','DB_DATABASE':'testbench','DB_USERNAME':'testbench','DB_PASSWORD':secrets.token_hex(24),'MARIADB_ROOT_PASSWORD':secrets.token_hex(24),'MINER_AGENT_TOKEN':secrets.token_hex(32),'TESTBENCH_APPLIANCE_MODE':'true','TESTBENCH_HTTP_PORT':'80','TESTBENCH_LIVE_ENABLED':'true','TESTBENCH_BENCH_ENABLED':'true','PRINT_LIVE_ENABLED':'true','PRINT_TOPOLOGY_REVIEWED':'true','PRINT_DENIED_NETWORKS':'127.0.0.0/8,169.254.0.0/16','SESSION_SECURE_COOKIE':'false'}
+    values={'COMPOSE_PROJECT_NAME':'asic-testbench','APP_ENV':'production','APP_KEY':'base64:'+base64.b64encode(secrets.token_bytes(32)).decode(),'APP_URL':'http://asic-testbench','DB_DATABASE':'testbench','DB_USERNAME':'testbench','DB_PASSWORD':secrets.token_hex(24),'MARIADB_ROOT_PASSWORD':secrets.token_hex(24),'MINER_AGENT_TOKEN':secrets.token_hex(32),'TESTBENCH_APPLIANCE_MODE':'true','TESTBENCH_HTTP_PORT':'80','TESTBENCH_LIVE_ENABLED':'true','TESTBENCH_BENCH_ENABLED':'true','PRINT_LIVE_ENABLED':'false','PRINT_TOPOLOGY_REVIEWED':'false','PRINT_DENIED_NETWORKS':'','PRINT_DENIED_HOSTS':'','SESSION_SECURE_COOKIE':'false'}
     replace(environment, ''.join(k+'='+v+'\n' for k,v in values.items()))
 else:
     text=environment.read_bytes().decode()
@@ -56,6 +56,10 @@ if compose.exists() and existing_state not in ('activating', 'rolling_back', 'ba
         'PRINT_PASSWORD': '${PRINT_PASSWORD:-}',
         'PRINT_CREDENTIAL_URI': '${PRINT_CREDENTIAL_URI:-}',
     }
+    for service in document['services'].values():
+        if service.get('restart') not in (None, 'no'):
+            service['restart']='no'
+            changed=True
     for role in ['web', 'worker', 'scheduler']:
         application=document['services'][role].setdefault('environment', {})
         for key, value in role_env.items():
@@ -164,8 +168,28 @@ path = pathlib.Path(sys.argv[1])
 print(json.loads(path.read_bytes()).get('state', '') if path.is_file() else '')
 PYSTATE
 }
+stop_app_services() {
+  local roles=()
+  while IFS= read -r role; do
+    [[ -n "$role" ]] && roles+=("$role")
+  done < <(python3 - "$instance/compose.json" <<'PYROLES'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+if path.is_file():
+    for name in json.loads(path.read_bytes()).get('services', {}):
+        if name != 'database':
+            print(name)
+PYROLES
+)
+  if (( ${#roles[@]} )); then
+    "${compose[@]}" stop "${roles[@]}" || true
+  fi
+}
 compose=(docker compose --env-file "$instance/instance.env" -f "$instance/compose.json")
 state="$(update_state)"
+if [[ "$state" == 'activating' || "$state" == 'rolling_back' || "$state" == 'backing_up' || "$state" == 'recovery_required' ]]; then
+  stop_app_services
+fi
 if [[ "$state" == 'activating' || "$state" == 'rolling_back' ]]; then
   if [[ -f /usr/lib/testbench-release/update.py ]]; then
     "${compose[@]}" up -d --wait --wait-timeout 900 database
@@ -178,6 +202,7 @@ elif [[ "$state" == 'backing_up' ]]; then
 fi
 state="$(update_state)"
 if [[ "$state" == 'recovery_required' ]]; then
+  stop_app_services
   echo 'Appliance update requires inspection before starting application services.' >&2
   /usr/local/sbin/testbench-console
   exit 0

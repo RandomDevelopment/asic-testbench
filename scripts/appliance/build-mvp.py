@@ -167,6 +167,13 @@ def install_printer_bridge(root):
         '    Allow 127.0.0.1\n'
         '    Allow 172.30.88.0/24\n'
         '  </Limit>\n'
+        '  <Limit Validate-Job Cancel-Jobs Cancel-My-Jobs Close-Job CUPS-Get-Document>\n'
+        '    AuthType Default\n'
+        '    Require user @SYSTEM\n'
+        '    Order allow,deny\n'
+        '    Allow localhost\n'
+        '    Allow 127.0.0.1\n'
+        '  </Limit>\n'
         '  <Limit All>\n'
         '    AuthType Default\n'
         '    Require user @SYSTEM\n'
@@ -215,6 +222,74 @@ def main():
     build(args)
 
 
+def build_compose(base, ids):
+    services = {name: copy.deepcopy(base['services'][name]) for name in ['web', 'worker', 'scheduler', 'database', 'proxy']}
+    for name, service in services.items():
+        for field in ['build', 'profiles', 'labels']:
+            service.pop(field, None)
+        service['image'] = ids.get(name, ids['web'])
+        service['pull_policy'] = 'never'
+        service['restart'] = 'no'
+    for role in ('web', 'worker', 'scheduler'):
+        services[role]['environment']['DISCOVERY_QUEUE'] = 'discovery'
+    services['discovery-worker'] = {
+        **copy.deepcopy(services['worker']), 'scale': 4,
+        'command': ['php', 'artisan', 'queue:work', '--queue=discovery', '--sleep=1', '--tries=3', '--timeout=10'],
+    }
+    print_env = {
+        'PRINT_LIVE_ENABLED': '${PRINT_LIVE_ENABLED:-false}',
+        'PRINT_TOPOLOGY_REVIEWED': '${PRINT_TOPOLOGY_REVIEWED:-false}',
+        'PRINT_DENIED_NETWORKS': '${PRINT_DENIED_NETWORKS:-}',
+        'PRINT_DENIED_HOSTS': '${PRINT_DENIED_HOSTS:-}',
+        'PRINT_USERNAME': '${PRINT_USERNAME:-}',
+        'PRINT_PASSWORD': '${PRINT_PASSWORD:-}',
+        'PRINT_CREDENTIAL_URI': '${PRINT_CREDENTIAL_URI:-}',
+    }
+    for role in ('web', 'worker', 'scheduler'):
+        services[role]['environment'].update(print_env)
+        networks = services[role].get('networks')
+        if isinstance(networks, dict):
+            networks.setdefault('printer-egress', None)
+        elif isinstance(networks, list):
+            if 'printer-egress' not in networks:
+                networks.append('printer-egress')
+        else:
+            services[role]['networks'] = {'application': None, 'printer-egress': None}
+    services['web']['volumes'] = [
+        *services['web'].get('volumes', []),
+        '/run/testbench-debug:/run/testbench-debug:ro',
+        '/var/lib/testbench/instance/update-public:/run/testbench-update:ro',
+        '/var/lib/testbench/instance/update-preferences:/run/testbench-update-preferences:rw',
+        '/var/lib/testbench/instance/bench-config:/run/testbench-bench:rw',
+        '/var/lib/testbench/instance/printer-bridge:/run/testbench-printer:rw',
+    ]
+    for role in ['web', 'proxy']:
+        services[role]['healthcheck'].update({'interval': '10s', 'timeout': '30s', 'start_period': '120s', 'retries': 60})
+    services['database']['healthcheck'].update({'interval': '10s', 'timeout': '30s', 'start_period': '120s', 'retries': 60})
+    services['database']['environment']['MARIADB_INITDB_SKIP_TZINFO'] = '1'
+    services['proxy']['ports'] = ['80:8080']
+    services['proxy']['networks'] = ['application', 'ingress']
+    services['observation-agent'] = {
+        'image': ids['observation-agent'], 'pull_policy': 'never',
+        'environment': {'MINER_AGENT_TOKEN': '${MINER_AGENT_TOKEN:?required}', 'VNISH_BENCH_PASSWORD': '${VNISH_BENCH_PASSWORD:-}', 'VNISH_POOL_SECRETS': '${VNISH_POOL_SECRETS:-}', 'VNISH_BENCH_NETWORK': '${VNISH_BENCH_NETWORK:-}', 'VNISH_BENCH_DENIED_NETWORKS': '${VNISH_BENCH_DENIED_NETWORKS:-}'},
+        'volumes': ['/var/lib/testbench/instance/bench-config:/run/testbench-bench:ro'],
+        'user': '65534:65534', 'read_only': True, 'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'],
+        'restart': 'no', 'networks': ['application', 'miner-read'],
+    }
+    return {
+        'name': 'asic-testbench', 'services': services, 'volumes': {key: {} for key in base['volumes']},
+        'networks': {
+            'application': {'internal': True},
+            'ingress': {},
+            'miner-read': {},
+            'printer-egress': {
+                'driver': 'bridge', 'internal': True,
+                'ipam': {'config': [{'subnet': '172.30.88.0/24', 'gateway': '172.30.88.1'}]},
+            },
+        },
+    }
+
+
 def build(args):
     sys.path.insert(0, str(ROOT / 'scripts/release'))
     from notices import render as render_notices
@@ -237,70 +312,7 @@ def build(args):
                    'database': args.database_image or 'mariadb:11.4@sha256:1292844148b311e4ed4300022a996d39083f415a963e970cf47cad1b3b18e3a6'}
         for role, source in sources.items():
             ids[role] = subprocess.check_output(['docker', 'image', 'inspect', source, '--format', '{{.Id}}']).decode().strip()
-        services = {name: base['services'][name] for name in ['web', 'worker', 'scheduler', 'database', 'proxy']}
-        for name, service in services.items():
-            for field in ['build', 'profiles', 'labels']:
-                service.pop(field, None)
-            service['image'] = ids.get(name, ids['web'])
-            service['pull_policy'] = 'never'
-        for role in ('web', 'worker', 'scheduler'):
-            services[role]['environment']['DISCOVERY_QUEUE'] = 'discovery'
-        services['discovery-worker'] = {
-            **copy.deepcopy(services['worker']), 'scale': 4,
-            'command': ['php', 'artisan', 'queue:work', '--queue=discovery', '--sleep=1', '--tries=3', '--timeout=10'],
-        }
-        print_env = {
-            'PRINT_LIVE_ENABLED': '${PRINT_LIVE_ENABLED:-false}',
-            'PRINT_TOPOLOGY_REVIEWED': '${PRINT_TOPOLOGY_REVIEWED:-false}',
-            'PRINT_DENIED_NETWORKS': '${PRINT_DENIED_NETWORKS:-}',
-            'PRINT_DENIED_HOSTS': '${PRINT_DENIED_HOSTS:-}',
-            'PRINT_USERNAME': '${PRINT_USERNAME:-}',
-            'PRINT_PASSWORD': '${PRINT_PASSWORD:-}',
-            'PRINT_CREDENTIAL_URI': '${PRINT_CREDENTIAL_URI:-}',
-        }
-        for role in ('web', 'worker', 'scheduler'):
-            services[role]['environment'].update(print_env)
-            networks = services[role].get('networks')
-            if isinstance(networks, dict):
-                networks.setdefault('printer-egress', None)
-            elif isinstance(networks, list):
-                if 'printer-egress' not in networks:
-                    networks.append('printer-egress')
-            else:
-                services[role]['networks'] = {'application': None, 'printer-egress': None}
-        services['web']['volumes'] = [
-            *services['web'].get('volumes', []),
-            '/run/testbench-debug:/run/testbench-debug:ro',
-            '/var/lib/testbench/instance/update-public:/run/testbench-update:ro',
-            '/var/lib/testbench/instance/update-preferences:/run/testbench-update-preferences:rw',
-            '/var/lib/testbench/instance/bench-config:/run/testbench-bench:rw',
-            '/var/lib/testbench/instance/printer-bridge:/run/testbench-printer:rw',
-        ]
-        for role in ['web', 'proxy']:
-            services[role]['healthcheck'].update({'interval': '10s', 'timeout': '30s', 'start_period': '120s', 'retries': 60})
-        services['database']['healthcheck'].update({'interval': '10s', 'timeout': '30s', 'start_period': '120s', 'retries': 60})
-        services['database']['environment']['MARIADB_INITDB_SKIP_TZINFO'] = '1'
-        services['proxy']['ports'] = ['80:8080']
-        services['proxy']['networks'] = ['application', 'ingress']
-        services['observation-agent'] = {
-            'image': ids['observation-agent'], 'pull_policy': 'never',
-            'environment': {'MINER_AGENT_TOKEN': '${MINER_AGENT_TOKEN:?required}', 'VNISH_BENCH_PASSWORD': '${VNISH_BENCH_PASSWORD:-}', 'VNISH_POOL_SECRETS': '${VNISH_POOL_SECRETS:-}', 'VNISH_BENCH_NETWORK': '${VNISH_BENCH_NETWORK:-}', 'VNISH_BENCH_DENIED_NETWORKS': '${VNISH_BENCH_DENIED_NETWORKS:-}'},
-            'volumes': ['/var/lib/testbench/instance/bench-config:/run/testbench-bench:ro'],
-            'user': '65534:65534', 'read_only': True, 'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'],
-            'restart': 'unless-stopped', 'networks': ['application', 'miner-read'],
-        }
-        compose = {
-            'name': 'asic-testbench', 'services': services, 'volumes': {key: {} for key in base['volumes']},
-            'networks': {
-                'application': {'internal': True},
-                'ingress': {},
-                'miner-read': {},
-                'printer-egress': {
-                    'driver': 'bridge', 'internal': True,
-                    'ipam': {'config': [{'subnet': '172.30.88.0/24', 'gateway': '172.30.88.1'}]},
-                },
-            },
-        }
+        compose = build_compose(base, ids)
         version = re.search(r"'version' => '([^']+)'", (ROOT / 'config/development.php').read_text()).group(1)
         image_revision = verify_web_image(ids['web'], version)
         metadata = {'version': version, 'source_sha': subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD']).decode().strip(), 'source_dirty': bool(subprocess.check_output(['git', '-C', str(ROOT), 'status', '--porcelain'])), 'images': ids}

@@ -392,8 +392,12 @@ class Updater:
         # Persist completion before deleting rollback artifacts or releasing maintenance.
         self.record(state='release_pending', completion_state=state, **values)
         dump = self.instance / PRE_UPDATE_DUMP
-        dump.unlink(missing_ok=True)
-        dump.with_suffix('.tmp').unlink(missing_ok=True)
+        try:
+            dump.unlink(missing_ok=True)
+            dump.with_suffix('.tmp').unlink(missing_ok=True)
+        except OSError as error:
+            LOG.warning('Could not remove pre-update dump (%s); keeping release_pending for retry', type(error).__name__)
+            return
         try:
             self.command('release')
             self.record(state=state)
@@ -417,7 +421,8 @@ class Updater:
                         failed_manifest=self.state.get('candidate_manifest'),
                         migrations_applied=False, pre_update_dump=None)
         except Exception:
-            self.record(state='recovery_required', error='rollback_failed_maintenance_held')
+            if self.state.get('state') != 'release_pending':
+                self.record(state='recovery_required', error='rollback_failed_maintenance_held')
 
     def run(self, recover_only=False):
         if not recover_only:
@@ -526,11 +531,15 @@ class Updater:
             for role in application_services(document):
                 document['services'][role]['image'] = images['web']
                 document['services'][role]['pull_policy'] = 'never'
+                document['services'][role]['restart'] = 'no'
             if manifest.get('schema_version', 1) == 2:
                 for role in ('observation-agent', 'proxy'):
                     if role in document['services']:
                         document['services'][role]['image'] = images[role]
                         document['services'][role]['pull_policy'] = 'never'
+                        document['services'][role]['restart'] = 'no'
+            if 'database' in document['services']:
+                document['services']['database']['restart'] = 'no'
             aborted_disabled = False
             with self.preferences() as preferences:
                 if preferences.get('automatic') is not True:
@@ -542,9 +551,8 @@ class Updater:
             if aborted_disabled:
                 if stopped_for_dump:
                     self.restart()
-                    dump_path.unlink(missing_ok=True)
                     stopped_for_dump = False
-                self.finish('disabled', error=None)
+                self.finish('disabled', error=None, migrations_applied=False, pre_update_dump=None)
                 return
             if needs_migration:
                 LOG.info('Starting web container and running forward database migrations')
@@ -564,17 +572,18 @@ class Updater:
             LOG.info('Persisted post-update wizard flag for %s', manifest['source_sha'])
         except Exception as error:
             LOG.warning('Update step failed (%s)', type(error).__name__)
+            if self.state['state'] == 'release_pending':
+                return
             if self.state['state'] == 'activating':
                 self.rollback()
             elif self.state['state'] == 'backing_up':
                 if stopped_for_dump:
                     try:
                         self.restart()
-                        dump_path.unlink(missing_ok=True)
                     except Exception:
                         self.record(state='recovery_required', error='maintenance_release_requires_inspection')
                         return
-                self.finish('rejected', error=failure)
+                self.finish('rejected', error=failure, migrations_applied=False, pre_update_dump=None)
             elif self.state['state'] == 'acquiring':
                 self.record(error='maintenance_acquisition_requires_reconciliation')
             else:

@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -84,7 +85,7 @@ class AppliancePackageTest(unittest.TestCase):
             (instance / 'instance.env').write_text(original)
             document = {
                 'services': {
-                    role: {'image': 'retained-image', 'environment': {'RETAINED': 'value'}}
+                    role: {'image': 'retained-image', 'restart': 'unless-stopped', 'environment': {'RETAINED': 'value'}}
                     for role in ['web', 'worker', 'scheduler', 'proxy', 'observation-agent']
                 },
                 'volumes': {'retained-data': {}},
@@ -93,6 +94,8 @@ class AppliancePackageTest(unittest.TestCase):
             self.prepare_instance(instance)
             self.assertEqual((instance / 'instance.env').read_text(), original + '\nTESTBENCH_APPLIANCE_MODE=true\n')
             upgraded = json.loads((instance / 'compose.json').read_bytes())
+            for service in document['services'].values():
+                service['restart'] = 'no'
             for role in ['web', 'worker', 'scheduler']:
                 env = upgraded['services'][role]['environment']
                 for key, value in self.expected_role_env().items():
@@ -157,8 +160,12 @@ class AppliancePackageTest(unittest.TestCase):
 
     def test_start_sh_runs_boot_recovery_before_migrations_and_skips_compose_rewrite_during_activating(self):
         source = (APPLIANCE_DIR / 'start.sh').read_text()
-        for final_state, expect_migrate in (('rolled_back', True), ('recovery_required', False)):
-            with self.subTest(final_state=final_state), tempfile.TemporaryDirectory() as temporary:
+        for initial_state, final_state, expect_migrate in (
+            ('activating', 'rolled_back', True),
+            ('activating', 'recovery_required', False),
+            ('recovery_required', 'recovery_required', False),
+        ):
+            with self.subTest(initial_state=initial_state, final_state=final_state), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 instance = root / 'instance'
                 instance.mkdir()
@@ -166,9 +173,9 @@ class AppliancePackageTest(unittest.TestCase):
                 self.create_host_bridge_root(host_root)
                 (instance / 'instance.env').write_text('APP_KEY=k\n')
                 (instance / 'images-loaded').write_text('')
-                candidate = {'services': {role: {'image': 'candidate-image'} for role in ('web', 'worker', 'scheduler')}}
+                candidate = {'services': {role: {'image': 'candidate-image'} for role in ('database', 'web', 'worker', 'scheduler')}}
                 (instance / 'compose.json').write_text(json.dumps(candidate))
-                (instance / 'update-status.json').write_text(json.dumps({'state': 'activating'}))
+                (instance / 'update-status.json').write_text(json.dumps({'state': initial_state}))
                 self.prepare_instance(instance, host_root=host_root)
                 self.assertEqual(json.loads((instance / 'compose.json').read_text()), candidate)
 
@@ -199,15 +206,21 @@ class AppliancePackageTest(unittest.TestCase):
                                env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root)})
 
                 calls = log_file.read_text().splitlines()
-                self.assertIn('--recover-only', calls[1])
-                self.assertIn('database', calls[0])
+                self.assertIn(' stop web worker scheduler', calls[0])
+                if initial_state == 'activating':
+                    self.assertIn('database', calls[1])
+                    self.assertIn('--recover-only', calls[2])
                 if expect_migrate:
                     recover_idx = next(i for i, line in enumerate(calls) if '--recover-only' in line)
                     migrate_idx = next(i for i, line in enumerate(calls) if 'migrate --force' in line)
                     self.assertLess(recover_idx, migrate_idx)
                 else:
                     self.assertFalse(any('migrate --force' in line for line in calls))
-                    self.assertIn('console', calls)
+                    self.assertFalse(any(' up -d ' in line and not line.endswith(' database') for line in calls))
+                    stop_calls = [i for i, line in enumerate(calls) if ' stop web worker scheduler' in line]
+                    console_idx = calls.index('console')
+                    self.assertGreater(len(stop_calls), 0)
+                    self.assertLess(stop_calls[-1], console_idx)
 
     def test_packager_installs_bounded_persistent_journal_and_debug_timer(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -223,6 +236,31 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertIn('SystemMaxUse=128M', journal)
             self.assertTrue((units / 'timers.target.wants/testbench-debug-logs.timer').is_file())
 
+    def test_build_compose_disables_automatic_restart_and_isolates_printer_egress(self):
+        base = {
+            'services': {
+                name: {
+                    'image': f'old-{name}',
+                    'restart': 'unless-stopped',
+                    'environment': {},
+                    'healthcheck': {},
+                    'networks': ['application'],
+                }
+                for name in ('web', 'worker', 'scheduler', 'database', 'proxy')
+            },
+            'volumes': {'storage': {}},
+        }
+        ids = {role: 'sha256:' + str(i) * 64 for i, role in enumerate(('web', 'proxy', 'observation-agent', 'database'), 1)}
+        compose = mvp.build_compose(base, ids)
+        for service in compose['services'].values():
+            self.assertEqual(service['restart'], 'no')
+        for role in ('web', 'worker', 'scheduler'):
+            self.assertIn('printer-egress', compose['services'][role]['networks'])
+            self.assertIn('PRINT_LIVE_ENABLED', compose['services'][role]['environment'])
+        self.assertNotIn('printer-egress', compose['services']['discovery-worker']['networks'])
+        self.assertIn('/var/lib/testbench/instance/bench-config:/run/testbench-bench:ro',
+                      compose['services']['observation-agent']['volumes'])
+
     def test_install_printer_bridge_writes_cups_config_and_enables_units(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -232,25 +270,37 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertIn('Allow 172.30.88.0/24', cupsd)
             self.assertIn('DefaultEncryption Never', cupsd)
             self.assertIn('<Location /jobs>', cupsd)
-            self.assertIn('<Limit Print-Job Get-Printer-Attributes Get-Job-Attributes Cancel-Job>', cupsd)
             self.assertNotIn('Order deny,allow', cupsd)
-            self.assertNotIn('CUPS-Get-Document', cupsd)
-            policy_section = cupsd.split('<Policy default>', 1)[1]
+            policy_section = cupsd.split('<Policy default>', 1)[1].split('</Policy>', 1)[0]
             self.assertIn('JobPrivateAccess all', policy_section)
-            self.assertNotIn('172.30.88.0/24', policy_section.split('<Limit All>', 1)[1])
+            limits = re.findall(r'<Limit ([^>]+)>(.*?)</Limit>', policy_section, flags=re.DOTALL)
+            self.assertEqual(len(limits), 3)
+            bridge_ops, admin_ops, fallback_ops = limits
+            self.assertEqual(bridge_ops[0].split(), ['Print-Job', 'Get-Printer-Attributes', 'Get-Job-Attributes', 'Cancel-Job'])
+            self.assertIn('Allow 172.30.88.0/24', bridge_ops[1])
+            self.assertEqual(admin_ops[0].split(), ['Validate-Job', 'Cancel-Jobs', 'Cancel-My-Jobs', 'Close-Job', 'CUPS-Get-Document'])
+            self.assertEqual(fallback_ops[0].split(), ['All'])
+            for protected_body in (admin_ops[1], fallback_ops[1]):
+                self.assertIn('AuthType Default', protected_body)
+                self.assertIn('Require user @SYSTEM', protected_body)
+                self.assertIn('Allow localhost', protected_body)
+                self.assertNotIn('172.30.88.0/24', protected_body)
             self.assertTrue((root / 'usr/lib/testbench-release/cups-sync.py').is_file())
             self.assertTrue((root / 'etc/systemd/system/testbench-cups-sync.service').is_file())
-            self.assertTrue((root / 'etc/systemd/system/testbench-cups-sync.path').is_file())
+            path_unit = (root / 'etc/systemd/system/testbench-cups-sync.path').read_text()
+            self.assertIn('PathModified=/var/lib/testbench/instance/printer-bridge/queue.json', path_unit)
+            self.assertIn('PathModified=/var/lib/testbench/instance/instance.env', path_unit)
             wants = root / 'etc/systemd/system/multi-user.target.wants'
             self.assertTrue((wants / 'testbench-cups-sync.service').is_symlink())
             self.assertTrue((wants / 'testbench-cups-sync.path').is_symlink())
             self.assertTrue((wants / 'cups.service').is_symlink())
 
-    def test_cups_sync_validates_and_configures_ipp_everywhere_queues(self):
+    def test_cups_sync_validates_configures_revokes_and_enforces_immutability(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             config = root / 'queue.json'
             status = root / 'status.json'
+            managed = root / 'managed.json'
             env_file = root / 'instance.env'
             env_file.write_text(
                 'PRINT_LIVE_ENABLED=true\n'
@@ -264,12 +314,20 @@ class AppliancePackageTest(unittest.TestCase):
                 run_cmd.assert_not_called()
             self.assertEqual(json.loads(status.read_text())['state'], 'unconfigured')
 
-            config.write_text(json.dumps({'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:631/ipp/print'}))
+            config.write_text(json.dumps({
+                'queues': {
+                    'HP_DeskJet_2700': 'ipp://192.0.2.20:631/ipp/print',
+                    'HP_2': 'ipp://192.0.2.21:631/ipp/print',
+                }
+            }))
             with patch.object(cups_sync, 'run_command') as run_cmd:
                 self.assertEqual(cups_sync.sync(config, status, env_file), 0)
             self.assertEqual(
                 [call.args[0] for call in run_cmd.call_args_list],
                 [
+                    ['lpadmin', '-p', 'HP_2', '-E', '-v', 'ipp://192.0.2.21:631/ipp/print', '-m', 'everywhere'],
+                    ['cupsenable', 'HP_2'],
+                    ['cupsaccept', 'HP_2'],
                     ['lpadmin', '-p', 'HP_DeskJet_2700', '-E', '-v', 'ipp://192.0.2.20:631/ipp/print', '-m', 'everywhere'],
                     ['cupsenable', 'HP_DeskJet_2700'],
                     ['cupsaccept', 'HP_DeskJet_2700'],
@@ -278,18 +336,71 @@ class AppliancePackageTest(unittest.TestCase):
             ready = json.loads(status.read_text())
             self.assertEqual(ready['state'], 'ready')
             self.assertEqual(ready['queue'], 'HP_DeskJet_2700')
+            self.assertEqual(managed.stat().st_mode & 0o777, 0o600)
 
+            # Rebinding an existing queue name to a different URI is blocked in CUPS sync too.
+            config.write_text(json.dumps({
+                'queues': {
+                    'HP_DeskJet_2700': 'ipp://192.0.2.30:631/ipp/print',
+                    'HP_2': 'ipp://192.0.2.21:631/ipp/print',
+                }
+            }))
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+            conflict_cmds = [call.args[0] for call in run_cmd.call_args_list]
+            self.assertFalse(any('HP_DeskJet_2700' in cmd for cmd in conflict_cmds))
+            conflict_status = json.loads(status.read_text())
+            self.assertEqual(conflict_status['state'], 'error')
+            self.assertEqual(conflict_status['error'], 'immutable_queue_target_conflict')
+
+            # Revising instance.env policy while queue.json also attempts a conflicting rebind still revokes the denied active queue.
+            config.write_text(json.dumps({
+                'queues': {
+                    'HP_DeskJet_2700': 'ipp://192.0.2.30:631/ipp/print',
+                    'HP_2': 'ipp://192.0.2.21:631/ipp/print',
+                }
+            }))
+            env_file.write_text(
+                'PRINT_LIVE_ENABLED=true\n'
+                'PRINT_TOPOLOGY_REVIEWED=true\n'
+                'PRINT_DENIED_NETWORKS=127.0.0.0/8,198.51.100.0/24\n'
+                'PRINT_DENIED_HOSTS=192.0.2.20\n'
+            )
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+            revoked_cmds = [call.args[0] for call in run_cmd.call_args_list]
+            self.assertIn(['cupsreject', 'HP_DeskJet_2700'], revoked_cmds)
+            self.assertIn(['cupsdisable', 'HP_DeskJet_2700'], revoked_cmds)
+            self.assertIn(['lpadmin', '-x', 'HP_DeskJet_2700'], revoked_cmds)
+            self.assertFalse(any(cmd[:1] == ['lpadmin'] and 'ipp://192.0.2.30:631/ipp/print' in cmd for cmd in revoked_cmds))
+
+            # Emptying queue.json revokes remaining active queues.
+            config.write_text('{}\n')
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
+            self.assertEqual(
+                [call.args[0] for call in run_cmd.call_args_list],
+                [
+                    ['cupsreject', 'HP_2'],
+                    ['cupsdisable', 'HP_2'],
+                    ['lpadmin', '-x', 'HP_2'],
+                ],
+            )
+            self.assertEqual(json.loads(status.read_text())['state'], 'unconfigured')
+
+            # Reset managed state for invalid target matrix and env-disable revocation checks.
+            managed.unlink()
             for bad in (
-                {'queue': '../bad', 'target_uri': 'ipp://192.0.2.20:631/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://127.0.0.1:631/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://169.254.1.10:631/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://172.30.88.1:631/printers/HP_DeskJet_2700'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://198.51.100.10:631/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.99:631/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://printer.local:631/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://user:pass@192.0.2.20:631/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:3306/ipp/print'},
-                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:631/ipp/print?q=1'},
+                {'queues': {'../bad': 'ipp://192.0.2.20:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://127.0.0.1:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://169.254.1.10:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://172.30.88.1:631/printers/HP_DeskJet_2700'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://198.51.100.10:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.20:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://printer.local:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://user:pass@192.0.2.20:631/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.20:3306/ipp/print'}},
+                {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.20:631/ipp/print?q=1'}},
             ):
                 config.write_text(json.dumps(bad))
                 with patch.object(cups_sync, 'run_command') as run_cmd:
@@ -297,7 +408,9 @@ class AppliancePackageTest(unittest.TestCase):
                     run_cmd.assert_not_called()
                 self.assertEqual(json.loads(status.read_text())['state'], 'error')
 
-            config.write_text(json.dumps({'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:631/ipp/print'}))
+            config.write_text(json.dumps({'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.21:631/ipp/print'}}))
+            with patch.object(cups_sync, 'run_command'):
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
             for bad_env in (
                 'PRINT_LIVE_ENABLED=false\nPRINT_TOPOLOGY_REVIEWED=true\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n',
                 'PRINT_LIVE_ENABLED=true\nPRINT_TOPOLOGY_REVIEWED=false\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n',
@@ -306,7 +419,13 @@ class AppliancePackageTest(unittest.TestCase):
                 env_file.write_text(bad_env)
                 with patch.object(cups_sync, 'run_command') as run_cmd:
                     self.assertEqual(cups_sync.sync(config, status, env_file), 1)
-                    run_cmd.assert_not_called()
+                    if bad_env.startswith('PRINT_LIVE_ENABLED=false'):
+                        self.assertEqual(
+                            [call.args[0] for call in run_cmd.call_args_list],
+                            [['cupsreject', 'HP_DeskJet_2700'], ['cupsdisable', 'HP_DeskJet_2700'], ['lpadmin', '-x', 'HP_DeskJet_2700']],
+                        )
+                    else:
+                        run_cmd.assert_not_called()
                 self.assertEqual(json.loads(status.read_text())['state'], 'error')
 
             config.unlink()
@@ -382,9 +501,10 @@ class AppliancePackageTest(unittest.TestCase):
             environment = (Path(temporary) / 'instance.env').read_text()
             self.assertIn('TESTBENCH_APPLIANCE_MODE=true\n', environment)
             self.assertIn('TESTBENCH_BENCH_ENABLED=true\n', environment)
-            self.assertIn('PRINT_LIVE_ENABLED=true\n', environment)
-            self.assertIn('PRINT_TOPOLOGY_REVIEWED=true\n', environment)
-            self.assertIn('PRINT_DENIED_NETWORKS=127.0.0.0/8,169.254.0.0/16\n', environment)
+            self.assertIn('PRINT_LIVE_ENABLED=false\n', environment)
+            self.assertIn('PRINT_TOPOLOGY_REVIEWED=false\n', environment)
+            self.assertIn('PRINT_DENIED_NETWORKS=\n', environment)
+            self.assertIn('PRINT_DENIED_HOSTS=\n', environment)
             self.assertNotIn('SETUP_CODE', environment)
 
     def test_guest_dhcp_does_not_match_docker_interfaces(self):

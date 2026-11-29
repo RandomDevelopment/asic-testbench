@@ -363,6 +363,10 @@ class DevelopmentUpdateTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     package_update.release(web, root / 'out-bad-policy', REVISION, 12, source=source)
 
+                (source / 'config/automatic-update-migrations.json').unlink()
+                with self.assertRaises(ValueError):
+                    package_update.release(web, root / 'out-missing-v2-policy', REVISION, 13, source=source, observation_image=obs, proxy_image=proxy)
+
     def test_forward_additive_migration_dumps_updates_v2_images_and_cleans_dump(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -420,8 +424,11 @@ class DevelopmentUpdateTest(unittest.TestCase):
             final_compose = json.loads(compose_path.read_text())
             for role in ('web', 'worker', 'scheduler', 'discovery-worker'):
                 self.assertEqual(final_compose['services'][role]['image'], 'sha256:new-web')
+                self.assertEqual(final_compose['services'][role]['restart'], 'no')
             self.assertEqual(final_compose['services']['observation-agent']['image'], 'sha256:new-obs')
+            self.assertEqual(final_compose['services']['observation-agent']['restart'], 'no')
             self.assertEqual(final_compose['services']['proxy']['image'], 'sha256:new-proxy')
+            self.assertEqual(final_compose['services']['proxy']['restart'], 'no')
 
             activating_state = next(st for st in recorded_states if st.get('state') == 'activating')
             self.assertTrue(activating_state['migrations_applied'])
@@ -601,6 +608,70 @@ class DevelopmentUpdateTest(unittest.TestCase):
             with patch.object(update, 'execute'), patch.object(update.subprocess, 'Popen', side_effect=BrokenPipeProc):
                 with self.assertRaisesRegex(RuntimeError, 'mariadb_restore_broken_pipe'):
                     updater.restore_database(dump_path, timeout=5)
-                    self.assertFalse((root / 'pre-update.sql.gz').exists())
-                    health_mock.assert_called_once_with(updater.state['version'], updater.state.get('source_sha'))
-                    self.assertEqual(json.loads((root / 'compose.json').read_text()), initial)
+
+    def test_dump_unlink_failure_preserves_release_pending_for_retry_across_check_and_rollback(self):
+        for simulate_rollback in (False, True):
+            with self.subTest(simulate_rollback=simulate_rollback), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                initial = {'services': {r: {'image': 'old-' + r} for r in ('web', 'worker', 'scheduler')}}
+                (root / 'compose.json').write_text(json.dumps(initial))
+                (root / 'previous-compose.json').write_text(json.dumps(initial))
+                dump_path = root / 'pre-update.sql.gz'
+                with gzip.open(dump_path, 'wb') as gz:
+                    gz.write(b'-- MariaDB dump\n-- Dump completed\n')
+
+                original_unlink = Path.unlink
+                fail_unlink = True
+
+                def flaky_unlink(self_path, missing_ok=False):
+                    nonlocal fail_unlink
+                    if fail_unlink and self_path.name == 'pre-update.sql.gz':
+                        raise PermissionError('busy')
+                    return original_unlink(self_path, missing_ok=missing_ok)
+
+                with patch.object(Path, 'unlink', flaky_unlink):
+                    if simulate_rollback:
+                        (root / 'update-status.json').write_text(json.dumps({
+                            'version': '0.1.0-dev.5',
+                            'source_sha': 'b' * 40,
+                            'candidate_manifest': REVISION,
+                            'state': 'activating',
+                            'owner': '01OWNER',
+                            'fence': 12,
+                            'migrations_applied': False,
+                        }))
+                        updater = self.updater(root, enabled=True)
+                        with patch.object(updater, 'restart'), patch.object(updater, 'health'), patch.object(updater, 'command') as cmd:
+                            updater.run(recover_only=True)
+                            cmd.assert_not_called()
+                        expected_completion = 'rolled_back'
+                    else:
+                        updater = self.updater(root, enabled=True)
+                        def fake_execute(args, **kwargs):
+                            if args[-2:] == ['-r', update.MIGRATIONS_MAP_PROBE]:
+                                return CURRENT_PROBE
+                            if args[-2:] == ['-r', update.INCOMING_MIGRATIONS_PROBE]:
+                                return ADDED_INCOMING_PROBE
+                            return b''
+
+                        def fake_dump(path):
+                            with gzip.open(path, 'wb') as gz:
+                                gz.write(b'-- MariaDB dump\n-- Dump completed\n')
+
+                        with patch.object(update, 'execute', side_effect=fake_execute), patch.object(update, 'load_image', return_value='sha256:new'), patch.object(updater, 'command', side_effect=[{'fence': 9}, {'backup': 'b1'}, {}]) as cmd, patch.object(updater, 'dump_database', side_effect=fake_dump), patch.object(updater, 'restart'), patch.object(updater, 'health'):
+                            updater.check(root, V2_MANIFEST)
+                        self.assertEqual([call.args[0] for call in cmd.call_args_list], ['acquire', 'backup'])
+                        expected_completion = 'current'
+
+                self.assertEqual(updater.state['state'], 'release_pending')
+                self.assertEqual(updater.state['completion_state'], expected_completion)
+                self.assertTrue(dump_path.exists())
+
+                fail_unlink = False
+                retried = self.updater(root, enabled=False)
+                with patch.object(retried, 'command', return_value={}) as cmd, patch.object(retried, 'restart') as restart:
+                    retried.run(recover_only=True)
+                    cmd.assert_called_once_with('release')
+                    restart.assert_not_called()
+                self.assertEqual(retried.state['state'], expected_completion)
+                self.assertFalse(dump_path.exists())
