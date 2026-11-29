@@ -6,6 +6,7 @@ use App\Application\Accounts;
 use App\Application\ApplianceEvidence;
 use App\Application\Maintenance;
 use App\Application\Observations;
+use App\Domain\BenchTiming;
 use App\Domain\ObservationText;
 use App\Livewire\FirmwarePlanning;
 use Illuminate\Database\Events\QueryExecuted;
@@ -183,6 +184,7 @@ class DevelopmentMvpTest extends TestCase
         $numericIdentifier = 987654321012;
         $report = json_encode([
             'schema_version' => 1, 'id' => $id, 'mode' => 'live', 'address' => $address, 'outcome' => 'DIAGNOSTIC_COMPLETE',
+            'protocol' => BenchTiming::VERSION,
             'owner' => $customer, 'elapsed_seconds' => 600, 'text_report' => ['content' => "Authorization: Bearer $token"],
             'samples' => [['data' => ['password' => $secret]]],
         ], JSON_THROW_ON_ERROR);
@@ -192,7 +194,7 @@ class DevelopmentMvpTest extends TestCase
             'mac' => strtoupper($mac), 'serial' => strtolower($serial), 'address' => $address, 'pool_worker' => $worker,
             'hashrate_ths' => 103.25, 'power_w' => 1600,
             'boards' => [['chain' => 2, 'id' => $numericIdentifier, 'chips' => 0, 'reported_fault' => 'Failed to detect ASIC chips']],
-            'fans' => [['id' => $numericIdentifier, 'rpm' => 3200]],
+            'fans' => [['id' => 15, 'rpm' => 3200], ['id' => 16, 'rpm' => 3210]],
             'pools' => [['id' => $numericIdentifier, 'worker' => $worker, 'accepted' => 14, 'url' => "stratum+tcp://miner:$secret@pool.example:3333"]],
             'reported_state' => "token=$token",
         ];
@@ -265,6 +267,8 @@ class DevelopmentMvpTest extends TestCase
         self::assertSame($log['pool_worker'], $sample['pools'][0]['worker']);
         self::assertSame($log['customer'], $observation['report']['owner']);
         self::assertSame(103.25, $sample['hashrate_ths']);
+        self::assertArrayNotHasKey('protocol', $observation['report']);
+        self::assertSame([15, null], array_column($sample['fans'], 'id'));
         self::assertEqualsCanonicalizing(['unrecognized_error', 'HB2 Failed to detect ASIC chips', 'Firmware reported a critical error'], array_column($bundle['errors.json'], 'code'));
         $serialized = json_encode($bundle, JSON_THROW_ON_ERROR);
         foreach ([$id, $missing, $address, $mac, $worker, $customer, $serial, $secret, $token, (string) $numericIdentifier] as $private) {

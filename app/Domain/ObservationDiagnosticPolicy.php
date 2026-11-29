@@ -73,8 +73,8 @@ final class ObservationDiagnosticPolicy
             return null;
         }
 
-        return $this->project($report, [
-            'schema_version' => 'int', 'version' => 'version', 'protocol' => [BenchTiming::VERSION], 'address' => 'network',
+        return $this->project($report, ($bench ? ['protocol' => [BenchTiming::VERSION]] : []) + [
+            'schema_version' => 'int', 'version' => 'version', 'address' => 'network',
             'requested_seconds' => 'int', 'elapsed_seconds' => 'int', 'outcome' => $outcomes, 'qualifying_pass' => 'bool',
             'owner' => 'customer', 'customer' => 'customer', 'rating' => 'number', 'measured_samples' => 'int',
             'identity' => 'identity',
@@ -204,7 +204,7 @@ final class ObservationDiagnosticPolicy
         }
 
         return match ($rule) {
-            'position' => is_int($value) && $value >= 0 && $value <= 16 ? $value : null,
+            'position' => is_int($value) && $value >= 0 && $value < 16 ? $value : null,
             'chain' => is_int($value) && $value >= 1 && $value <= 16 ? $value : null,
             'int' => is_int($value) && abs($value) <= 1e12 ? $value : null,
             'number' => (is_int($value) || is_float($value)) && abs($value) <= 1e12 ? $value : null,

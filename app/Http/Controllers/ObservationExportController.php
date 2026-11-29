@@ -102,6 +102,9 @@ class ObservationExportController
                         echo substr($archive, $offset, 65536);
                         flush();
                     }
+                    if ($workerAlarm) {
+                        fastcgi_finish_request();
+                    }
                 } finally {
                     $archive = '';
                     fclose($gate);
