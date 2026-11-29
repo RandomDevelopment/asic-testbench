@@ -367,7 +367,7 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertTrue((wants / 'testbench-cups-sync.path').is_symlink())
             self.assertTrue((wants / 'cups.service').is_symlink())
             dropin = (root / 'etc/systemd/system/cups.service.d/testbench-hold.conf').read_text()
-            self.assertIn('ExecStartPost=/usr/bin/systemctl --no-block start testbench-cups-sync.service', dropin)
+            self.assertIn('ExecStartPost=/usr/bin/systemctl --no-block restart testbench-cups-sync.service', dropin)
 
     def test_saved_cups_queues_are_paused_before_scheduler_start(self):
         with tempfile.TemporaryDirectory() as temporary:
