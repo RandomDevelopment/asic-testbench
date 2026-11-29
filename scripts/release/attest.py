@@ -24,7 +24,8 @@ from notices import locked_dependencies, render
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = 'https://github.com/RandomDevelopment/asic-testbench'
 WORKFLOW = '.github/workflows/release-evidence.yml'
-BUILDER = PROJECT + '/' + WORKFLOW
+SOURCE_BUILDER = PROJECT + '/scripts/release/attest.py'
+BOOTSTRAP_BUILDER = PROJECT + '/scripts/release/bootstrap.py'
 INPUTS = (WORKFLOW, '.github/workflows/development-release.yml', '.dockerignore', 'Dockerfile',
           'Dockerfile.agent', 'Dockerfile.proxy', 'compose.yaml', 'composer.lock', 'package-lock.json',
           'scripts/release/build-lock.json', 'scripts/release/bootstrap.json', 'scripts/release/attest.py',
@@ -199,7 +200,7 @@ def bootstrap_provenance(root, sha, definition, context_hash, raw_hash, sbom_has
                  {'uri': 'oci:debian-bootstrap-base', 'digest': {'sha256': definition['base_image'].split('@sha256:')[1]}}]
     return statement('bootstrap', {'bootstrap.raw': raw_hash, 'bootstrap.spdx.json': sbom_hash}, materials,
                      {'source_sha': sha, 'source_date_epoch': definition['source_date_epoch'],
-                      'debian_snapshot': definition['snapshot'], 'architecture': definition['architecture']}, BUILDER)
+                      'debian_snapshot': definition['snapshot'], 'architecture': definition['architecture']}, BOOTSTRAP_BUILDER)
 
 
 def bootstrap_manifest(root, sha, directory):
@@ -239,7 +240,7 @@ def source_files(root, sha):
         sbom['documentNamespace'] = 'https://spdx.org/spdxdocs/asic-testbench-source-' + sha256(archive)
     files = {'source.tar': archive, 'source.spdx.json': canonical(sbom), 'notices.txt': notices}
     files['provenance.json'] = canonical(statement('source', {name: sha256(raw) for name, raw in files.items()},
-                                                    materials, {'source_sha': sha, 'source_date_epoch': epoch}, BUILDER))
+                                                    materials, {'source_sha': sha, 'source_date_epoch': epoch}, SOURCE_BUILDER))
     files['SHA256SUMS'] = checksums({name: sha256(raw) for name, raw in files.items()})
     return files
 
@@ -276,7 +277,7 @@ def verify_envelope(path, keys, now, sha, revoked):
     return manifest
 
 
-def test_envelope(manifest, now):
+def test_envelope(manifest, now, *, payload_name='manifest'):
     with tempfile.TemporaryDirectory(prefix='asic-release-sign-') as temporary:
         stage = Path(temporary)
         private = stage / 'temporary-key.pem'
@@ -287,7 +288,7 @@ def test_envelope(manifest, now):
         key_id = public_key_id(public)
         signature = _openssl(['pkeyutl', '-sign', '-rawin', '-inkey', str(private), '-in', str(payload)])
     keys = {key_id: {'public_key': public, 'not_before': now, 'expires_at': now + 86400, 'revoked': False}}
-    return canonical({'manifest': manifest, 'key_id': key_id, 'signature': base64.b64encode(signature).decode('ascii')}), keys
+    return canonical({payload_name: manifest, 'key_id': key_id, 'signature': base64.b64encode(signature).decode('ascii')}), keys
 
 
 def verify_source(root, sha, directory, keys, now, revoked=()):

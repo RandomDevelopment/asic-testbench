@@ -113,6 +113,23 @@ class SourceAttestationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_rejects_re_signed_manual_source_even_with_a_trusted_test_key(self):
+        from attest import checksums, sha256, test_envelope
+
+        result = self.build()
+        tar = self.output / 'source.tar'
+        tar.write_bytes(tar.read_bytes() + b'manually altered')
+        digests = result['artifacts']
+        del digests['SHA256SUMS']
+        digests['source.tar'] = sha256(tar.read_bytes())
+        sums = checksums(digests)
+        (self.output / 'SHA256SUMS').write_bytes(sums)
+        digests['SHA256SUMS'] = sha256(sums)
+        envelope, keys = test_envelope(result, self.now)
+        (self.output / 'source-envelope.json').write_bytes(envelope)
+        with self.assertRaises(ValueError):
+            self.verify(trust=keys)
+
     def test_refuses_dirty_inputs_and_missing_workflow_before_writing(self):
         workflow = '.github/workflows/release-evidence.yml'
         (self.root / workflow).write_text('uncommitted\n')

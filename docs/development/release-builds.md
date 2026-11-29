@@ -78,11 +78,14 @@ timestamp unless you supply the separately trusted `--epoch` used by the
 build. Historical image evidence lacks these bindings and requires a rebuild
 to pass the local verifier.
 
-Tests may sign with an existing disposable test key:
+Add `--test-trust-output /private/tests/image-keys.json` to the build command
+above to create `image-envelope.json` with a disposable signing key. The build
+signs only after every image and Compose file passes. The key policy lives
+outside the candidate directory, and the private key is deleted after signing.
 
 ```sh
-python3 scripts/release/build.py sign-test-images --evidence /private/candidate-images/image-evidence.json --test-private-key /private/tests/disposable-ed25519.pem > /private/candidate-images/image-envelope.json
-python3 scripts/release/build.py verify-images --envelope /private/candidate-images/image-envelope.json --trusted-keys /private/tests/trusted-keys.json --directory /private/candidate-images --source-sha SOURCE_SHA --builder-id EXPECTED_BUILDER_HTTPS_ID --now TRUSTED_UNIX_SECONDS
+python3 scripts/release/build.py verify-images --envelope /private/candidate-images/image-envelope.json --trusted-keys /private/tests/image-keys.json --directory /private/candidate-images --source-sha SOURCE_SHA --builder-id EXPECTED_BUILDER_HTTPS_ID --now TRUSTED_UNIX_SECONDS
+(cd /private/candidate-images && sha256sum --check SHA256SUMS)
 ```
 
 No command generates a live signing credential. A production signer must use the

@@ -163,7 +163,7 @@ def inspect_payload(oci, notices=None):
     require(notices is None or notice_count == 1)
 
 
-def scan(lock, oci, output, context, role):
+def scan(lock, oci, output, context, role, image_digest):
     from attest import validate_image_sbom
 
     with tempfile.TemporaryDirectory(prefix='asic-scan-layout-') as temporary:
@@ -191,6 +191,8 @@ def scan(lock, oci, output, context, role):
     require(findings.get('SchemaVersion') == 2 and findings.get('ArtifactType') == 'container_image'
             and isinstance(findings.get('Results'), list) and bool(findings['Results']))
     inventory = validate_image_sbom(context, role, json.loads(sbom), include_frontend=True)
+    inventory['creationInfo']['created'] = '1970-01-01T00:00:00Z'
+    inventory['documentNamespace'] = 'https://spdx.org/spdxdocs/testbench-oci-' + role + '-' + image_digest
     sbom = json.dumps(inventory, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode()
     (output / 'sbom.spdx.json').write_bytes(sbom)
     for result in findings.get('Results', []):
@@ -221,8 +223,14 @@ def verify_image_evidence(envelope, keys, now, revoked_digests=()):
     require(re.fullmatch(r'[0-9a-f]{40}', evidence['source_sha']) is not None)
     digest(evidence['lock_sha256'])
     exact(evidence['images'], {'web', 'proxy', 'miner-agent', 'database'})
+    image_fields = {'digest', 'sbom_sha256', 'scan_sha256', 'provenance_sha256', 'reproducible'}
+    if evidence['schema_version'] == 2:
+        image_fields.add('archive_sha256')
     for item in evidence['images'].values():
-        exact(item, {'digest', 'sbom_sha256', 'scan_sha256', 'provenance_sha256', 'reproducible'})
+        exact(item, image_fields)
+        if evidence['schema_version'] == 2:
+            digest(item['archive_sha256'])
+            require(item['archive_sha256'] not in revoked_digests)
         digest(item['digest'])
         digest(item['sbom_sha256'])
         digest(item['scan_sha256'])
@@ -238,13 +246,16 @@ def verify_image_evidence(envelope, keys, now, revoked_digests=()):
     return evidence
 
 
-def build_images(root, sha, output, lock, epoch, builder_id):
-    from attest import git_materials
+def build_images(root, sha, output, lock, epoch, builder_id, test_trust_output=None):
+    from attest import git_materials, test_envelope
     from candidate import https_identifier
 
     https_identifier(builder_id)
     materials = git_materials(root, sha)
     require(not output.exists() and type(epoch) is int and epoch > 0)
+    if test_trust_output is not None:
+        require(not test_trust_output.exists() and output.resolve() not in test_trust_output.resolve().parents
+                and root.resolve() not in test_trust_output.resolve().parents)
     output.mkdir(mode=0o700, parents=True)
     with tempfile.TemporaryDirectory(prefix='asic-release-build-') as temporary:
         context = Path(temporary) / 'source'
@@ -262,9 +273,17 @@ def build_images(root, sha, output, lock, epoch, builder_id):
         builder = 'asic-release-' + uuid.uuid4().hex[:16]
         run(['docker', 'buildx', 'create', '--name', builder, '--driver', 'docker-container', '--driver-opt', 'image=' + lock['buildkit']])
         try:
-            return _build_roles(context, lock, output, sha, epoch, source_hash, builder, builder_id, materials)
+            result = _build_roles(context, lock, output, sha, epoch, source_hash, builder, builder_id, materials)
         finally:
             run(['docker', 'buildx', 'rm', '--force', builder], timeout=60)
+        if test_trust_output is not None:
+            now = result['created_at']
+            envelope, keys = test_envelope(result, now, payload_name='evidence')
+            verify_local_images(decode(envelope), keys, now, output, sha, lock, builder_id, root=root, epoch=epoch)
+            (output / 'image-envelope.json').write_bytes(envelope)
+            with test_trust_output.open('xb') as stream:
+                stream.write(canonical(keys))
+        return result
 
 
 def _build_roles(context, lock, output, sha, epoch, source_hash, builder, builder_id, materials):
@@ -297,14 +316,15 @@ def _build_roles(context, lock, output, sha, epoch, source_hash, builder, builde
             digests.append(normalized_oci(target))
             inspect_payload(target, notices)
         require(digests[0] == digests[1])
-        scanned = scan(lock, role_output / 'image-1.oci', role_output, context, role)
+        scanned = scan(lock, role_output / 'image-1.oci', role_output, context, role, digests[0].removeprefix('sha256:'))
         with (role_output / 'image-1.oci').open('rb') as stream:
             archive_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
         provenance = image_provenance(role, digests[0].removeprefix('sha256:'), archive_hash,
                                       sha, source_hash, lock, epoch, builder_id, materials)
         provenance_bytes = canonical(provenance)
         (role_output / 'provenance.json').write_bytes(provenance_bytes)
-        evidence[role] = {'digest': digests[0].split(':')[1], 'reproducible': True, 'provenance_sha256': hashlib.sha256(provenance_bytes).hexdigest(), **scanned}
+        evidence[role] = {'digest': digests[0].split(':')[1], 'archive_sha256': archive_hash, 'reproducible': True,
+                          'provenance_sha256': sha256(provenance_bytes), **scanned}
         (role_output / 'image-2.oci').unlink()
     compose = compose_files(output, evidence, sha, epoch, materials, builder_id)
     for name, raw in compose.items():
@@ -314,9 +334,21 @@ def _build_roles(context, lock, output, sha, epoch, source_hash, builder, builde
               'compose': {name: sha256(raw) for name, raw in compose.items()},
               'expires_at': created + 7 * 86400, 'lock_sha256': hashlib.sha256(canonical(lock)).hexdigest()}
     (output / 'image-evidence.json').write_bytes(canonical(result))
+    (output / 'SHA256SUMS').write_bytes(image_checksums(result))
     (output / 'build-inputs.json').write_bytes(canonical({'source_archive_sha256': source_hash, 'source_sha': sha,
                                                       'lock': lock, 'source_date_epoch': epoch}))
     return result
+
+
+def image_checksums(evidence):
+    from attest import checksums, sha256
+
+    names = {'image-1.oci': 'archive_sha256', 'sbom.spdx.json': 'sbom_sha256', 'scan.json': 'scan_sha256',
+             'provenance.json': 'provenance_sha256'}
+    digests = {**evidence['compose'], 'image-evidence.json': sha256(canonical(evidence))}
+    for role, image in evidence['images'].items():
+        digests.update({role + '/' + name: image[field] for name, field in names.items()})
+    return checksums(digests)
 
 
 def image_provenance(role, image_digest, archive_digest, sha, source_archive_hash, lock, epoch, builder_id, materials):
@@ -342,7 +374,7 @@ def verify_image_provenance(provenance, *inputs):
 def sign_test_evidence(evidence, private_key):
     """Use only a caller-supplied disposable test key. No key is generated here."""
     from contract import public_key_id
-    require(private_key.is_file() and not private_key.is_symlink())
+    require(evidence['schema_version'] == 1 and private_key.is_file() and not private_key.is_symlink())
     public = run(['openssl', 'pkey', '-in', str(private_key), '-pubout'], timeout=5).decode()
     with tempfile.TemporaryDirectory(prefix='asic-image-sign-') as temporary:
         path = Path(temporary) / 'evidence.json'
@@ -359,13 +391,10 @@ def verify_local_images(envelope, keys, now, directory, source_sha, lock, expect
 
     evidence = verify_image_evidence(envelope, keys, now, revoked_digests)
     require(evidence['schema_version'] == 2)
-    if epoch is None:
-        epoch = commit(root, source_sha, clean=True)
-    else:
-        commit(root, source_sha, clean=True)
+    commit_epoch = commit(root, source_sha, clean=True)
+    epoch = commit_epoch if epoch is None else epoch
     materials = git_materials(root, source_sha)
-    require(lock == read_lock(root / 'scripts/release/build-lock.json')
-            and lock == validate_lock(decode(git(root, 'show', source_sha + ':scripts/release/build-lock.json'))))
+    require(lock == validate_lock(decode(git(root, 'show', source_sha + ':scripts/release/build-lock.json'))))
     source_hash = sha256(git(root, 'archive', '--format=tar', source_sha))
     require(evidence['source_sha'] == source_sha and evidence['lock_sha256'] == sha256(canonical(lock)))
     require(directory.is_dir() and not directory.is_symlink())
@@ -378,7 +407,7 @@ def verify_local_images(envelope, keys, now, directory, source_sha, lock, expect
         require(normalized_oci(image) == 'sha256:' + item['digest'])
         with image.open('rb') as stream:
             archive_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
-        require(archive_hash not in revoked_digests)
+        require(archive_hash == item['archive_sha256'] and archive_hash not in revoked_digests)
         for name, field in [('sbom.spdx.json', 'sbom_sha256'), ('scan.json', 'scan_sha256')]:
             with (folder / name).open('rb') as stream:
                 require(hashlib.file_digest(stream, 'sha256').hexdigest() == item[field])
@@ -387,6 +416,10 @@ def verify_local_images(envelope, keys, now, directory, source_sha, lock, expect
         require(sha256(raw) == item['provenance_sha256'])
         verify_image_provenance(decode(raw), role, item['digest'], archive_hash, source_sha, source_hash, lock,
                                 epoch, expected_builder, materials)
+    evidence_bytes = canonical(evidence)
+    require(read_file(directory / 'image-evidence.json', len(evidence_bytes)) == evidence_bytes)
+    sums = image_checksums(evidence)
+    require(read_file(directory / 'SHA256SUMS', len(sums)) == sums)
     composed = compose_files(directory, evidence['images'], source_sha, epoch, materials, expected_builder)
     for name, raw in composed.items():
         require(sha256(raw) == evidence['compose'][name] and read_file(directory / name, len(raw)) == raw)
@@ -406,6 +439,7 @@ def main():
     build.add_argument('--output', required=True, type=Path)
     build.add_argument('--epoch', required=True, type=int)
     build.add_argument('--builder-id', required=True)
+    build.add_argument('--test-trust-output', type=Path, help='write a disposable test public key policy outside the candidate')
     verify = commands.add_parser('verify-images')
     verify.add_argument('--envelope', required=True, type=Path)
     verify.add_argument('--trusted-keys', required=True, type=Path)
@@ -419,7 +453,7 @@ def main():
     try:
         lock = read_lock(args.lock)
         if args.command == 'build':
-            build_images(ROOT, args.source_sha, args.output, lock, args.epoch, args.builder_id)
+            build_images(ROOT, args.source_sha, args.output, lock, args.epoch, args.builder_id, args.test_trust_output)
         elif args.command == 'verify-images':
             revoked = decode(args.revoked_digests.read_bytes()) if args.revoked_digests else []
             require(isinstance(revoked, list))
