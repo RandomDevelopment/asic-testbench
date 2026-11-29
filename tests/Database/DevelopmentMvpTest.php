@@ -9,6 +9,7 @@ use App\Application\Observations;
 use App\Domain\BenchTiming;
 use App\Domain\ObservationText;
 use App\Livewire\FirmwarePlanning;
+use App\Models\User;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -224,9 +225,14 @@ class DevelopmentMvpTest extends TestCase
         file_put_contents($statusFile, json_encode(['version' => '0.1.0-dev.5', 'source_sha' => $revision, 'error' => $secret]));
         $this->beforeApplicationDestroyed(static fn () => unlink($statusFile));
         config(['app.revision' => $revision, 'development.appliance_mode' => true, 'appliance.update_status' => $statusFile]);
+        Log::spy();
         $this->get($url.'&preview=1')->assertOk()->assertSee('Showing 3 of 4 selected runs.')
             ->assertSee('1 telemetry reading')->assertSee('2 run application log entries and 3 errors')
             ->assertSee('Unverifiable saved reports (1)')->assertSee('Unavailable run selections (1)')->assertDontSee($address);
+        Log::shouldHaveReceived('info')->with('Bench observation diagnostics previewed', \Mockery::on(
+            fn (array $detail) => $detail['run_id'] === $id && $detail['operator_id'] === $actor->getKey()
+                && $detail['categories'] === ['reports', 'samples', 'logs'] && str_ends_with($detail['at'], 'Z')
+        ))->once();
         config(['database.connections.diagnostics_peer' => config('database.connections.mariadb')]);
         $arrived = false;
         DB::listen(function (QueryExecuted $event) use ($id, $reading, &$arrived): void {
@@ -355,7 +361,7 @@ class DevelopmentMvpTest extends TestCase
     public function test_diagnostics_rejects_requests_without_any_exportable_run(): void
     {
         $actor = app(Accounts::class)->bootstrap('operator@example.invalid', 'Operator', 'unique-test-password-123');
-        app(Observations::class)->start($actor, 'replay', '', 1, true);
+        $replay = app(Observations::class)->start($actor, 'replay', '', 1, true);
         $this->actingAs($actor)->get('/observe/diagnostics')
             ->assertUnprocessable()
             ->assertJsonPath('message', 'Select at least one run.')
@@ -367,7 +373,10 @@ class DevelopmentMvpTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonPath('included_run_count', 0);
         $exportable = $this->diagnosticRun($actor->getKey());
+        $operator = User::query()->create(['name' => 'Operator', 'email' => 'export-operator@example.invalid', 'password' => 'unique-test-password-123']);
+        $this->actingAs($operator)->get('/settings/diagnostics')->assertOk()->assertSee($exportable)->assertDontSee($replay);
         Gate::define('report-export', static fn () => false);
+        $this->get('/settings/diagnostics')->assertForbidden();
         $this->get('/observe/diagnostics?runs[]='.$exportable)->assertForbidden();
         $this->get('/observe/diagnostics?runs[]='.$exportable.'&preview=1')->assertForbidden();
     }

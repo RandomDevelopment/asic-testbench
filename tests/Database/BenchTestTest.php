@@ -100,10 +100,12 @@ class BenchTestTest extends TestCase
         self::assertStringNotContainsString('pool', $sheet);
         self::assertSame('released', DB::table('workflow_lease_claims')->where('id', $row->bench_claim_id)->value('state'));
 
-        $download = $this->actingAs($actor)->get('/appliance/debug-logs?run='.$run)->assertOk();
+        $this->actingAs($actor)->get('/observe/diagnostics?runs[]='.$run.'&preview=1')->assertOk();
+        $download = $this->get('/appliance/debug-logs?run='.$run)->assertOk();
         $log = $download->streamedContent();
         self::assertStringContainsString('bench_mutation_intent_persisted', $log);
         self::assertStringContainsString('verified_stopped', $log);
+        self::assertStringContainsString('bench_observation_diagnostics_previewed', $log);
 
         $bundle = $this->get('/observe/diagnostics?'.http_build_query([
             'runs' => [$run], 'categories' => ['reports', 'samples', 'logs'],

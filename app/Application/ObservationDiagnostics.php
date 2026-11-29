@@ -46,7 +46,7 @@ final class ObservationDiagnostics
 
     /** @param list<string> $ids
      * @param  list<string>  $categories
-     * @return array{manifest:array<string,mixed>, files:array<string,string>, runIds:list<string>}
+     * @return array{manifest:array<string,mixed>, files:array<string,string>, runSlots:array<string,string|null>}
      */
     public function collect(Builder $authorizedRuns, array $ids, array $categories, ?string $from, ?string $until): array
     {
@@ -60,7 +60,7 @@ final class ObservationDiagnostics
 
     /** @param list<string> $ids
      * @param  list<string>  $categories
-     * @return array{manifest:array<string,mixed>, files:array<string,string>, runIds:list<string>}
+     * @return array{manifest:array<string,mixed>, files:array<string,string>, runSlots:array<string,string|null>}
      */
     private function snapshot(Builder $authorizedRuns, array $ids, array $categories, ?string $from, ?string $until): array
     {
@@ -267,7 +267,7 @@ final class ObservationDiagnostics
             'policy' => 'Selected normalized evidence only. Excludes saved text and embedded readings, raw vendor data, general logs, account data, environment files, pool configuration and private firmware. Timing, readings and firmware details may identify a run or miner. Review before sharing.',
         ];
 
-        return ['manifest' => $manifest, 'files' => ['manifest.json' => $this->encode($manifest)] + $files, 'runIds' => $runIds];
+        return ['manifest' => $manifest, 'files' => ['manifest.json' => $this->encode($manifest)] + $files, 'runSlots' => array_column($selected, 'bench_slot_id', 'id')];
     }
 
     /** @param array<string,string> $files */

@@ -69,5 +69,5 @@
     @endif
     <p>The preview archive is {{ number_format($archiveBytes / 1024, 1) }} KiB. Download collects the same scope again, so results can change while a run is active.</p>
     <p>Identifiers are replaced within each archive. Timing, readings, and firmware details can still identify a run or miner. Review the archive before sharing it.</p>
-    <p><a href="/observe/diagnostics?{{ $selection }}">Download diagnostics</a> · <a href="{{ route('observe') }}">Back to run selection</a></p>
+    <p><a href="{{ route('observation-diagnostics.export') }}?{{ $selection }}">Download diagnostics</a> · <a href="{{ route('observation-diagnostics.settings') }}">Back to run selection</a></p>
 </x-layouts.app>

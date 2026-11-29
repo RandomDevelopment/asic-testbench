@@ -117,42 +117,15 @@
                     @elseif($run->bench_slot_id !== null && ! $run->print_ready)
                         <p>Print unavailable. A completed result, confirmed closeout, serial, sticker TH/s, and owner are required.</p>
                     @endif
-                @endcan
-            @endif
-            @can('report-export')
-                <details>
-                    <summary>Exports</summary>
-                    @if($run->has_report)
+                    <details>
+                        <summary>Exports</summary>
                         <a href="/observe/{{ $run->id }}/report?format=text">Download text report</a>
                         <a href="/observe/{{ $run->id }}/report">Download JSON evidence</a>
-                    @endif
-                    <label><input form="observation-diagnostics" type="checkbox" name="runs[]" value="{{ $run->id }}"> Include run {{ $run->id }} in diagnostics</label>
-                </details>
-            @endcan
+                    </details>
+                @endcan
+            @endif
         </article>
     @empty
         <p>No runs recorded.</p>
     @endforelse
-    @can('report-export')
-        @if($runs->isNotEmpty())
-            <form method="get" action="/observe/diagnostics" id="observation-diagnostics">
-                <h3>Local diagnostics</h3>
-                <p>Select the runs to include under Exports above.</p>
-                <input type="hidden" name="preview" value="1">
-                <input type="hidden" name="scope" value="custom">
-                <fieldset>
-                    <legend>Evidence to include</legend>
-                    <label><input type="checkbox" name="categories[]" value="reports" checked> Saved report summaries</label>
-                    <label><input type="checkbox" name="categories[]" value="samples" checked> Telemetry readings</label>
-                    <label><input type="checkbox" name="categories[]" value="logs"> Run application logs and errors</label>
-                </fieldset>
-                <fieldset>
-                    <legend>Optional UTC time window</legend>
-                    <label>From <input name="from" type="datetime-local"></label>
-                    <label>Until <input name="until" type="datetime-local"></label>
-                </fieldset>
-                <button type="submit">Preview selected diagnostics</button>
-            </form>
-        @endif
-    @endcan
 </div>

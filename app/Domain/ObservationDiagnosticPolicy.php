@@ -15,7 +15,7 @@ final class ObservationDiagnosticPolicy
 
     private const BENCH_OUTCOMES = ['PASS', 'FAIL', 'UNRATED', 'BLOCKED', 'ABORTED', 'UNSUPPORTED'];
 
-    private const ACTIONS = ['bench_Start_clicked', 'bench_Start_refused', 'bench_Abort_clicked', 'bench_Stop_verification_clicked', 'bench_test_scheduled', 'bench_mutation_intent_persisted', 'bench_step_claimed', 'bench_step_result', 'bench_identity_refused', 'bench_identity_verified_and_leased', 'bench_reading_saved', 'bench_step_failed', 'bench_outcome_determined', 'bench_closeout_recorded', 'bench_agent_request', 'bench_agent_response', 'bench_agent_error', 'bench_miner_request', 'bench_miner_response', 'bench_report_opened', 'bench_print_job'];
+    private const ACTIONS = ['bench_Start_clicked', 'bench_Start_refused', 'bench_Abort_clicked', 'bench_Stop_verification_clicked', 'bench_test_scheduled', 'bench_mutation_intent_persisted', 'bench_step_claimed', 'bench_step_result', 'bench_identity_refused', 'bench_identity_verified_and_leased', 'bench_reading_saved', 'bench_step_failed', 'bench_outcome_determined', 'bench_closeout_recorded', 'bench_agent_request', 'bench_agent_response', 'bench_agent_error', 'bench_miner_request', 'bench_miner_response', 'bench_report_opened', 'bench_print_job', 'bench_observation_diagnostics_previewed', 'bench_observation_diagnostics_requested'];
 
     private const ERROR_CODES = ['unsupported', 'unavailable', 'agent_unconfigured', 'agent_response_invalid', 'agent_response_too_large', 'authentication_failed', 'identity_changed', 'identity_unverified', 'invalid_board_evidence', 'interrupted_step', 'invalid_command', 'invalid_fences', 'lease_or_identity_lost', 'pool_readback_mismatch', 'incomplete_pool_configuration', 'sensor_setting_unavailable', 'sensor_readback_mismatch', 'invalid_pool_configuration', 'pool_credential_unavailable', 'settings_acknowledgement_invalid', 'miner_unavailable', 'miner_request_rejected', 'miner_response_invalid', 'agent_network_unconfigured'];
 
@@ -119,7 +119,7 @@ final class ObservationDiagnosticPolicy
             'stage' => ['identify', 'pools', 'sensors', 'restart', 'reboot', 'verify_preparation', 'resume', 'warm_up', 'measuring', 'pause', 'verify_stop', 'complete'],
             'safety_state' => ['verified_stopped', 'left_running', 'attention', 'no_effect'],
             'print_ready' => 'bool',
-        ], ['utc', 'operator_id', 'slot', 'attempt', 'sample_id', 'error_type', 'endpoint', 'faults', 'reason']);
+        ], ['utc', 'operator_id', 'slot', 'attempt', 'sample_id', 'error_type', 'endpoint', 'faults', 'reason', 'categories', 'from_utc_inclusive', 'until_utc_exclusive']);
     }
 
     public function error(mixed $value): ?string

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Application\BenchLog;
 use App\Application\ObservationDiagnostics;
+use App\Application\Observations;
 use App\Application\VnishBenchAgent;
 use App\Domain\ObservationText;
 use Illuminate\Database\Query\Builder;
@@ -46,6 +47,13 @@ class ObservationExportController
         return response($report, 200, ['Content-Type' => 'application/json', 'Content-Disposition' => 'attachment; filename="observation-'.$run.'.json"', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
+    public function settings(): mixed
+    {
+        return response()->view('observation-diagnostics-settings', [
+            'runs' => Observations::listedLiveRuns()->get(['id', 'address', 'state', 'started_at']),
+        ], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function diagnostics(Request $request, ObservationDiagnostics $diagnostics): mixed
     {
         $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff', 'Referrer-Policy' => 'no-referrer'];
@@ -75,16 +83,24 @@ class ObservationExportController
             abort_unless(flock($gate, LOCK_EX | LOCK_NB), 429, 'Another diagnostic export is in progress.');
             $bundle = $diagnostics->collect($this->runs()->where('mode', 'live'), $ids, $categories, $from, $until);
             $archive = $diagnostics->archive($bundle['files']);
-            if ($request->boolean('preview')) {
+            $preview = $request->boolean('preview');
+            $action = $preview ? 'observation diagnostics previewed' : 'observation diagnostics requested';
+            $detail = ['operator_id' => $request->user()?->getAuthIdentifier(), 'categories' => $categories,
+                'from_utc_inclusive' => $from, 'until_utc_exclusive' => $until];
+            foreach ($bundle['runSlots'] as $id => $slot) {
+                if ($slot === null) {
+                    BenchLog::record($action, $id, $detail);
+                } else {
+                    app(VnishBenchAgent::class)->event($action, $id, $detail);
+                }
+            }
+            if ($preview) {
                 return response()->view('observation-diagnostics', [
                     'manifest' => $bundle['manifest'], 'archiveBytes' => strlen($archive),
                     'selection' => http_build_query(array_intersect_key($input, array_flip(['runs', 'categories', 'scope', 'from', 'until']))),
                 ], 200, $headers);
             }
 
-            foreach ($bundle['runIds'] as $id) {
-                BenchLog::record('observation diagnostics requested', $id, ['operator_id' => $request->user()?->getAuthIdentifier()]);
-            }
             $expires = hrtime(true) + self::DOWNLOAD_SECONDS * 1000000000;
             $response = response()->streamDownload(static function () use (&$archive, $expires, $gate): void {
                 $previous = ignore_user_abort(true);
