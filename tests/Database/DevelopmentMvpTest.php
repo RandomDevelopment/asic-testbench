@@ -180,6 +180,7 @@ class DevelopmentMvpTest extends TestCase
         $serial = 'S21-EXAMPLE-000123';
         $secret = 'credential-from-untrusted-evidence';
         $token = 'header-token-should-be-omitted';
+        $numericIdentifier = 987654321012;
         $report = json_encode([
             'schema_version' => 1, 'id' => $id, 'mode' => 'live', 'address' => $address, 'outcome' => 'DIAGNOSTIC_COMPLETE',
             'owner' => $customer, 'elapsed_seconds' => 600, 'text_report' => ['content' => "Authorization: Bearer $token"],
@@ -190,8 +191,9 @@ class DevelopmentMvpTest extends TestCase
             'adapter' => 's21-cgminer-read-1.1', 'model' => "Antminer S21 Password: $secret", 'firmware_version' => '1.3.6',
             'mac' => strtoupper($mac), 'serial' => strtolower($serial), 'address' => $address, 'pool_worker' => $worker,
             'hashrate_ths' => 103.25, 'power_w' => 1600,
-            'boards' => [['chain' => 2, 'chips' => 0, 'reported_fault' => 'Failed to detect ASIC chips']],
-            'pools' => [['id' => 1, 'worker' => $worker, 'accepted' => 14, 'url' => "stratum+tcp://miner:$secret@pool.example:3333"]],
+            'boards' => [['chain' => 2, 'id' => $numericIdentifier, 'chips' => 0, 'reported_fault' => 'Failed to detect ASIC chips']],
+            'fans' => [['id' => $numericIdentifier, 'rpm' => 3200]],
+            'pools' => [['id' => $numericIdentifier, 'worker' => $worker, 'accepted' => 14, 'url' => "stratum+tcp://miner:$secret@pool.example:3333"]],
             'reported_state' => "token=$token",
         ];
         foreach (['12:00:00' => $reading, '12:10:00' => ['unverifiable' => $secret]] as $time => $data) {
@@ -207,6 +209,7 @@ class DevelopmentMvpTest extends TestCase
         ];
         $evidence = app(ApplianceEvidence::class);
         $evidence->record($id, 'bench_agent_response', $event);
+        $evidence->record($id, 'bench_reading_saved', ['faults' => ['Firmware reported a critical error']]);
         $evidence->record($missing, 'bench_agent_response', $event);
         DB::table('appliance_events')->insert(['id' => (string) Str::ulid(), 'operation_id' => $id, 'kind' => 'bench_agent_response',
             'recorded_at' => now(), 'document' => json_encode(['detail' => $event]), 'content_hash' => str_repeat('0', 64)]);
@@ -214,8 +217,14 @@ class DevelopmentMvpTest extends TestCase
         $url = '/observe/diagnostics?'.http_build_query($query);
         $this->get($url)->assertRedirect('/login');
         $this->actingAs($actor);
-        $this->get($url.'&preview=1')->assertOk()->assertSee('3 of 4 selected runs are available.')
-            ->assertSee('1 telemetry reading')->assertSee('1 run application log entry and 2 errors')->assertDontSee($address);
+        $statusFile = tempnam(sys_get_temp_dir(), 'diagnostic-version-');
+        $revision = str_repeat('a', 40);
+        file_put_contents($statusFile, json_encode(['version' => '0.1.0-dev.5', 'source_sha' => $revision, 'error' => $secret]));
+        $this->beforeApplicationDestroyed(static fn () => unlink($statusFile));
+        config(['app.revision' => $revision, 'development.appliance_mode' => true, 'appliance.update_status' => $statusFile]);
+        $this->get($url.'&preview=1')->assertOk()->assertSee('Showing 3 of 4 selected runs.')
+            ->assertSee('1 telemetry reading')->assertSee('2 run application log entries and 3 errors')
+            ->assertSee('Unverifiable saved reports (1)')->assertSee('Unavailable run selections (1)')->assertDontSee($address);
         config(['database.connections.diagnostics_peer' => config('database.connections.mariadb')]);
         $arrived = false;
         DB::listen(function (QueryExecuted $event) use ($id, $reading, &$arrived): void {
@@ -233,7 +242,7 @@ class DevelopmentMvpTest extends TestCase
         self::assertTrue($arrived);
         self::assertSame(3, DB::table('observation_samples')->where('run_id', $id)->count());
         $manifest = $bundle['manifest.json'];
-        $log = $bundle['application-logs.json'][0];
+        $log = array_column($bundle['application-logs.json'], null, 'action')['bench_agent_response'];
         $observation = array_column($bundle['observations.json'], null, 'id')[$log['run']];
         self::assertCount(1, $observation['samples']);
         $sample = $observation['samples'][0]['data'];
@@ -247,6 +256,7 @@ class DevelopmentMvpTest extends TestCase
         self::assertContains('reports_document_bytes', $manifest['limits_reached']);
         self::assertSame('observe-export-1', $manifest['redaction_policy_version']);
         self::assertSame(['s21-cgminer-read-1.1'], $manifest['component_versions']['observation_adapters']);
+        self::assertSame('0.1.0-dev.5', $manifest['component_versions']['appliance']);
         self::assertMatchesRegularExpression('/^run-[a-f0-9]{24}$/D', $log['run']);
         self::assertSame($log['address'], $observation['address']);
         self::assertSame($log['address'], $observation['report']['address']);
@@ -255,19 +265,26 @@ class DevelopmentMvpTest extends TestCase
         self::assertSame($log['pool_worker'], $sample['pools'][0]['worker']);
         self::assertSame($log['customer'], $observation['report']['owner']);
         self::assertSame(103.25, $sample['hashrate_ths']);
-        self::assertEqualsCanonicalizing(['unrecognized_error', 'HB2 Failed to detect ASIC chips'], array_column($bundle['errors.json'], 'code'));
+        self::assertEqualsCanonicalizing(['unrecognized_error', 'HB2 Failed to detect ASIC chips', 'Firmware reported a critical error'], array_column($bundle['errors.json'], 'code'));
         $serialized = json_encode($bundle, JSON_THROW_ON_ERROR);
-        foreach ([$id, $missing, $address, $mac, $worker, $customer, $serial, $secret, $token] as $private) {
+        foreach ([$id, $missing, $address, $mac, $worker, $customer, $serial, $secret, $token, (string) $numericIdentifier] as $private) {
             self::assertStringNotContainsStringIgnoringCase($private, $serialized);
         }
 
+        config(['app.revision' => str_repeat('b', 40)]);
         $limited = $this->diagnosticsArchive($this->get('/observe/diagnostics?'.http_build_query([
             'runs' => [$id], 'categories' => ['samples'], 'from' => '2026-10-10T12:00', 'until' => '2026-10-10T12:10',
         ]))->assertOk());
         self::assertEqualsCanonicalizing(['manifest.json', 'version.json', 'observations.json'], array_keys($limited));
         self::assertNull($limited['observations.json'][0]['report']);
+        self::assertNull($limited['version.json']['appliance']);
         self::assertCount(1, $limited['observations.json'][0]['samples']);
         self::assertNotSame($sample['mac'], $limited['observations.json'][0]['samples'][0]['data']['mac']);
+        $logsOnly = $this->diagnosticsArchive($this->get('/observe/diagnostics?'.http_build_query([
+            'runs' => [$id], 'categories' => ['logs'],
+        ]))->assertOk());
+        self::assertSame([], $logsOnly['observations.json'][0]['samples']);
+        self::assertContains('Firmware reported a critical error', array_column($logsOnly['errors.json'], 'code'));
         self::assertSame($report, DB::table('observation_runs')->where('id', $id)->value('report'));
     }
 

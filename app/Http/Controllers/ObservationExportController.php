@@ -14,6 +14,8 @@ use Illuminate\Validation\Rule;
 
 class ObservationExportController
 {
+    private const DOWNLOAD_SECONDS = 30;
+
     public function report(Request $request, string $run): mixed
     {
         $row = $this->runs()->where('id', $run)->first(['report', 'bench_slot_id']);
@@ -83,10 +85,16 @@ class ObservationExportController
             foreach ($bundle['runIds'] as $id) {
                 BenchLog::record('observation diagnostics requested', $id, ['operator_id' => $request->user()?->getAuthIdentifier()]);
             }
-            $expires = hrtime(true) + 30000000000;
+            $expires = hrtime(true) + self::DOWNLOAD_SECONDS * 1000000000;
             $response = response()->streamDownload(static function () use (&$archive, $expires, $gate): void {
                 $previous = ignore_user_abort(true);
+                $workerAlarm = PHP_SAPI === 'fpm-fcgi';
                 try {
+                    // A blocked FastCGI write cannot check the deadline. The alarm terminates only this request's worker.
+                    if ($workerAlarm) {
+                        pcntl_signal(SIGALRM, SIG_DFL);
+                        pcntl_alarm(max(1, (int) ceil(($expires - hrtime(true)) / 1000000000)));
+                    }
                     for ($offset = 0, $bytes = strlen($archive); $offset < $bytes; $offset += 65536) {
                         if (connection_aborted() || hrtime(true) >= $expires) {
                             break;
@@ -97,6 +105,9 @@ class ObservationExportController
                 } finally {
                     $archive = '';
                     fclose($gate);
+                    if ($workerAlarm) {
+                        pcntl_alarm(0);
+                    }
                     ignore_user_abort((bool) $previous);
                 }
             }, 'asic-testbench-diagnostics.tar.gz', $headers + [

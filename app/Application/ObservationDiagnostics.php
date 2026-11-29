@@ -67,7 +67,9 @@ final class ObservationDiagnostics
         $policy = new ObservationDiagnosticPolicy;
         $selected = $this->read($authorizedRuns->whereIn('id', $ids)
             ->select(['id', 'mode', 'state', 'address', 'bench_slot_id', 'started_at', 'ended_at'])
-            ->selectRaw('report IS NOT NULL AS has_report')->orderBy('id'));
+            ->selectRaw('report IS NOT NULL AS has_report')
+            ->selectRaw("CASE WHEN OCTET_LENGTH(bench_context) <= 16384 THEN JSON_UNQUOTE(JSON_EXTRACT(bench_context, '$.protocol')) END AS bench_protocol")
+            ->orderBy('id'));
         if ($selected === []) {
             abort(response()->json(['message' => 'No selected runs are available. Select at least one saved run.', 'included_run_count' => 0], 422, ['Cache-Control' => 'private, no-store']));
         }
@@ -75,8 +77,16 @@ final class ObservationDiagnostics
         $reports = in_array('reports', $categories, true);
         $samples = in_array('samples', $categories, true);
         $logs = in_array('logs', $categories, true);
-        $runScope = $reportIds = [];
+        $runScope = $reportIds = $benchProtocols = [];
         foreach ($selected as $run) {
+            if ($run->bench_slot_id !== null && $run->bench_protocol === BenchTiming::VERSION) {
+                $benchProtocols[$run->bench_protocol] = true;
+            } else {
+                $run->bench_protocol = null;
+                if ($run->bench_slot_id !== null) {
+                    $this->count($this->omissions, 'bench_protocol_unavailable');
+                }
+            }
             $alias = $policy->alias('run', $run->id);
             $runScope[$run->id] = ['run' => $alias, 'report' => false, 'samples' => 0, 'logs' => 0, 'errors' => 0];
             if ($reports) {
@@ -141,7 +151,8 @@ final class ObservationDiagnostics
                     continue;
                 }
                 $document = ObservationDiagnosticPolicy::object($documents[$row->id] ?? null);
-                $projection = $document === null ? null : $policy->sample($document, $run->bench_slot_id !== null);
+                $projection = $document === null || ($run->bench_slot_id !== null && $run->bench_protocol === null)
+                    ? null : $policy->sample($document, $run->bench_slot_id !== null);
                 if ($samples && $projection !== null && $row->mode === $run->mode) {
                     $projectedSamples[$run->id][] = $this->encode(['at' => $row->observed_at, 'mode' => $row->mode, 'data' => $projection]);
                     $runScope[$run->id]['samples']++;
@@ -186,8 +197,12 @@ final class ObservationDiagnostics
                 $events[] = $this->encode($stamp + $event);
                 $runScope[$row->operation_id]['logs']++;
                 $code = $event['error_code'] ?? (isset($document->detail->error_code) ? 'unrecognized_error' : null);
+                $codes = $policy->faults($document->detail);
                 if ($code !== null || in_array($row->kind, ['bench_agent_error', 'bench_step_failed', 'bench_Start_refused', 'bench_identity_refused'], true)) {
-                    $errors[] = $this->encode($stamp + ['source' => 'log', 'code' => $code ?? 'operation_failed']);
+                    $codes[] = $code ?? 'operation_failed';
+                }
+                foreach (array_unique($codes) as $code) {
+                    $errors[] = $this->encode($stamp + ['source' => 'log', 'code' => $code]);
                     $runScope[$row->operation_id]['errors']++;
                 }
             }
@@ -205,14 +220,24 @@ final class ObservationDiagnostics
             $record = $this->encode([
                 'id' => $scope['run'], 'mode' => $run->mode,
                 'state' => in_array($run->state, ['active', 'complete', 'stopped', 'safety_attention'], true) ? $run->state : null,
-                'protocol' => $run->bench_slot_id === null ? null : BenchTiming::VERSION,
+                'protocol' => $run->bench_protocol,
                 'address' => $policy->network($run->address), 'started_at' => $run->started_at, 'ended_at' => $run->ended_at,
                 'report' => $projectedReports[$run->id] ?? null,
             ]);
             $records[] = substr($record, 0, -1).',"samples":['.implode(',', $projectedSamples[$run->id] ?? []).']}';
         }
-        $versions = ['application' => config('development.version'), 'appliance' => 'development-ova-1',
-            'bench_protocol' => collect($selected)->contains(fn (stdClass $run) => $run->bench_slot_id !== null) ? BenchTiming::VERSION : null,
+        $revision = config('app.revision');
+        $revision = is_string($revision) && preg_match('/\A[a-f0-9]{40}\z/', $revision) === 1 ? $revision : null;
+        $applianceVersion = null;
+        if (config('development.appliance_mode') && $revision !== null) {
+            $status = @file_get_contents((string) config('appliance.update_status'), false, null, 0, 16385);
+            $installed = is_string($status) && strlen($status) <= 16384 ? ObservationDiagnosticPolicy::object($status) : null;
+            if (($installed->source_sha ?? null) === $revision) {
+                $applianceVersion = ObservationDiagnosticPolicy::version($installed->version ?? null);
+            }
+        }
+        $versions = ['application' => ObservationDiagnosticPolicy::version(config('development.version')),
+            'application_revision' => $revision, 'appliance' => $applianceVersion, 'bench_protocols' => array_keys($benchProtocols),
             'observation_adapters' => array_keys($adapters)];
         $files = [
             'version.json' => $this->encode($versions + ['configuration' => ['sample_interval_seconds' => 10,

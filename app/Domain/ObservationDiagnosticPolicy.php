@@ -45,6 +45,11 @@ final class ObservationDiagnosticPolicy
         return $packed === false ? null : $this->alias('network', $packed);
     }
 
+    public static function version(mixed $value): ?string
+    {
+        return is_string($value) && preg_match('/\A(?:development|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-dev\.[0-9]{1,4})?)\z/', $value) ? $value : null;
+    }
+
     public static function object(?string $json): ?stdClass
     {
         try {
@@ -63,7 +68,7 @@ final class ObservationDiagnosticPolicy
         $outcomes = $bench ? self::BENCH_OUTCOMES : self::OBSERVATION_OUTCOMES;
         if (($report->id ?? null) !== $run->id || ($report->mode ?? null) !== $run->mode ||
             ($report->schema_version ?? null) !== ($bench ? 2 : 1) || ! in_array($report->outcome ?? null, $outcomes, true) ||
-            ($bench && ($report->protocol ?? null) !== BenchTiming::VERSION) ||
+            ($bench && ($run->bench_protocol !== BenchTiming::VERSION || ($report->protocol ?? null) !== $run->bench_protocol)) ||
             (! $bench && ($report->qualifying_pass ?? false) !== false)) {
             return null;
         }
@@ -199,10 +204,12 @@ final class ObservationDiagnosticPolicy
         }
 
         return match ($rule) {
+            'position' => is_int($value) && $value >= 0 && $value <= 16 ? $value : null,
+            'chain' => is_int($value) && $value >= 1 && $value <= 16 ? $value : null,
             'int' => is_int($value) && abs($value) <= 1e12 ? $value : null,
             'number' => (is_int($value) || is_float($value)) && abs($value) <= 1e12 ? $value : null,
             'bool' => is_bool($value) ? $value : null,
-            'version' => is_string($value) && preg_match('/\A(?:development|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-dev\.[0-9]{1,4})?)\z/', $value) ? $value : null,
+            'version' => self::version($value),
             'build' => is_string($value) && preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\z/', $value) ? $value : null,
             'model' => is_string($value) && strlen($value) <= 80 && preg_match('/\A(?:Bitmain )?(?:Antminer )?(?:S21(?: (?:Pro|XP|Hyd\.?|[0-9]{2,3}T))?|S19j ?Pro)(?: \(Vnish [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\))?\z/i', $value) ? $value : null,
             'network' => $this->network($value),
@@ -217,17 +224,17 @@ final class ObservationDiagnosticPolicy
                 'supported' => 'bool', 'worker_suffix' => 'worker',
             ]) : null,
             'boards' => $this->rows($value, [
-                'id' => 'int', 'chain' => 'int', 'state' => self::STATES, 'reported_state' => self::STATES,
+                'id' => 'chain', 'chain' => 'chain', 'state' => self::STATES, 'reported_state' => self::STATES,
                 'hashrate_ths' => 'number', 'active' => 'bool', 'chips' => 'number', 'expected_chips' => 'int',
                 'temperature_c' => 'number', 'pcb_temp_c' => 'number', 'chip_temp_c' => 'number', 'asic_count' => 'number', 'pcb' => 'temperature_range', 'chip' => 'temperature_range',
                 'chip_indicators' => 'indicators', 'hardware_errors' => 'int',
             ], ['reported_fault']),
             'temperature_range' => $value instanceof stdClass ? $this->project($value, ['min' => 'int', 'max' => 'int']) : null,
             'indicators' => $value instanceof stdClass ? $this->project($value, ['red' => 'int', 'orange' => 'int', 'grey' => 'int']) : null,
-            'fans' => $this->rows($value, ['id' => 'int', 'rpm' => 'int', 'state' => self::STATES]),
+            'fans' => $this->rows($value, ['id' => 'position', 'rpm' => 'int', 'state' => self::STATES]),
             'rpm' => is_array($value) && count($value) <= 16 ? array_map(fn ($rpm) => $this->field($rpm, 'number'), $value) : null,
             'pools' => $this->rows($value, [
-                'id' => 'int', 'type' => ['UserPool', 'DevFeePool'], 'status' => self::STATES, 'configured_pool' => 'bool',
+                'id' => 'position', 'type' => ['UserPool', 'DevFeePool'], 'status' => self::STATES, 'configured_pool' => 'bool',
                 'accepted' => 'int', 'rejected' => 'int', 'stale' => 'int', 'worker' => 'worker',
             ]),
             default => null,

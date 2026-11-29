@@ -117,20 +117,24 @@
                     @elseif($run->bench_slot_id !== null && ! $run->print_ready)
                         <p>Print unavailable. A completed result, confirmed closeout, serial, sticker TH/s, and owner are required.</p>
                     @endif
-                    <details>
-                        <summary>Exports</summary>
-                        <a href="/observe/{{ $run->id }}/report?format=text">Download text report</a>
-                        <a href="/observe/{{ $run->id }}/report">Download JSON evidence</a>
-                        <label><input form="observation-diagnostics" type="checkbox" name="runs[]" value="{{ $run->id }}"> Include run {{ $run->id }} in diagnostics</label>
-                    </details>
                 @endcan
             @endif
+            @can('report-export')
+                <details>
+                    <summary>Exports</summary>
+                    @if($run->has_report)
+                        <a href="/observe/{{ $run->id }}/report?format=text">Download text report</a>
+                        <a href="/observe/{{ $run->id }}/report">Download JSON evidence</a>
+                    @endif
+                    <label><input form="observation-diagnostics" type="checkbox" name="runs[]" value="{{ $run->id }}"> Include run {{ $run->id }} in diagnostics</label>
+                </details>
+            @endcan
         </article>
     @empty
         <p>No runs recorded.</p>
     @endforelse
     @can('report-export')
-        @if($runs->contains('has_report', true))
+        @if($runs->isNotEmpty())
             <form method="get" action="/observe/diagnostics" id="observation-diagnostics">
                 <h3>Local diagnostics</h3>
                 <p>Select the runs to include under Exports above.</p>
