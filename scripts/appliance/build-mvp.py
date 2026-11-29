@@ -323,6 +323,7 @@ def build(args):
         (app / 'compose.json').write_text(json.dumps(compose, indent=2))
         (app / 'notices.txt').write_bytes(source_notices)
         run(['docker', 'save', '-o', str(app / 'initial-images.tar'), *sorted(set(ids.values()))])
+        shutil.copyfile(ROOT / 'scripts/release/notices.py', root / 'usr/lib/testbench-release/notices.py')
         shutil.copyfile(ROOT / 'scripts/appliance/update.py', root / 'usr/lib/testbench-release/update.py')
         shutil.copyfile(ROOT / 'scripts/appliance/feed.py', root / 'usr/lib/testbench-release/feed.py')
         (app / 'image-ids.json').write_text(json.dumps(ids, indent=2))
@@ -331,7 +332,7 @@ def build(args):
             shutil.copyfile(ROOT / 'scripts/appliance' / source, path)
             path.chmod(0o755)
         units = root / 'etc/systemd/system'
-        (units / 'testbench.service').write_text('[Unit]\nDescription=ASIC Testbench development application\nAfter=docker.service network-online.target\nRequires=docker.service\nRequiresMountsFor=/var/lib/testbench\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/sbin/testbench-start\nTimeoutStartSec=1800\nRestart=on-failure\nRestartSec=30\nStandardOutput=journal+console\n[Install]\nWantedBy=multi-user.target\n')
+        (units / 'testbench.service').write_text('[Unit]\nDescription=ASIC Testbench development application\nAfter=docker.service network-online.target cups.service\nWants=cups.service\nRequires=docker.service\nRequiresMountsFor=/var/lib/testbench\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/sbin/testbench-start\nTimeoutStartSec=1800\nRestart=on-failure\nRestartSec=30\nStandardOutput=journal+console\n[Install]\nWantedBy=multi-user.target\n')
         (units / 'multi-user.target.wants/testbench.service').symlink_to('../testbench.service')
         (units / 'testbench-console.service').write_text('[Unit]\nDescription=ASIC Testbench console URL\nAfter=network-online.target\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/testbench-console\n')
         (units / 'testbench-console.timer').write_text('[Unit]\nDescription=Refresh appliance address\n[Timer]\nOnBootSec=15\nOnUnitActiveSec=30\n[Install]\nWantedBy=timers.target\n')

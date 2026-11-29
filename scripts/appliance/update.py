@@ -25,7 +25,7 @@ import uuid
 
 sys.path.insert(0, str(Path('/usr/lib/testbench-release') if Path('/usr/lib/testbench-release').is_dir() else Path(__file__).resolve().parents[1] / 'release'))
 from build import normalized_oci
-from contract import canonical, decode, digest, exact, integer, require, version_order
+from contract import canonical, decode, digest, exact, integer, read_development_update_status, require, version_order
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from feed import FeedError, GithubFeed, MAX_DOCUMENT
 
@@ -194,7 +194,7 @@ class Updater:
         self.instance, self.health_url = instance, health_url
         self.path = instance / 'update-status.json'
         self.compose = ['docker', 'compose', '--env-file', str(instance / 'instance.env'), '-f', str(instance / 'compose.json')]
-        self.state = decode(self.path.read_bytes()) if self.path.exists() else {'version': '0.1.0-dev.1', 'sequence': 0, 'state': 'disabled'}
+        self.state = read_development_update_status(self.path) if self.path.exists() or self.path.is_symlink() else {'version': '0.1.0-dev.1', 'sequence': 0, 'state': 'disabled'}
 
     def record(self, **values):
         self.state.update(values)

@@ -443,8 +443,12 @@ def main():
     parser.add_argument('--config', type=Path, default=Path('/var/lib/testbench/instance/printer-bridge/queue.json'))
     parser.add_argument('--status', type=Path, default=Path('/var/lib/testbench/instance/printer-bridge/status.json'))
     parser.add_argument('--env-file', type=Path, default=DEFAULT_ENV_PATH)
+    parser.add_argument('--boot', action='store_true', help='Allow startup after errors only when no tracked queues remain')
     args = parser.parse_args()
-    raise SystemExit(sync(args.config, args.status, args.env_file))
+    result = sync(args.config, args.status, args.env_file)
+    if args.boot and result:
+        result = int(bool(read_managed(args.status.with_name('managed.json'))['active_queues']))
+    raise SystemExit(result)
 
 
 if __name__ == '__main__':

@@ -4,9 +4,11 @@ cd /opt/testbench
 umask 077
 mkdir -p /var/lib/testbench/instance
 instance=/var/lib/testbench/instance
+export PYTHONPATH="${TESTBENCH_RELEASE_DIR:-/usr/lib/testbench-release}"
 if [[ ! -f "$instance/compose.json" ]]; then cp /opt/testbench/compose.json "$instance/compose.json"; fi
-python3 - <<'PY'
+python3 -B - <<'PY'
 import base64, json, os, re, secrets, pathlib
+from contract import read_development_update_status
 p=pathlib.Path('/var/lib/testbench/instance')
 host_root=pathlib.Path(os.environ.get('TESTBENCH_HOST_ROOT', '/'))
 def host_bridge_supported():
@@ -35,14 +37,9 @@ else:
     if not re.search(r'(?m)^[\t ]*(?:export[\t ]+)?TESTBENCH_APPLIANCE_MODE[\t ]*=', text):
         replace(environment, text+('' if not text or text.endswith('\n') else '\n')+'TESTBENCH_APPLIANCE_MODE=true\n')
 status = p / 'update-status.json'
-existing_state = ''
-if status.exists():
-    try:
-        existing_state = json.loads(status.read_bytes()).get('state')
-        if not isinstance(existing_state, str):
-            raise ValueError('invalid update state')
-    except (OSError, ValueError, AttributeError):
-        existing_state = 'recovery_required'
+status_exists = status.exists() or status.is_symlink()
+existing_status = read_development_update_status(status) if status_exists else None
+existing_state = existing_status['state'] if existing_status else ''
 compose=p/'compose.json'
 if compose.exists() and existing_state not in ('activating', 'rolling_back', 'backing_up', 'recovery_required'):
     document=json.loads(compose.read_bytes())
@@ -141,22 +138,18 @@ if not policy.exists():
     replace(policy, '{"automatic":false}\n')
 os.chown(policy, -1, 65534)
 policy.chmod(0o660)
-if not status.exists():
+if not status_exists:
     build = json.loads(pathlib.Path('build.json').read_bytes()) if pathlib.Path('build.json').is_file() else {}
     initial = {'version': build.get('version', '0.1.0-dev.1'), 'sequence': build.get('sequence', 0), 'state': 'disabled'}
     if initial['sequence']:
         initial['source_sha'] = build['source_sha']
     replace(status, json.dumps(initial))
+else:
+    initial = existing_status
 public = p / 'update-public'
 public.mkdir(exist_ok=True)
 public.chmod(0o755)
 snapshot = public / 'status.json'
-try:
-    initial = json.loads(status.read_bytes())
-    if not isinstance(initial.get('state'), str):
-        raise ValueError('invalid update state')
-except (OSError, ValueError, AttributeError):
-    initial = {'state': 'recovery_required'}
 keys = ('version', 'source_sha', 'available_version', 'available_revision', 'state', 'error', 'checked_at', 'post_update_pending')
 visible = {key: initial[key] for key in keys if key in initial}
 if initial['state'] in ('release_pending', 'recovery_required'):
@@ -164,16 +157,11 @@ if initial['state'] in ('release_pending', 'recovery_required'):
 replace(snapshot, json.dumps(visible), mode=0o644)
 PY
 update_state() {
-  python3 - "$instance/update-status.json" <<'PYSTATE'
-import json, pathlib, sys
-path = pathlib.Path(sys.argv[1])
-try:
-    state = json.loads(path.read_bytes()).get('state')
-    if not isinstance(state, str):
-        raise ValueError('invalid update state')
-except (OSError, ValueError, AttributeError):
-    state = 'recovery_required'
-print(state)
+  python3 -B - "$instance/update-status.json" <<'PYSTATE'
+import pathlib, sys
+from contract import read_development_update_status
+
+print(read_development_update_status(pathlib.Path(sys.argv[1]))['state'])
 PYSTATE
 }
 stop_app_services() {
@@ -197,6 +185,10 @@ compose=(docker compose --env-file "$instance/instance.env" -f "$instance/compos
 state="$(update_state)"
 if [[ "$state" == 'activating' || "$state" == 'rolling_back' || "$state" == 'backing_up' || "$state" == 'recovery_required' ]]; then
   stop_app_services
+fi
+if [[ "$state" != recovery_required && -d "$instance/printer-bridge" ]]; then
+  python3 -B "${TESTBENCH_HOST_ROOT:-}/usr/lib/testbench-release/cups-sync.py" --boot \
+    --config "$instance/printer-bridge/queue.json" --status "$instance/printer-bridge/status.json" --env-file "$instance/instance.env"
 fi
 if [[ "$state" == 'activating' || "$state" == 'rolling_back' ]]; then
   if [[ ! -f /usr/lib/testbench-release/update.py ]]; then
@@ -236,7 +228,11 @@ fi
 "${compose[@]}" exec -T web php artisan migrate --force
 "${compose[@]}" exec -T web php artisan view:clear
 "${compose[@]}" up -d --wait --wait-timeout 900
-if [[ "$(update_state)" == 'release_pending' && -f /usr/lib/testbench-release/update.py ]]; then
-  python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only
+if [[ "$(update_state)" == 'release_pending' ]]; then
+  if [[ ! -f /usr/lib/testbench-release/update.py ]] || ! python3 -B /usr/lib/testbench-release/update.py --instance "$instance" --recover-only || [[ "$(update_state)" == 'recovery_required' ]]; then
+    stop_app_services
+    /usr/local/sbin/testbench-console
+    exit 1
+  fi
 fi
 /usr/local/sbin/testbench-console

@@ -53,7 +53,7 @@ class AppliancePackageTest(unittest.TestCase):
         configuration = configuration.replace('cd /opt/testbench', 'cd ' + str(instance.parent))
         configuration = configuration.replace('/var/lib/testbench/instance', str(instance))
         subprocess.run(['bash', '-e'], input=configuration, text=True, check=True,
-                       env={**os.environ, 'TESTBENCH_HOST_ROOT': str(host_root)})
+                       env={**os.environ, 'TESTBENCH_HOST_ROOT': str(host_root), 'TESTBENCH_RELEASE_DIR': str(APPLIANCE_DIR.parent / 'release')})
 
     def web_mounts(self, instance):
         return [
@@ -165,6 +165,9 @@ class AppliancePackageTest(unittest.TestCase):
             ('activating', 'recovery_required', False),
             ('recovery_required', 'recovery_required', False),
             ('corrupt', 'recovery_required', False),
+            ('unknown', 'recovery_required', False),
+            ('duplicate', 'recovery_required', False),
+            ('release_pending', 'recovery_required', False),
         ):
             with self.subTest(initial_state=initial_state, final_state=final_state), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -176,13 +179,18 @@ class AppliancePackageTest(unittest.TestCase):
                 (instance / 'images-loaded').write_text('')
                 candidate = {'services': {role: {'image': 'candidate-image'} for role in ('database', 'web', 'worker', 'scheduler')}}
                 (instance / 'compose.json').write_text(json.dumps(candidate))
-                (instance / 'update-status.json').write_text('{' if initial_state == 'corrupt' else json.dumps({'state': initial_state}))
+                status_payloads = {'corrupt': '{', 'duplicate': '{"state":"activating","state":"disabled"}'}
+                (instance / 'update-status.json').write_text(status_payloads.get(initial_state, json.dumps({'state': initial_state, 'completion_state': 'current'})))
                 self.prepare_instance(instance, host_root=host_root)
-                self.assertEqual(json.loads((instance / 'compose.json').read_text()), candidate)
+                if initial_state != 'release_pending':
+                    self.assertEqual(json.loads((instance / 'compose.json').read_text()), candidate)
 
                 bin_dir = root / 'bin'
                 bin_dir.mkdir()
                 log_file = root / 'calls.log'
+                (host_root / 'usr/lib/testbench-release/cups-sync.py').write_text(
+                    f'with open({str(log_file)!r}, "a") as log: log.write("cups boot\\n")\n'
+                )
                 docker_bin = bin_dir / 'docker'
                 docker_bin.write_text(f'#!/bin/bash\necho "docker $*" >> {json.dumps(str(log_file))}\n')
                 docker_bin.chmod(0o755)
@@ -204,18 +212,25 @@ class AppliancePackageTest(unittest.TestCase):
                 script = script.replace('/usr/lib/testbench-release/update.py', str(fake_update))
                 script = script.replace('/usr/local/sbin/testbench-console', str(fake_console))
                 result = subprocess.run(['bash', '-e'], input=script, text=True, check=False,
-                               env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root)})
+                               env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root), 'TESTBENCH_RELEASE_DIR': str(APPLIANCE_DIR.parent / 'release')})
 
                 self.assertEqual(result.returncode, 0 if expect_migrate else 1)
                 calls = log_file.read_text().splitlines()
+                if initial_state == 'release_pending':
+                    self.assertIn('--recover-only', calls[-3])
+                    self.assertIn(' stop web worker scheduler', calls[-2])
+                    self.assertEqual(calls[-1], 'console')
+                    continue
                 self.assertIn(' stop web worker scheduler', calls[0])
                 if initial_state == 'activating':
-                    self.assertIn('database', calls[1])
-                    self.assertIn('--recover-only', calls[2])
+                    self.assertEqual(calls[1], 'cups boot')
+                    self.assertIn('database', calls[2])
+                    self.assertIn('--recover-only', calls[3])
                 if expect_migrate:
                     recover_idx = next(i for i, line in enumerate(calls) if '--recover-only' in line)
                     migrate_idx = next(i for i, line in enumerate(calls) if 'migrate --force' in line)
-                    self.assertLess(recover_idx, migrate_idx)
+                    self.assertLess(calls.index('cups boot'), recover_idx)
+                    self.assertLess(calls.index('cups boot'), migrate_idx)
                 else:
                     self.assertFalse(any('migrate --force' in line for line in calls))
                     self.assertFalse(any(' up -d ' in line and not line.endswith(' database') for line in calls))
@@ -263,7 +278,7 @@ class AppliancePackageTest(unittest.TestCase):
                     script = script.replace('/usr/lib/testbench-release/update.py', str(root / 'absent-update.py'))
                 script = script.replace('/usr/local/sbin/testbench-console', str(fake_console))
                 res = subprocess.run(['bash', '-e'], input=script, text=True, capture_output=True,
-                                     env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root)})
+                                     env={**os.environ, 'PATH': f'{bin_dir}:' + os.environ['PATH'], 'TESTBENCH_HOST_ROOT': str(host_root), 'TESTBENCH_RELEASE_DIR': str(APPLIANCE_DIR.parent / 'release')})
                 self.assertNotEqual(res.returncode, 0)
                 calls = log_file.read_text().splitlines()
                 self.assertIn(' stop web worker scheduler', calls[0])
@@ -345,6 +360,25 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertTrue((wants / 'testbench-cups-sync.service').is_symlink())
             self.assertTrue((wants / 'testbench-cups-sync.path').is_symlink())
             self.assertTrue((wants / 'cups.service').is_symlink())
+
+    def test_cups_boot_with_disabled_policy_requires_revocation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config, status, env_file = (root / name for name in ('queue.json', 'status.json', 'instance.env'))
+            target = 'ipp://192.0.2.20:631/ipp/print'
+            config.write_text(json.dumps({'queues': {'Office': target}}))
+            env_file.write_text('PRINT_LIVE_ENABLED=false\n')
+            managed = root / 'managed.json'
+            cups_sync.save_managed(managed, {'office': target}, {'office': 'Office'})
+            argv = ['cups-sync.py', '--boot', '--config', str(config), '--status', str(status), '--env-file', str(env_file)]
+            with patch('sys.argv', argv):
+                with patch.object(cups_sync, 'run_command', side_effect=OSError), self.assertRaises(SystemExit) as blocked:
+                    cups_sync.main()
+                self.assertEqual(blocked.exception.code, 1)
+                with patch.object(cups_sync, 'run_command') as command, self.assertRaises(SystemExit) as released:
+                    cups_sync.main()
+                command.assert_any_call(['lpadmin', '-x', 'Office'])
+                self.assertEqual(released.exception.code, 0)
 
     def test_cups_binding_capacity_preserves_active_queue_revocation(self):
         with tempfile.TemporaryDirectory() as temporary:

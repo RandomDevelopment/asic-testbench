@@ -29,7 +29,7 @@ class SourceAttestationTest(unittest.TestCase):
                      'Dockerfile.proxy', 'scripts/release/build.py', 'scripts/release/attest.py',
                      'scripts/release/bootstrap.py', 'scripts/release/candidate.py',
                      'scripts/release/contract.py', 'scripts/release/notices.py', '.dockerignore',
-                     'compose.yaml', '.github/workflows/development-release.yml'):
+                     'compose.yaml', '.github/workflows/development-release.yml', 'config/automatic-update-migrations.json'):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             # The fixture only needs these bytes as a build input.
@@ -77,6 +77,7 @@ class SourceAttestationTest(unittest.TestCase):
             self.assertEqual((self.output / name).read_bytes(), (other / name).read_bytes())
         with tarfile.open(self.output / 'source.tar') as archive:
             self.assertIn('composer.lock', archive.getnames())
+            self.assertIn('config/automatic-update-migrations.json', archive.getnames())
             self.assertIn('docs/licenses/livewire-frontend.json', archive.getnames())
             for name in ('config/bench.local.json', 'previous-work/legacy.txt', 'docs/development/evidence/history.txt', 'storage/firmware-private/firmware.txt'):
                 self.assertNotIn(name, archive.getnames())
