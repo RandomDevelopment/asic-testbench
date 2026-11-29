@@ -132,7 +132,9 @@ python3 -B scripts/release/attest.py verify-source --source-sha "$revision" \
 
 The build uses an allowlist of tracked application source, dependency locks,
 release inputs and license files. It excludes historical evidence, legacy
-archives and developer fixtures. SPDX 2.3 describes the locked dependencies,
+archives and developer fixtures. Use the reviewed Git checkout to rebuild the
+optional replay image because its fixture is excluded from this export. SPDX 2.3
+describes the locked dependencies,
 including the Livewire frontend inventory. The in-toto statement hashes the
 workflow, locks and other build inputs from Git. The test envelope signs the
 exact checksums, including the provenance and notice files. Two builds of the

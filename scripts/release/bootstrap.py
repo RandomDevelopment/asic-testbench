@@ -256,12 +256,13 @@ def inventory(root):
             'name': 'asic-testbench-debian-bootstrap',
             'documentNamespace': 'https://spdx.org/spdxdocs/testbench-bootstrap-' + hashlib.sha256(canonical(packages)).hexdigest(),
             'creationInfo': {'created': '1970-01-01T00:00:00Z', 'creators': ['Tool: asic-testbench-bootstrap-v1']},
-            'documentComment': 'Installed Debian package inventory. Redistribution notice review remains required.', 'packages': packages,
+            'comment': 'Installed Debian package inventory. Redistribution notice review remains required.', 'packages': packages,
             'relationships': [{'spdxElementId': 'SPDXRef-DOCUMENT', 'relationshipType': 'DESCRIBES', 'relatedSpdxElement': item['SPDXID']} for item in packages]}
 
 
 def build_image(root, definition, output, test_trust_output=None):
-    from attest import bootstrap_manifest, bootstrap_provenance, checksums, commit, git, sha256, test_envelope, verify_envelope
+    from attest import (bootstrap_evidence, bootstrap_manifest, bootstrap_provenance, checksums, commit,
+                        git, sha256, test_envelope, verify_envelope)
     from build import run, source_archive
     require(not output.exists())
     sha = git(root, 'rev-parse', 'HEAD').decode().strip()
@@ -293,8 +294,11 @@ def build_image(root, definition, output, test_trust_output=None):
         shutil.rmtree(output / '1')
         shutil.rmtree(output / '2')
         (output / 'bootstrap-provenance.json').write_bytes(provenance)
+        evidence = bootstrap_evidence(sha, definition, source_hash, hashes[0], sbom_hash)
+        (output / 'bootstrap-evidence.json').write_bytes(evidence)
         (output / 'SHA256SUMS').write_bytes(checksums({'bootstrap.raw': hashes[0], 'bootstrap.spdx.json': sbom_hash,
-                                                       'bootstrap-provenance.json': sha256(provenance)}))
+                                                       'bootstrap-provenance.json': sha256(provenance),
+                                                       'bootstrap-evidence.json': sha256(evidence)}))
         if test_trust_output is not None:
             now = int(time.time())
             manifest = bootstrap_manifest(root, sha, output)
@@ -303,12 +307,6 @@ def build_image(root, definition, output, test_trust_output=None):
             require(verify_envelope(output / 'bootstrap-envelope.json', keys, now, sha, ()) == manifest)
             with test_trust_output.open('xb') as stream:
                 stream.write(canonical(keys))
-        (output / 'bootstrap-evidence.json').write_bytes(canonical({'definition': definition, 'sha256': hashes[0],
-                                                                   'reproducible': True, 'vm_booted': False,
-                                                                   'sbom_sha256': hashlib.sha256((output / 'bootstrap.spdx.json').read_bytes()).hexdigest(),
-                                                                   'definition_sha256': hashlib.sha256(canonical(definition)).hexdigest(),
-                                                                   'source_sha': sha, 'source_archive_sha256': source_hash,
-                                                                   'format': definition['format'], 'publication_authorized': False}))
 
 
 def main():

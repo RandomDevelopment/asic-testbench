@@ -118,8 +118,8 @@ def patch_runtime(recipe, lock):
     return recipe
 
 
-def normalized_oci(path):
-    """Return actual image manifest digests, excluding generated index annotations."""
+def oci_identity(path):
+    """Return the verified manifest and config digests of a single OCI image."""
     with tarfile.open(path) as archive:
         index = json.load(archive.extractfile('index.json'))
         manifests = [m for m in index['manifests'] if m.get('annotations', {}).get('vnd.docker.reference.type') != 'attestation-manifest']
@@ -134,7 +134,11 @@ def normalized_oci(path):
             require(algorithm == 'sha256')
             content = archive.extractfile('blobs/sha256/' + value).read()
             require(len(content) == descriptor['size'] and hashlib.sha256(content).hexdigest() == value)
-        return selected['digest']
+        return selected['digest'], manifest['config']['digest']
+
+
+def normalized_oci(path):
+    return oci_identity(path)[0]
 
 
 def inspect_payload(oci, notices=None):
@@ -163,9 +167,7 @@ def inspect_payload(oci, notices=None):
     require(notices is None or notice_count == 1)
 
 
-def scan(lock, oci, output, context, role, image_digest):
-    from attest import validate_image_sbom
-
+def scan(lock, oci, output):
     with tempfile.TemporaryDirectory(prefix='asic-scan-layout-') as temporary:
         layout = Path(temporary)
         with tarfile.open(oci) as archive:
@@ -188,21 +190,27 @@ def scan(lock, oci, output, context, role, image_digest):
                       'image', '--input', '/candidate', '--format', 'json', '--no-progress',
                       '--scanners', 'vuln,secret', '--severity', 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL', '--exit-code', '0'], timeout=900)
     findings = json.loads(report)
-    require(findings.get('SchemaVersion') == 2 and findings.get('ArtifactType') == 'container_image'
-            and isinstance(findings.get('Results'), list) and bool(findings['Results']))
-    inventory = validate_image_sbom(context, role, json.loads(sbom), include_frontend=True)
-    inventory['creationInfo']['created'] = '1970-01-01T00:00:00Z'
-    inventory['documentNamespace'] = 'https://spdx.org/spdxdocs/testbench-oci-' + role + '-' + image_digest
-    sbom = json.dumps(inventory, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode()
+    require(isinstance(findings.get('Results'), list))
     (output / 'sbom.spdx.json').write_bytes(sbom)
     for result in findings.get('Results', []):
         result['Secrets'] = [{'rule_id': item.get('RuleID'), 'category': item.get('Category'), 'severity': item.get('Severity'), 'start_line': item.get('StartLine'), 'end_line': item.get('EndLine'), 'fingerprint': hashlib.sha256(str(item.get('Match', '')).encode()).hexdigest()} for item in result.get('Secrets', [])]
     report = json.dumps(findings, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode()
     (output / 'scan.json').write_bytes(report)
     require(bool(json.loads(sbom).get('packages')))
-    for result in findings.get('Results', []):
-        require(not any(item.get('Severity') in ('HIGH', 'CRITICAL') for item in result.get('Vulnerabilities', [])) and not result.get('Secrets'))
+    validate_scan_report(findings)
     return {'sbom_sha256': hashlib.sha256(sbom).hexdigest(), 'scan_sha256': hashlib.sha256(report).hexdigest()}
+
+
+def validate_scan_report(report, config_digest=None):
+    require(report.get('SchemaVersion') == 2 and report.get('ArtifactType') == 'container_image'
+            and isinstance(report.get('Results'), list) and bool(report['Results']))
+    if config_digest is not None:
+        require(report.get('Metadata', {}).get('ImageID') == config_digest
+                and any(result.get('Class') == 'os-pkgs' for result in report['Results']))
+    for result in report['Results']:
+        require(isinstance(result.get('Vulnerabilities', []), list) and isinstance(result.get('Secrets', []), list))
+        require(not result.get('Secrets') and all(
+            item.get('Severity') in ('UNKNOWN', 'LOW', 'MEDIUM') for item in result.get('Vulnerabilities', [])))
 
 
 def verify_image_evidence(envelope, keys, now, revoked_digests=()):
@@ -212,12 +220,15 @@ def verify_image_evidence(envelope, keys, now, revoked_digests=()):
     fields = {'schema_version', 'source_sha', 'images', 'created_at', 'expires_at', 'lock_sha256'}
     require(type(evidence['schema_version']) is int and evidence['schema_version'] in (1, 2) and type(now) is int)
     if evidence['schema_version'] == 2:
-        fields.add('compose')
+        fields.update(('compose', 'inputs_sha256'))
+        digest(evidence['inputs_sha256'])
+        require(evidence['inputs_sha256'] not in revoked_digests)
         exact(evidence['compose'], {'compose.json', 'compose.spdx.json', 'compose-provenance.json'})
         for value in evidence['compose'].values():
             digest(value)
             require(value not in revoked_digests)
     exact(evidence, fields)
+    require(hashlib.sha256(canonical(evidence)).hexdigest() not in revoked_digests)
     require(type(evidence['created_at']) is int and type(evidence['expires_at']) is int
             and evidence['created_at'] <= now < evidence['expires_at'])
     require(re.fullmatch(r'[0-9a-f]{40}', evidence['source_sha']) is not None)
@@ -228,14 +239,10 @@ def verify_image_evidence(envelope, keys, now, revoked_digests=()):
         image_fields.add('archive_sha256')
     for item in evidence['images'].values():
         exact(item, image_fields)
-        if evidence['schema_version'] == 2:
-            digest(item['archive_sha256'])
-            require(item['archive_sha256'] not in revoked_digests)
-        digest(item['digest'])
-        digest(item['sbom_sha256'])
-        digest(item['scan_sha256'])
-        digest(item['provenance_sha256'])
-        require(item['reproducible'] is True and item['digest'] not in revoked_digests)
+        for field in image_fields - {'reproducible'}:
+            digest(item[field])
+            require(item[field] not in revoked_digests)
+        require(item['reproducible'] is True)
     from contract import public_key_id
     key = keys.get(envelope['key_id'])
     require(isinstance(key, dict) and key.get('revoked') is False
@@ -287,7 +294,7 @@ def build_images(root, sha, output, lock, epoch, builder_id, test_trust_output=N
 
 
 def _build_roles(context, lock, output, sha, epoch, source_hash, builder, builder_id, materials):
-    from attest import compose_files, sha256
+    from attest import compose_files, sha256, validate_image_sbom
 
     evidence = {}
     notices = (context / 'notices.txt').read_bytes()
@@ -316,7 +323,17 @@ def _build_roles(context, lock, output, sha, epoch, source_hash, builder, builde
             digests.append(normalized_oci(target))
             inspect_payload(target, notices)
         require(digests[0] == digests[1])
-        scanned = scan(lock, role_output / 'image-1.oci', role_output, context, role, digests[0].removeprefix('sha256:'))
+        archive = role_output / 'image-1.oci'
+        scanned = scan(lock, archive, role_output)
+        _, config = oci_identity(archive)
+        validate_scan_report(json.loads((role_output / 'scan.json').read_bytes()), config)
+        sbom_path = role_output / 'sbom.spdx.json'
+        inventory = validate_image_sbom(context, role, json.loads(sbom_path.read_bytes()), include_frontend=True)
+        inventory['creationInfo']['created'] = '1970-01-01T00:00:00Z'
+        inventory['documentNamespace'] = 'https://spdx.org/spdxdocs/testbench-oci-' + role + '-' + digests[0].split(':')[1]
+        sbom = json.dumps(inventory, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode()
+        sbom_path.write_bytes(sbom)
+        scanned['sbom_sha256'] = sha256(sbom)
         with (role_output / 'image-1.oci').open('rb') as stream:
             archive_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
         provenance = image_provenance(role, digests[0].removeprefix('sha256:'), archive_hash,
@@ -329,15 +346,19 @@ def _build_roles(context, lock, output, sha, epoch, source_hash, builder, builde
     compose = compose_files(output, evidence, sha, epoch, materials, builder_id)
     for name, raw in compose.items():
         (output / name).write_bytes(raw)
+    inputs = build_inputs(sha, source_hash, lock, epoch)
     created = int(time.time())
     result = {'schema_version': 2, 'source_sha': sha, 'images': evidence, 'created_at': created,
-              'compose': {name: sha256(raw) for name, raw in compose.items()},
+              'compose': {name: sha256(raw) for name, raw in compose.items()}, 'inputs_sha256': sha256(inputs),
               'expires_at': created + 7 * 86400, 'lock_sha256': hashlib.sha256(canonical(lock)).hexdigest()}
     (output / 'image-evidence.json').write_bytes(canonical(result))
     (output / 'SHA256SUMS').write_bytes(image_checksums(result))
-    (output / 'build-inputs.json').write_bytes(canonical({'source_archive_sha256': source_hash, 'source_sha': sha,
-                                                      'lock': lock, 'source_date_epoch': epoch}))
+    (output / 'build-inputs.json').write_bytes(inputs)
     return result
+
+
+def build_inputs(sha, source_hash, lock, epoch):
+    return canonical({'source_archive_sha256': source_hash, 'source_sha': sha, 'lock': lock, 'source_date_epoch': epoch})
 
 
 def image_checksums(evidence):
@@ -345,7 +366,8 @@ def image_checksums(evidence):
 
     names = {'image-1.oci': 'archive_sha256', 'sbom.spdx.json': 'sbom_sha256', 'scan.json': 'scan_sha256',
              'provenance.json': 'provenance_sha256'}
-    digests = {**evidence['compose'], 'image-evidence.json': sha256(canonical(evidence))}
+    digests = {**evidence['compose'], 'image-evidence.json': sha256(canonical(evidence)),
+               'build-inputs.json': evidence['inputs_sha256']}
     for role, image in evidence['images'].items():
         digests.update({role + '/' + name: image[field] for name, field in names.items()})
     return checksums(digests)
@@ -404,7 +426,8 @@ def verify_local_images(envelope, keys, now, directory, source_sha, lock, expect
         for name in ['image-1.oci', 'sbom.spdx.json', 'scan.json', 'provenance.json']:
             require((folder / name).is_file() and not (folder / name).is_symlink())
         image = folder / 'image-1.oci'
-        require(normalized_oci(image) == 'sha256:' + item['digest'])
+        image_digest, config_digest = oci_identity(image)
+        require(image_digest == 'sha256:' + item['digest'])
         with image.open('rb') as stream:
             archive_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
         require(archive_hash == item['archive_sha256'] and archive_hash not in revoked_digests)
@@ -412,10 +435,14 @@ def verify_local_images(envelope, keys, now, directory, source_sha, lock, expect
             with (folder / name).open('rb') as stream:
                 require(hashlib.file_digest(stream, 'sha256').hexdigest() == item[field])
         validate_image_sbom(root, role, json.loads((folder / 'sbom.spdx.json').read_bytes()))
+        validate_scan_report(json.loads(read_file(folder / 'scan.json', 16 * 1024 * 1024)), config_digest)
         raw = (folder / 'provenance.json').read_bytes()
         require(sha256(raw) == item['provenance_sha256'])
         verify_image_provenance(decode(raw), role, item['digest'], archive_hash, source_sha, source_hash, lock,
                                 epoch, expected_builder, materials)
+    inputs = build_inputs(source_sha, source_hash, lock, epoch)
+    require(sha256(inputs) == evidence['inputs_sha256']
+            and read_file(directory / 'build-inputs.json', len(inputs)) == inputs)
     evidence_bytes = canonical(evidence)
     require(read_file(directory / 'image-evidence.json', len(evidence_bytes)) == evidence_bytes)
     sums = image_checksums(evidence)

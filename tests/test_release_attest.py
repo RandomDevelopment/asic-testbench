@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import io
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,7 +37,7 @@ class SourceAttestationTest(unittest.TestCase):
             else:
                 shutil.copyfile(ROOT / name, target)
         for name in ('.github/workflows/release-evidence.yml', 'config/bench.local.json',
-                     'previous-work/legacy.txt', 'docs/development/evidence/history.txt'):
+                     'previous-work/legacy.txt', 'docs/development/evidence/history.txt', 'storage/firmware-private/firmware.txt'):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text('test-only\n')
@@ -76,7 +77,7 @@ class SourceAttestationTest(unittest.TestCase):
         with tarfile.open(self.output / 'source.tar') as archive:
             self.assertIn('composer.lock', archive.getnames())
             self.assertIn('docs/licenses/livewire-frontend.json', archive.getnames())
-            for name in ('config/bench.local.json', 'previous-work/legacy.txt', 'docs/development/evidence/history.txt'):
+            for name in ('config/bench.local.json', 'previous-work/legacy.txt', 'docs/development/evidence/history.txt', 'storage/firmware-private/firmware.txt'):
                 self.assertNotIn(name, archive.getnames())
         parsed = json.loads((self.output / 'source.spdx.json').read_bytes())
         self.assertTrue({'laravel/framework', 'playwright', 'alpinejs'} <= {item['name'] for item in parsed['packages']})
@@ -166,19 +167,26 @@ class SourceAttestationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_image_provenance(expected, *changed)
 
-    def test_oci_sbom_rejects_missing_or_mismatched_runtime_components(self):
-        from attest import expected_os_packages, validate_image_sbom
+    def runtime_sbom(self, role):
+        from attest import expected_os_packages
         from notices import locked_dependencies
 
-        packages = sorted(expected_os_packages(self.root, 'web'))
-        packages += [(key.removeprefix('composer:'), item['version'], 'composer')
-                     for key, item in locked_dependencies(self.root).items()
-                     if key.startswith('composer:') and item['distribution'] == 'bundled in the application image']
+        packages = sorted(expected_os_packages(self.root, role))
+        if role == 'web':
+            packages += [(key.removeprefix('composer:'), item['version'], 'composer')
+                         for key, item in locked_dependencies(self.root).items()
+                         if key.startswith('composer:') and item['distribution'] == 'bundled in the application image']
         entries = [{'SPDXID': f'SPDXRef-Package-{index}', 'name': name, 'versionInfo': version,
                     'externalRefs': [{'referenceType': 'purl', 'referenceLocator': f'pkg:{kind}/{name}@{version}'}]}
                    for index, (name, version, kind) in enumerate(packages)]
-        sbom = {'spdxVersion': 'SPDX-2.3', 'dataLicense': 'CC0-1.0', 'SPDXID': 'SPDXRef-DOCUMENT',
-                'packages': entries, 'relationships': []}
+        return {'spdxVersion': 'SPDX-2.3', 'dataLicense': 'CC0-1.0', 'SPDXID': 'SPDXRef-DOCUMENT',
+                'documentNamespace': f'https://example.invalid/sbom/{role}', 'packages': entries, 'relationships': []}
+
+    def test_oci_sbom_rejects_missing_or_mismatched_runtime_components(self):
+        from attest import validate_image_sbom
+
+        sbom = self.runtime_sbom('web')
+        entries = sbom['packages']
         full = validate_image_sbom(self.root, 'web', sbom, include_frontend=True)
         self.assertIn('alpinejs', {item['name'] for item in full['packages']})
         self.assertEqual(validate_image_sbom(self.root, 'web', full), full)
@@ -230,3 +238,113 @@ class SourceAttestationTest(unittest.TestCase):
         sbom['packages'][0]['versionInfo'] = 'wrong'
         with self.assertRaises(ValueError):
             bootstrap_provenance(*inputs, sbom)
+
+    def test_signed_oci_verifier_rejects_failed_or_mismatched_scan_and_revoked_sbom(self):
+        from attest import compose_files, git, git_materials, sha256, test_envelope, validate_image_sbom
+        from build import build_inputs, image_checksums, image_provenance, read_lock, verify_local_images
+        from contract import canonical, decode
+
+        lock = read_lock(self.root / 'scripts/release/build-lock.json')
+        materials = git_materials(self.root, self.sha)
+        context_hash = sha256(git(self.root, 'archive', '--format=tar', self.sha))
+        epoch = int(self.git('show', '-s', '--format=%ct', self.sha))
+        builder = 'https://example.invalid/synthetic-builder'
+        evidence = {'schema_version': 2, 'source_sha': self.sha, 'images': {}, 'created_at': self.now,
+                    'expires_at': self.now + 3600, 'lock_sha256': sha256(canonical(lock))}
+        inputs = build_inputs(self.sha, context_hash, lock, epoch)
+        evidence['inputs_sha256'] = sha256(inputs)
+        reports = {}
+        for role in lock['images']:
+            folder = self.output / role
+            folder.mkdir(parents=True)
+            config = canonical({'config': {'User': '65534:65534', 'Labels': {'role': role}}})
+            config_hash = sha256(config)
+            manifest = canonical({'config': {'digest': 'sha256:' + config_hash, 'size': len(config)}, 'layers': []})
+            image = sha256(manifest)
+            index = canonical({'manifests': [{'digest': 'sha256:' + image}]})
+            archive = folder / 'image-1.oci'
+            with tarfile.open(archive, 'w') as tar:
+                for name, raw in [('index.json', index), ('blobs/sha256/' + config_hash, config),
+                                  ('blobs/sha256/' + image, manifest)]:
+                    member = tarfile.TarInfo(name)
+                    member.size = len(raw)
+                    tar.addfile(member, io.BytesIO(raw))
+            archive_hash = sha256(archive.read_bytes())
+            sbom = canonical(validate_image_sbom(self.root, role, self.runtime_sbom(role), include_frontend=True))
+            provenance = canonical(image_provenance(role, image, archive_hash, self.sha, context_hash,
+                                                    lock, epoch, builder, materials))
+            reports[role] = {'SchemaVersion': 2, 'ArtifactType': 'container_image',
+                             'Metadata': {'ImageID': 'sha256:' + config_hash}, 'Results': [{'Class': 'os-pkgs'}]}
+            (folder / 'sbom.spdx.json').write_bytes(sbom)
+            (folder / 'provenance.json').write_bytes(provenance)
+            evidence['images'][role] = {'digest': image, 'archive_sha256': archive_hash, 'reproducible': True,
+                                        'sbom_sha256': sha256(sbom), 'provenance_sha256': sha256(provenance)}
+        compose = compose_files(self.output, evidence['images'], self.sha, epoch, materials, builder)
+        evidence['compose'] = {name: sha256(raw) for name, raw in compose.items()}
+        for name, raw in compose.items():
+            (self.output / name).write_bytes(raw)
+        (self.output / 'build-inputs.json').write_bytes(inputs)
+
+        def verify(revoked=()):
+            for role, report in reports.items():
+                raw = canonical(report)
+                (self.output / role / 'scan.json').write_bytes(raw)
+                evidence['images'][role]['scan_sha256'] = sha256(raw)
+            (self.output / 'image-evidence.json').write_bytes(canonical(evidence))
+            (self.output / 'SHA256SUMS').write_bytes(image_checksums(evidence))
+            envelope, keys = test_envelope(evidence, self.now, payload_name='evidence')
+            return verify_local_images(decode(envelope), keys, self.now, self.output, self.sha, lock, builder,
+                                       root=self.root, revoked_digests=revoked)
+
+        self.assertEqual(verify(), evidence)
+        revoked = evidence['images']['web']['sbom_sha256']
+        with self.assertRaises(ValueError):
+            verify([revoked])
+        report = reports['database']
+        report['Results'][0]['Vulnerabilities'] = [{'Severity': 'HIGH'}]
+        with self.assertRaises(ValueError):
+            verify()
+        del report['Results'][0]['Vulnerabilities']
+        image_id = report['Metadata']['ImageID']
+        report['Metadata']['ImageID'] = reports['web']['Metadata']['ImageID']
+        with self.assertRaises(ValueError):
+            verify()
+        report['Metadata']['ImageID'] = image_id
+        (self.output / 'build-inputs.json').write_bytes(b'{}')
+        with self.assertRaises(ValueError):
+            verify()
+
+    def test_signed_bootstrap_verifier_checks_artifact_and_build_evidence(self):
+        from attest import bootstrap_evidence, bootstrap_provenance, checksums, git, sha256, test_envelope, verify_bootstrap
+        from bootstrap import load_definition
+        from contract import canonical
+
+        self.output.mkdir()
+        definition = load_definition(self.root / 'scripts/release/bootstrap.json')
+        context = sha256(git(self.root, 'archive', '--format=tar', self.sha, 'scripts/release'))
+        raw = self.output / 'bootstrap.raw'
+        with raw.open('wb') as stream:
+            stream.truncate(definition['filesystem_size_mib'] * 1024**2)
+        with raw.open('rb') as stream:
+            raw_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+        sbom = {'spdxVersion': 'SPDX-2.3', 'packages': [
+            {'name': name, 'versionInfo': version} for name, version in definition['packages'].items()
+        ]}
+        sbom_raw = canonical(sbom)
+        sbom_hash = sha256(sbom_raw)
+        files = {'bootstrap.spdx.json': sbom_raw,
+                 'bootstrap-provenance.json': canonical(bootstrap_provenance(
+                     self.root, self.sha, definition, context, raw_hash, sbom_hash, sbom)),
+                 'bootstrap-evidence.json': bootstrap_evidence(self.sha, definition, context, raw_hash, sbom_hash)}
+        for name, data in files.items():
+            (self.output / name).write_bytes(data)
+        digests = {'bootstrap.raw': raw_hash, **{name: sha256(data) for name, data in files.items()}}
+        sums = checksums(digests)
+        (self.output / 'SHA256SUMS').write_bytes(sums)
+        manifest = {'schema_version': 1, 'source_sha': self.sha, 'artifacts': {**digests, 'SHA256SUMS': sha256(sums)}}
+        envelope, keys = test_envelope(manifest, self.now)
+        (self.output / 'bootstrap-envelope.json').write_bytes(envelope)
+        self.assertEqual(verify_bootstrap(self.root, self.sha, self.output, keys, self.now), manifest)
+        (self.output / 'bootstrap-evidence.json').write_bytes(b'{}')
+        with self.assertRaises(ValueError):
+            verify_bootstrap(self.root, self.sha, self.output, keys, self.now)

@@ -39,7 +39,10 @@ SOURCE_PATHS = (*INPUTS, 'app', 'artisan', 'bootstrap/app.php', 'bootstrap/provi
                     'filesystems', 'livewire', 'logging', 'mail', 'miner-agent', 'printing',
                     'profiles', 'queue', 'services', 'session', 'trustedproxy')),
                 'config/firmware-transitions.json', 'database/migrations', 'docker', 'docs/licenses',
-                'miner-agent', 'package.json', 'public', 'resources', 'routes', 'storage',
+                'miner-agent', 'package.json', 'public', 'resources', 'routes',
+                *('storage/' + name + '/.gitignore' for name in ('app', 'app/private', 'app/public', 'framework',
+                    'framework/cache', 'framework/cache/data', 'framework/cache/locks', 'framework/sessions',
+                    'framework/testing', 'framework/views', 'logs')),
                 'README.md', 'THIRD_PARTY.md', 'UNLICENSE')
 ARTIFACTS = ('source.tar', 'source.spdx.json', 'notices.txt', 'provenance.json')
 
@@ -91,7 +94,8 @@ def archive_source(root, sha):
             require((entry.isfile() or entry.isdir()) and not path.is_absolute() and '..' not in path.parts)
             if entry.isfile():
                 require(entry.name in paths and entry.name not in members
-                        and not any(part.startswith('.env') for part in path.parts)
+                        and not any(part.startswith('.env') or part in {'private-import', 'firmware-private', 'vendor-tools',
+                                                                              'previous-work', 'node_modules'} for part in path.parts)
                         and path.suffix.lower() not in ('.pem', '.key', '.bin', '.img', '.ova', '.vmdk'))
                 members.add(entry.name)
         require(members == set(paths))
@@ -203,6 +207,12 @@ def bootstrap_provenance(root, sha, definition, context_hash, raw_hash, sbom_has
                       'debian_snapshot': definition['snapshot'], 'architecture': definition['architecture']}, BOOTSTRAP_BUILDER)
 
 
+def bootstrap_evidence(sha, definition, context_hash, raw_hash, sbom_hash):
+    return canonical({'definition': definition, 'sha256': raw_hash, 'reproducible': True, 'vm_booted': False,
+                      'sbom_sha256': sbom_hash, 'definition_sha256': sha256(canonical(definition)), 'source_sha': sha,
+                      'source_archive_sha256': context_hash, 'format': definition['format'], 'publication_authorized': False})
+
+
 def bootstrap_manifest(root, sha, directory):
     commit(root, sha)
     definition = decode(git(root, 'show', sha + ':scripts/release/bootstrap.json'))
@@ -216,6 +226,9 @@ def bootstrap_manifest(root, sha, directory):
     provenance = canonical(bootstrap_provenance(root, sha, definition, context_hash, raw_hash, digests['bootstrap.spdx.json'], decode(sbom)))
     require(read_file(directory / 'bootstrap-provenance.json', len(provenance)) == provenance)
     digests['bootstrap-provenance.json'] = sha256(provenance)
+    evidence = bootstrap_evidence(sha, definition, context_hash, raw_hash, digests['bootstrap.spdx.json'])
+    require(read_file(directory / 'bootstrap-evidence.json', len(evidence)) == evidence)
+    digests['bootstrap-evidence.json'] = sha256(evidence)
     sums = checksums(digests)
     require(read_file(directory / 'SHA256SUMS', len(sums)) == sums)
     digests['SHA256SUMS'] = sha256(sums)
@@ -291,6 +304,13 @@ def test_envelope(manifest, now, *, payload_name='manifest'):
     return canonical({payload_name: manifest, 'key_id': key_id, 'signature': base64.b64encode(signature).decode('ascii')}), keys
 
 
+def verify_bootstrap(root, sha, directory, keys, now, revoked=()):
+    require(directory.is_dir() and not directory.is_symlink())
+    result = verify_envelope(directory / 'bootstrap-envelope.json', keys, now, sha, revoked)
+    require(result == bootstrap_manifest(root, sha, directory))
+    return result
+
+
 def verify_source(root, sha, directory, keys, now, revoked=()):
     try:
         require(directory.is_dir() and not directory.is_symlink())
@@ -350,9 +370,7 @@ def main():
             if args.command == 'verify-source':
                 result = verify_source(ROOT, args.source_sha, args.directory, keys, args.now, revoked)
             else:
-                require(args.directory.is_dir() and not args.directory.is_symlink())
-                result = verify_envelope(args.directory / 'bootstrap-envelope.json', keys, args.now, args.source_sha, revoked)
-                require(result == bootstrap_manifest(ROOT, args.source_sha, args.directory))
+                result = verify_bootstrap(ROOT, args.source_sha, args.directory, keys, args.now, revoked)
         print(json.dumps({**result, 'operation': args.command, 'duration_seconds': round(time.monotonic() - started, 3),
                           'publication_authorized': False}, sort_keys=True))
         return 0

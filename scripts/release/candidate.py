@@ -135,7 +135,7 @@ def source_sbom(root, source_sha):
             "name": "asic-testbench-source-dependencies",
             "documentNamespace": "https://spdx.org/spdxdocs/asic-testbench-" + source_sha + "-" + identity,
             "creationInfo": {"created": "1970-01-01T00:00:00Z", "creators": ["Tool: asic-testbench-candidate-v1"]},
-            "documentComment": "Locked source dependencies only. Not an OCI, OS, bootstrap or OVA SBOM. No vendor tools are bundled.",
+            "comment": "Locked source dependencies only. Not an OCI, OS, bootstrap or OVA SBOM. No vendor tools are bundled.",
             "packages": packages,
             "relationships": [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES",
                                "relatedSpdxElement": item["SPDXID"]} for item in packages]}
