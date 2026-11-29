@@ -2,6 +2,7 @@
 Description=Synchronize ASIC Testbench local CUPS printer bridge
 After=cups.service testbench.service
 Wants=cups.service
+StartLimitIntervalSec=0
 RequiresMountsFor=/var/lib/testbench
 ConditionPathIsDirectory=/var/lib/testbench/instance/printer-bridge
 

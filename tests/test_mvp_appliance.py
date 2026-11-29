@@ -357,6 +357,7 @@ class AppliancePackageTest(unittest.TestCase):
                 self.assertNotIn('172.30.88.0/24', protected_body)
             self.assertTrue((root / 'usr/lib/testbench-release/cups-sync.py').is_file())
             service_unit = (root / 'etc/systemd/system/testbench-cups-sync.service').read_text()
+            self.assertIn('StartLimitIntervalSec=0', service_unit)
             self.assertIn('ConditionPathIsDirectory=/var/lib/testbench/instance/printer-bridge', service_unit)
             self.assertNotIn('ConditionPathExists=/var/lib/testbench/instance/printer-bridge/queue.json', service_unit)
             path_unit = (root / 'etc/systemd/system/testbench-cups-sync.path').read_text()
