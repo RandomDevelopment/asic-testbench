@@ -188,8 +188,10 @@ testbench.service` so `web`, `worker`, and `scheduler` recreate with the updated
 a target URI (including case variations); choose a new queue name when configuring
 a replacement printer. The host retains earlier bindings in a 16 KiB record. If
 that record fills, the bridge rejects new bindings and can still revoke tracked
-queues. CUPS pauses saved queues before loading its spool. The appliance then
-rechecks site policy before enabling queues or starting the application.
+queues. CUPS pauses queues in both its primary and backup configuration before
+loading its spool. The appliance rechecks site policy before enabling queues or
+starting the application. An independent CUPS restart also triggers a policy
+recheck.
 Provisioning errors appear in printer status. An unresolved revocation blocks
 appliance startup. Keep deployment changes separate from browser printer setup and follow the
 [protected-producer review procedure](ci-gate.md) for Compose changes.

@@ -192,6 +192,7 @@ def install_printer_bridge(root):
     (cups_dropin / 'testbench-hold.conf').write_text(
         '[Service]\nExecStartPre=/usr/bin/python3 -B /usr/lib/testbench-release/cups-sync.py '
         '--hold-printers /etc/cups/printers.conf\n'
+        'ExecStartPost=/usr/bin/systemctl --no-block start testbench-cups-sync.service\n'
     )
     wants = units / 'multi-user.target.wants'
     wants.mkdir(parents=True, exist_ok=True)

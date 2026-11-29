@@ -207,6 +207,22 @@ def run_command(args):
     subprocess.run(args, check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def queue_absent(queue):
+    try:
+        result = subprocess.run(
+            ['lpstat', '-h', '/run/cups/cups.sock', '-p'], timeout=30, capture_output=True,
+            env={**os.environ, 'LC_ALL': 'C'},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if result.returncode == 1 and result.stderr.strip() == b'lpstat: No destinations added.':
+        return True
+    if result.returncode:
+        return False
+    names = re.findall(rb'^printer ([^ \n]+) ', result.stdout, re.MULTILINE)
+    return bool(names) and queue.lower().encode('ascii') not in [name.lower() for name in names]
+
+
 def revoke_queue(queue):
     if not isinstance(queue, str) or QUEUE_PATTERN.fullmatch(queue) is None:
         return True
@@ -219,7 +235,7 @@ def revoke_queue(queue):
         run_command(['lpadmin', '-x', queue])
         return True
     except (OSError, subprocess.SubprocessError):
-        return False
+        return queue_absent(queue)
 
 
 def revoke_queues(lower_keys, active_queues):
@@ -492,6 +508,7 @@ def main():
     args = parser.parse_args()
     if args.hold_printers is not None:
         hold_saved_printers(args.hold_printers)
+        hold_saved_printers(args.hold_printers.with_suffix(args.hold_printers.suffix + '.O'))
         return
     raise SystemExit(sync(args.config, args.status, args.env_file, boot=args.boot))
 

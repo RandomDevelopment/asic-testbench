@@ -366,6 +366,8 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertTrue((wants / 'testbench-cups-sync.service').is_symlink())
             self.assertTrue((wants / 'testbench-cups-sync.path').is_symlink())
             self.assertTrue((wants / 'cups.service').is_symlink())
+            dropin = (root / 'etc/systemd/system/cups.service.d/testbench-hold.conf').read_text()
+            self.assertIn('ExecStartPost=/usr/bin/systemctl --no-block start testbench-cups-sync.service', dropin)
 
     def test_saved_cups_queues_are_paused_before_scheduler_start(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -373,11 +375,27 @@ class AppliancePackageTest(unittest.TestCase):
             original = (b'<DefaultPrinter Office>\nDeviceURI ipp://192.0.2.20:631/ipp/print\n'
                         b'State Idle\nStateMessage test\n</DefaultPrinter>\n'
                         b'<Printer Warehouse>\nState Stopped\n</Printer>\n')
-            path.write_bytes(original)
-            path.chmod(0o600)
-            cups_sync.hold_saved_printers(path)
-            self.assertEqual(path.read_bytes(), original.replace(b'State Idle', b'State Stopped'))
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            for saved in (path, path.with_suffix('.conf.O')):
+                with self.subTest(saved=saved.name):
+                    saved.write_bytes(original)
+                    saved.chmod(0o600)
+                    with patch('sys.argv', ['cups-sync.py', '--hold-printers', str(path)]):
+                        cups_sync.main()
+                    self.assertEqual(saved.read_bytes(), original.replace(b'State Idle', b'State Stopped'))
+                    self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+                    saved.unlink()
+
+    def test_already_absent_cups_queue_requires_scheduler_confirmation(self):
+        for exit_code, stdout, stderr, absent in (
+            (1, b'', b'lpstat: No destinations added.\n', True),
+            (0, b'printer Other is idle.\n', b'', True),
+            (0, b'printer OFFICE is idle.\n', b'', False),
+            (1, b'', b'lpstat: Scheduler is not running.\n', False),
+        ):
+            with self.subTest(stderr=stderr, stdout=stdout), patch.object(cups_sync, 'run_command', side_effect=OSError), \
+                    patch.object(cups_sync.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                        [], exit_code, stdout, stderr)):
+                self.assertEqual(cups_sync.revoke_queue('Office'), absent)
 
     def test_offline_cups_queue_does_not_block_boot_when_revoked(self):
         with tempfile.TemporaryDirectory() as temporary:
