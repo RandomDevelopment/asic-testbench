@@ -14,6 +14,10 @@ from contract import MAX_DOCUMENT_BYTES, REQUIRED_ARTIFACTS, canonical, decode, 
 
 def compose(manifest):
     validate_manifest(manifest)
+    return compose_images(manifest["images"])
+
+
+def compose_images(images):
     environment = {
         "APP_ENV": "production", "APP_DEBUG": "false", "APP_KEY": "${APP_KEY:?supply an instance key}",
         "APP_URL": "${APP_URL:?supply an instance URL}", "DB_CONNECTION": "mariadb", "DB_HOST": "database",
@@ -24,8 +28,8 @@ def compose(manifest):
         "PRINT_LIVE_ENABLED": "false", "PRINT_TOPOLOGY_REVIEWED": "false",
     }
     services = {}
-    for role in sorted(manifest["images"]):
-        image = manifest["images"][role]
+    for role in sorted(images):
+        image = images[role]
         service = {
             "image": image["reference"], "platform": image["platform"], "restart": "unless-stopped",
             "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"], "networks": ["application"], "mem_limit": "512m", "cpus": "1.0",
@@ -68,7 +72,7 @@ def compose(manifest):
         services[role] = service
     services["print-worker"] = {**services["worker"], "profiles": ["printing"], "command": ["php", "artisan", "queue:work", "--queue=printing", "--sleep=1", "--tries=1", "--timeout=25"]}
     services["firmware-worker"] = {
-        "image": manifest["images"]["web"]["reference"], "platform": manifest["images"]["web"]["platform"],
+        "image": images["web"]["reference"], "platform": images["web"]["platform"],
         "profiles": ["disabled-adapters"], "user": "65534:65534", "read_only": True,
         "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"], "networks": ["application"],
         "command": ["php", "-r", "fwrite(STDERR, 'Firmware worker is disabled.'); exit(78);"],
