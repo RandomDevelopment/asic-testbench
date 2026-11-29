@@ -218,10 +218,7 @@ def bootstrap_manifest(root, sha, directory):
     definition = decode(git(root, 'show', sha + ':scripts/release/bootstrap.json'))
     context_hash = sha256(git(root, 'archive', '--format=tar', sha, 'scripts/release'))
     sbom = read_file(directory / 'bootstrap.spdx.json', MAX_DOCUMENT_BYTES)
-    with os.fdopen(os.open(directory / 'bootstrap.raw', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
-        info = os.fstat(stream.fileno())
-        require(stat.S_ISREG(info.st_mode) and info.st_size == definition['filesystem_size_mib'] * 1024 ** 2)
-        raw_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+    raw_hash = hash_file(directory / 'bootstrap.raw', definition['filesystem_size_mib'] * 1024 ** 2)
     digests = {'bootstrap.raw': raw_hash, 'bootstrap.spdx.json': sha256(sbom)}
     provenance = canonical(bootstrap_provenance(root, sha, definition, context_hash, raw_hash, digests['bootstrap.spdx.json'], decode(sbom)))
     require(read_file(directory / 'bootstrap-provenance.json', len(provenance)) == provenance)
@@ -260,6 +257,13 @@ def source_files(root, sha):
 
 def source_manifest(sha, files):
     return {'schema_version': 1, 'source_sha': sha, 'artifacts': {name: sha256(raw) for name, raw in files.items()}}
+
+
+def hash_file(path, expected_size):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_size == expected_size)
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def read_file(path, size):

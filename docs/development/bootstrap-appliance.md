@@ -34,7 +34,8 @@ No candidate or credential-bearing network source is contacted.
 
 The build compares both filesystem and SPDX inventory bytes, checks the installed
 versions against the Debian pins and writes `SHA256SUMS` and
-`bootstrap-provenance.json`. To exercise signature verification, add
+`bootstrap-evidence.json` and `bootstrap-provenance.json`. The test envelope
+covers both records and the checksums. To exercise signature verification, add
 `--test-trust-output /private/bootstrap-test-keys.json` when building. The command
 creates an expiring disposable key and retains only the public policy outside
 the candidate. Use the same reviewed checkout to verify a downloaded copy.

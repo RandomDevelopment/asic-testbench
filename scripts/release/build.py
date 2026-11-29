@@ -233,6 +233,7 @@ def verify_image_evidence(envelope, keys, now, revoked_digests=()):
             and evidence['created_at'] <= now < evidence['expires_at'])
     require(re.fullmatch(r'[0-9a-f]{40}', evidence['source_sha']) is not None)
     digest(evidence['lock_sha256'])
+    require(evidence['lock_sha256'] not in revoked_digests)
     exact(evidence['images'], {'web', 'proxy', 'miner-agent', 'database'})
     image_fields = {'digest', 'sbom_sha256', 'scan_sha256', 'provenance_sha256', 'reproducible'}
     if evidence['schema_version'] == 2:
@@ -431,12 +432,12 @@ def verify_local_images(envelope, keys, now, directory, source_sha, lock, expect
         with image.open('rb') as stream:
             archive_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
         require(archive_hash == item['archive_sha256'] and archive_hash not in revoked_digests)
-        for name, field in [('sbom.spdx.json', 'sbom_sha256'), ('scan.json', 'scan_sha256')]:
-            with (folder / name).open('rb') as stream:
-                require(hashlib.file_digest(stream, 'sha256').hexdigest() == item[field])
-        validate_image_sbom(root, role, json.loads((folder / 'sbom.spdx.json').read_bytes()))
-        validate_scan_report(json.loads(read_file(folder / 'scan.json', 16 * 1024 * 1024)), config_digest)
-        raw = (folder / 'provenance.json').read_bytes()
+        sbom = read_file(folder / 'sbom.spdx.json', 16 * 1024 * 1024)
+        scan = read_file(folder / 'scan.json', 16 * 1024 * 1024)
+        require(sha256(sbom) == item['sbom_sha256'] and sha256(scan) == item['scan_sha256'])
+        validate_image_sbom(root, role, json.loads(sbom))
+        validate_scan_report(json.loads(scan), config_digest)
+        raw = read_file(folder / 'provenance.json', 1024 * 1024)
         require(sha256(raw) == item['provenance_sha256'])
         verify_image_provenance(decode(raw), role, item['digest'], archive_hash, source_sha, source_hash, lock,
                                 epoch, expected_builder, materials)
@@ -446,7 +447,7 @@ def verify_local_images(envelope, keys, now, directory, source_sha, lock, expect
     evidence_bytes = canonical(evidence)
     require(read_file(directory / 'image-evidence.json', len(evidence_bytes)) == evidence_bytes)
     sums = image_checksums(evidence)
-    require(read_file(directory / 'SHA256SUMS', len(sums)) == sums)
+    require(sha256(sums) not in revoked_digests and read_file(directory / 'SHA256SUMS', len(sums)) == sums)
     composed = compose_files(directory, evidence['images'], source_sha, epoch, materials, expected_builder)
     for name, raw in composed.items():
         require(sha256(raw) == evidence['compose'][name] and read_file(directory / name, len(raw)) == raw)

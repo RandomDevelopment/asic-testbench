@@ -73,7 +73,8 @@ Image evidence binds the source SHA, build-lock hash and each OCI image, SPDX
 inventory, scan and reproducibility result. An Ed25519 signature over its canonical
 bytes authenticates those exact image digests. The portable detached envelope is
 separate from a release-manifest signature. Verification checks trust-key lifetime, revocation, the reviewed Git inputs and
-all local image, SBOM, scan and Compose files. It expects the Git commit
+all local image, SBOM, scan and Compose files, plus `build-inputs.json` and
+`SHA256SUMS`. It expects the Git commit
 timestamp unless you supply the separately trusted `--epoch` used by the
 build. Historical image evidence lacks these bindings and requires a rebuild
 to pass the local verifier.

@@ -9,6 +9,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -297,9 +298,9 @@ class SourceAttestationTest(unittest.TestCase):
                                        root=self.root, revoked_digests=revoked)
 
         self.assertEqual(verify(), evidence)
-        revoked = evidence['images']['web']['sbom_sha256']
-        with self.assertRaises(ValueError):
-            verify([revoked])
+        for revoked in (evidence['images']['web']['sbom_sha256'], evidence['lock_sha256'], sha256(image_checksums(evidence))):
+            with self.subTest(revoked=revoked), self.assertRaises(ValueError):
+                verify([revoked])
         report = reports['database']
         report['Results'][0]['Vulnerabilities'] = [{'Severity': 'HIGH'}]
         with self.assertRaises(ValueError):
@@ -315,7 +316,8 @@ class SourceAttestationTest(unittest.TestCase):
             verify()
 
     def test_signed_bootstrap_verifier_checks_artifact_and_build_evidence(self):
-        from attest import bootstrap_evidence, bootstrap_provenance, checksums, git, sha256, test_envelope, verify_bootstrap
+        from attest import (bootstrap_evidence, bootstrap_provenance, checksums, git, hash_file, sha256,
+                            test_envelope, verify_bootstrap)
         from bootstrap import load_definition
         from contract import canonical
 
@@ -323,10 +325,9 @@ class SourceAttestationTest(unittest.TestCase):
         definition = load_definition(self.root / 'scripts/release/bootstrap.json')
         context = sha256(git(self.root, 'archive', '--format=tar', self.sha, 'scripts/release'))
         raw = self.output / 'bootstrap.raw'
-        with raw.open('wb') as stream:
-            stream.truncate(definition['filesystem_size_mib'] * 1024**2)
-        with raw.open('rb') as stream:
-            raw_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+        raw_bytes = b'test-only bootstrap filesystem'
+        raw.write_bytes(raw_bytes)
+        raw_hash = sha256(raw_bytes)
         sbom = {'spdxVersion': 'SPDX-2.3', 'packages': [
             {'name': name, 'versionInfo': version} for name, version in definition['packages'].items()
         ]}
@@ -344,7 +345,16 @@ class SourceAttestationTest(unittest.TestCase):
         manifest = {'schema_version': 1, 'source_sha': self.sha, 'artifacts': {**digests, 'SHA256SUMS': sha256(sums)}}
         envelope, keys = test_envelope(manifest, self.now)
         (self.output / 'bootstrap-envelope.json').write_bytes(envelope)
-        self.assertEqual(verify_bootstrap(self.root, self.sha, self.output, keys, self.now), manifest)
-        (self.output / 'bootstrap-evidence.json').write_bytes(b'{}')
         with self.assertRaises(ValueError):
             verify_bootstrap(self.root, self.sha, self.output, keys, self.now)
+
+        # Exercise real hashing, with a small fixture in place of the production disk geometry.
+        def hash_fixture(path, size):
+            self.assertEqual(size, definition['filesystem_size_mib'] * 1024**2)
+            return hash_file(path, len(raw_bytes))
+
+        with patch('attest.hash_file', side_effect=hash_fixture):
+            self.assertEqual(verify_bootstrap(self.root, self.sha, self.output, keys, self.now), manifest)
+            (self.output / 'bootstrap-evidence.json').write_bytes(b'{}')
+            with self.assertRaises(ValueError):
+                verify_bootstrap(self.root, self.sha, self.output, keys, self.now)
