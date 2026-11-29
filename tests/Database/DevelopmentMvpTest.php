@@ -362,7 +362,8 @@ class DevelopmentMvpTest extends TestCase
     {
         $actor = app(Accounts::class)->bootstrap('operator@example.invalid', 'Operator', 'unique-test-password-123');
         $replay = app(Observations::class)->start($actor, 'replay', '', 1, true);
-        $this->actingAs($actor)->get('/observe/diagnostics')
+        $operator = User::query()->create(['name' => 'Operator', 'email' => 'export-operator@example.invalid', 'password' => 'unique-test-password-123']);
+        $this->actingAs($operator)->get('/observe/diagnostics')
             ->assertUnprocessable()
             ->assertJsonPath('message', 'Select at least one run.')
             ->assertJsonPath('included_run_count', 0);
@@ -373,8 +374,7 @@ class DevelopmentMvpTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonPath('included_run_count', 0);
         $exportable = $this->diagnosticRun($actor->getKey());
-        $operator = User::query()->create(['name' => 'Operator', 'email' => 'export-operator@example.invalid', 'password' => 'unique-test-password-123']);
-        $this->actingAs($operator)->get('/settings/diagnostics')->assertOk()->assertSee($exportable)->assertDontSee($replay);
+        $this->get('/settings/diagnostics')->assertOk()->assertSee($exportable)->assertDontSee($replay);
         Gate::define('report-export', static fn () => false);
         $this->get('/settings/diagnostics')->assertForbidden();
         $this->get('/observe/diagnostics?runs[]='.$exportable)->assertForbidden();
