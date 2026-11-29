@@ -57,7 +57,6 @@
     @else
         <p>Printing is unavailable. @can('administrative-configuration')<a href="{{ route('operator-settings', ['step' => 'printer']) }}">Printer settings</a>.@endcan</p>
     @endif
-    <form method="get" action="/observe/diagnostics" id="observation-diagnostics"></form>
     @forelse($runs as $run)
         <article wire:key="observation-{{ $run->id }}" class="bench-run">
             <h4>{{ $run->unit['label'] ?? $run->test['installed']['label'] ?? $latest[$run->id]['data']['model'] ?? 'Miner' }} · {{ $run->address }}</h4>
@@ -130,7 +129,26 @@
     @empty
         <p>No runs recorded.</p>
     @endforelse
-    @if($runs->contains('has_report', true))
-        <button type="submit" form="observation-diagnostics">Download selected diagnostics</button>
-    @endif
+    @can('report-export')
+        @if($runs->contains('has_report', true))
+            <form method="get" action="/observe/diagnostics" id="observation-diagnostics">
+                <h3>Local diagnostics</h3>
+                <p>Select the runs to include under Exports above.</p>
+                <input type="hidden" name="preview" value="1">
+                <input type="hidden" name="scope" value="custom">
+                <fieldset>
+                    <legend>Evidence to include</legend>
+                    <label><input type="checkbox" name="categories[]" value="reports" checked> Saved report summaries</label>
+                    <label><input type="checkbox" name="categories[]" value="samples" checked> Telemetry readings</label>
+                    <label><input type="checkbox" name="categories[]" value="logs"> Run application logs and errors</label>
+                </fieldset>
+                <fieldset>
+                    <legend>Optional UTC time window</legend>
+                    <label>From <input name="from" type="datetime-local"></label>
+                    <label>Until <input name="until" type="datetime-local"></label>
+                </fieldset>
+                <button type="submit">Preview selected diagnostics</button>
+            </form>
+        @endif
+    @endcan
 </div>
