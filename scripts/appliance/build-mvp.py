@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Package a local development appliance. Never changes host networking or mounts disks."""
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -111,6 +112,89 @@ def install_debug_logs(root):
     (units / 'timers.target.wants/testbench-debug-logs.timer').symlink_to('../testbench-debug-logs.timer')
 
 
+def install_printer_bridge(root):
+    source = ROOT / 'scripts/appliance'
+    cups_etc = root / 'etc/cups'
+    cups_etc.mkdir(parents=True, exist_ok=True)
+    for relative in ('var/log/cups', 'var/spool/cups/tmp', 'var/cache/cups'):
+        (root / relative).mkdir(parents=True, exist_ok=True)
+    (cups_etc / 'cupsd.conf').write_text(
+        'LogLevel warn\n'
+        'PageLogFormat\n'
+        'Listen /run/cups/cups.sock\n'
+        'Listen 0.0.0.0:631\n'
+        'ServerAlias *\n'
+        'Browsing Off\n'
+        'DefaultAuthType Basic\n'
+        'WebInterface No\n'
+        'DefaultEncryption Never\n'
+        'PreserveJobHistory Yes\n'
+        'PreserveJobFiles No\n'
+        'MaxJobs 100\n'
+        'JobPrivateAccess all\n'
+        'JobPrivateValues none\n'
+        '<Location />\n'
+        '  Order allow,deny\n'
+        '  Allow localhost\n'
+        '  Allow 127.0.0.1\n'
+        '  Allow 172.30.88.0/24\n'
+        '</Location>\n'
+        '<Location /admin>\n'
+        '  Order allow,deny\n'
+        '  Allow localhost\n'
+        '  Allow 127.0.0.1\n'
+        '</Location>\n'
+        '<Location /admin/conf>\n'
+        '  AuthType Default\n'
+        '  Require user @SYSTEM\n'
+        '  Order allow,deny\n'
+        '  Allow localhost\n'
+        '  Allow 127.0.0.1\n'
+        '</Location>\n'
+        '<Policy default>\n'
+        '  <Limit Create-Job Print-Job Print-URI Validate-Job>\n'
+        '    Order deny,allow\n'
+        '    Allow localhost\n'
+        '    Allow 127.0.0.1\n'
+        '    Allow 172.30.88.0/24\n'
+        '  </Limit>\n'
+        '  <Limit Send-Document Send-URI Get-Printer-Attributes Get-Job-Attributes Get-Jobs Cancel-Job Cancel-My-Jobs Close-Job Hold-Job Release-Job Restart-Job Set-Job-Attributes Create-Job-Subscription Renew-Subscription Cancel-Subscription Get-Notifications Reprocess-Job Cancel-Current-Job Suspend-Current-Job Resume-Job CUPS-Move-Job CUPS-Get-Document>\n'
+        '    Order deny,allow\n'
+        '    Allow localhost\n'
+        '    Allow 127.0.0.1\n'
+        '    Allow 172.30.88.0/24\n'
+        '  </Limit>\n'
+        '  <Limit CUPS-Add-Modify-Printer CUPS-Delete-Printer CUPS-Add-Modify-Class CUPS-Delete-Class CUPS-Set-Default CUPS-Get-Devices Pause-Printer Resume-Printer Enable-Printer Disable-Printer Pause-Printer-After-Current-Job Hold-New-Jobs Release-Held-New-Jobs Deactivate-Printer Activate-Printer Restart-Printer Shutdown-Printer Startup-Printer Promote-Job Schedule-Job-After Purge-Jobs Cancel-Jobs CUPS-Accept-Jobs CUPS-Reject-Jobs>\n'
+        '    AuthType Default\n'
+        '    Require user @SYSTEM\n'
+        '    Order deny,allow\n'
+        '    Allow localhost\n'
+        '    Allow 127.0.0.1\n'
+        '  </Limit>\n'
+        '  <Limit All>\n'
+        '    Order deny,allow\n'
+        '    Allow localhost\n'
+        '    Allow 127.0.0.1\n'
+        '    Allow 172.30.88.0/24\n'
+        '  </Limit>\n'
+        '</Policy>\n'
+    )
+    release_dir = root / 'usr/lib/testbench-release'
+    release_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source / 'cups-sync.py', release_dir / 'cups-sync.py')
+    units = root / 'etc/systemd/system'
+    wants = units / 'multi-user.target.wants'
+    wants.mkdir(parents=True, exist_ok=True)
+    for name in ('testbench-cups-sync.service', 'testbench-cups-sync.path'):
+        shutil.copyfile(source / name, units / name)
+        target = wants / name
+        if not target.exists() and not target.is_symlink():
+            target.symlink_to('../' + name)
+    cups_want = wants / 'cups.service'
+    if not cups_want.exists() and not cups_want.is_symlink():
+        cups_want.symlink_to('/usr/lib/systemd/system/cups.service')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--rootfs', type=Path)
@@ -165,17 +249,61 @@ def build(args):
         for role in ('web', 'worker', 'scheduler'):
             services[role]['environment']['DISCOVERY_QUEUE'] = 'discovery'
         services['discovery-worker'] = {
-            **services['worker'], 'scale': 4,
+            **copy.deepcopy(services['worker']), 'scale': 4,
             'command': ['php', 'artisan', 'queue:work', '--queue=discovery', '--sleep=1', '--tries=3', '--timeout=10'],
         }
+        print_env = {
+            'PRINT_LIVE_ENABLED': '${PRINT_LIVE_ENABLED:-false}',
+            'PRINT_TOPOLOGY_REVIEWED': '${PRINT_TOPOLOGY_REVIEWED:-false}',
+            'PRINT_DENIED_NETWORKS': '${PRINT_DENIED_NETWORKS:-}',
+            'PRINT_DENIED_HOSTS': '${PRINT_DENIED_HOSTS:-}',
+            'PRINT_USERNAME': '${PRINT_USERNAME:-}',
+            'PRINT_PASSWORD': '${PRINT_PASSWORD:-}',
+            'PRINT_CREDENTIAL_URI': '${PRINT_CREDENTIAL_URI:-}',
+        }
+        for role in ('web', 'worker', 'scheduler'):
+            services[role]['environment'].update(print_env)
+            networks = services[role].get('networks')
+            if isinstance(networks, dict):
+                networks.setdefault('printer-egress', None)
+            elif isinstance(networks, list):
+                if 'printer-egress' not in networks:
+                    networks.append('printer-egress')
+            else:
+                services[role]['networks'] = {'application': None, 'printer-egress': None}
+        services['web']['volumes'] = [
+            *services['web'].get('volumes', []),
+            '/run/testbench-debug:/run/testbench-debug:ro',
+            '/var/lib/testbench/instance/update-public:/run/testbench-update:ro',
+            '/var/lib/testbench/instance/update-preferences:/run/testbench-update-preferences:rw',
+            '/var/lib/testbench/instance/bench-config:/run/testbench-bench:rw',
+            '/var/lib/testbench/instance/printer-bridge:/run/testbench-printer:rw',
+        ]
         for role in ['web', 'proxy']:
             services[role]['healthcheck'].update({'interval': '10s', 'timeout': '30s', 'start_period': '120s', 'retries': 60})
         services['database']['healthcheck'].update({'interval': '10s', 'timeout': '30s', 'start_period': '120s', 'retries': 60})
         services['database']['environment']['MARIADB_INITDB_SKIP_TZINFO'] = '1'
         services['proxy']['ports'] = ['80:8080']
         services['proxy']['networks'] = ['application', 'ingress']
-        services['observation-agent'] = {'image': ids['observation-agent'], 'pull_policy': 'never', 'environment': {'MINER_AGENT_TOKEN': '${MINER_AGENT_TOKEN:?required}', 'VNISH_BENCH_PASSWORD': '${VNISH_BENCH_PASSWORD:-}', 'VNISH_POOL_SECRETS': '${VNISH_POOL_SECRETS:-}', 'VNISH_BENCH_NETWORK': '${VNISH_BENCH_NETWORK:-}', 'VNISH_BENCH_DENIED_NETWORKS': '${VNISH_BENCH_DENIED_NETWORKS:-}'}, 'user': '65534:65534', 'read_only': True, 'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'], 'restart': 'unless-stopped', 'networks': ['application', 'miner-read']}
-        compose = {'name': 'asic-testbench', 'services': services, 'volumes': {key: {} for key in base['volumes']}, 'networks': {'application': {'internal': True}, 'ingress': {}, 'miner-read': {}}}
+        services['observation-agent'] = {
+            'image': ids['observation-agent'], 'pull_policy': 'never',
+            'environment': {'MINER_AGENT_TOKEN': '${MINER_AGENT_TOKEN:?required}', 'VNISH_BENCH_PASSWORD': '${VNISH_BENCH_PASSWORD:-}', 'VNISH_POOL_SECRETS': '${VNISH_POOL_SECRETS:-}', 'VNISH_BENCH_NETWORK': '${VNISH_BENCH_NETWORK:-}', 'VNISH_BENCH_DENIED_NETWORKS': '${VNISH_BENCH_DENIED_NETWORKS:-}'},
+            'volumes': ['/var/lib/testbench/instance/bench-config:/run/testbench-bench:ro'],
+            'user': '65534:65534', 'read_only': True, 'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'],
+            'restart': 'unless-stopped', 'networks': ['application', 'miner-read'],
+        }
+        compose = {
+            'name': 'asic-testbench', 'services': services, 'volumes': {key: {} for key in base['volumes']},
+            'networks': {
+                'application': {'internal': True},
+                'ingress': {},
+                'miner-read': {},
+                'printer-egress': {
+                    'driver': 'bridge', 'internal': True,
+                    'ipam': {'config': [{'subnet': '172.30.88.0/24', 'gateway': '172.30.88.1'}]},
+                },
+            },
+        }
         version = re.search(r"'version' => '([^']+)'", (ROOT / 'config/development.php').read_text()).group(1)
         image_revision = verify_web_image(ids['web'], version)
         metadata = {'version': version, 'source_sha': subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD']).decode().strip(), 'source_dirty': bool(subprocess.check_output(['git', '-C', str(ROOT), 'status', '--porcelain'])), 'images': ids}
@@ -211,10 +339,17 @@ def build(args):
         (root / 'etc/default/grub').write_text('GRUB_TIMEOUT=1\nGRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200"\n')
         (root / 'etc/fstab').write_text('LABEL=testbench-root / ext4 defaults 0 1\nLABEL=testbench-data /var/lib/testbench ext4 defaults,nodev,nosuid 0 2\n')
         install_debug_logs(root)
+        install_printer_bridge(root)
         # Matching Docker veth interfaces makes networkd detach them from their bridges.
         (root / 'etc/systemd/network/20-wired.network').write_text('[Match]\nName=en* eth*\nType=ether\n\n[Network]\nDHCP=yes\n')
         firewall = root / 'etc/nftables.conf'
-        firewall.write_text(firewall.read_text().replace('policy drop; }\n}', 'policy drop; iifname "docker0" accept; oifname "docker0" accept; iifname "br-*" accept; oifname "br-*" accept; }\n}'))
+        firewall_text = firewall.read_text()
+        cups_rule = 'iifname "br-*" ip saddr 172.30.88.0/24 ip daddr 172.30.88.1 tcp dport 631 accept;'
+        firewall_text = firewall_text.replace('tcp dport { 80, 443 } accept; }', f'tcp dport {{ 80, 443 }} accept; {cups_rule} }}')
+        firewall_text = firewall_text.replace('policy drop; }\n}', 'policy drop; iifname "docker0" accept; oifname "docker0" accept; iifname "br-*" accept; oifname "br-*" accept; }\n}')
+        if cups_rule not in firewall_text or 'oifname "br-*" accept' not in firewall_text:
+            raise ValueError('Failed to configure appliance nftables rules')
+        firewall.write_text(firewall_text)
         disk = destination / 'testbench.raw'
         with disk.open('wb') as stream:
             stream.truncate(20 * 1024 * MIB)

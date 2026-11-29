@@ -247,7 +247,9 @@ class OperatorSetup
                 $this->control()->update(['bench_site_id' => $selected]);
                 break;
             case 'network':
-                $this->control()->update(['miner_scope' => $values['miner_scope'] ?? null]);
+                $scope = $values['miner_scope'] ?? null;
+                $this->control()->update(['miner_scope' => $scope]);
+                DB::afterCommit(static fn () => app(ApplianceBenchConfig::class)->syncFromMinerScope(is_string($scope) ? $scope : null));
                 break;
             case 'slots':
                 foreach ($values['slot_renames'] ?? [] as $id => $name) {

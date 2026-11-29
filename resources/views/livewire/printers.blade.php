@@ -18,6 +18,27 @@
             <p>Live printing requires installation configuration. Use the managed credential for a printer that requires authentication.</p>
             <button type="submit">Save printer</button>
         </form>
+        @if($printerBridgeAvailable)
+            <section aria-labelledby="cups-bridge-title">
+                <h3 id="cups-bridge-title">Local CUPS printer bridge</h3>
+                <p>Forwards print jobs from the isolated appliance network to an IPP-Everywhere printer on your LAN.</p>
+                <dl>
+                    <dt>Bridge status</dt><dd>{{ $printerBridge['state'] }}@if($printerBridge['error']) ({{ str_replace('_', ' ', $printerBridge['error']) }})@endif</dd>
+                    @if($printerBridge['queue'])
+                        <dt>CUPS queue</dt><dd>{{ $printerBridge['queue'] }}</dd>
+                    @endif
+                    @if($printerBridge['target_uri'])
+                        <dt>LAN target URI</dt><dd>{{ $printerBridge['target_uri'] }}</dd>
+                    @endif
+                </dl>
+                <form wire:submit="saveBridge">
+                    <label for="bridge-name">Bridge printer display name</label><input id="bridge-name" wire:model="bridgeName" maxlength="255" required>
+                    <label for="bridge-queue">Local CUPS queue name</label><input id="bridge-queue" wire:model="bridgeQueue" maxlength="64" required>
+                    <label for="bridge-target-uri">LAN IPP-Everywhere printer URI</label><input id="bridge-target-uri" wire:model="bridgeTargetUri" maxlength="1024" placeholder="ipp://192.0.2.20:631/ipp/print" required>
+                    <button type="submit">Save CUPS bridge</button>
+                </form>
+            </section>
+        @endif
     @endcan
     <h3>Configured printers</h3>
     @forelse($printers as $printer)

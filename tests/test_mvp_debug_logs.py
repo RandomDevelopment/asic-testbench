@@ -33,11 +33,20 @@ class DebugLogsTest(unittest.TestCase):
             token_file.chmod(0o600)
             (root / 'feed.json').write_text(json.dumps({'token_file': str(token_file)}))
             (root / 'update-status.json').write_text(json.dumps({
-                'version': '0.1.0-dev.5', 'state': 'download_failed',
+                'version': '0.1.0-dev.6', 'state': 'download_failed',
                 'error': f'Download failed for {feed_token}', 'owner': 'maintenance-owner-fixture',
             }))
+            bench_dir = root / 'bench-config'
+            bench_dir.mkdir()
+            vnish_pw = 'synthetic-vnish-bench-pass'
+            pool_secret = 'synthetic-pool-secret-pass'
+            (bench_dir / 'config.json').write_text(json.dumps({
+                'password': vnish_pw,
+                'pool_secrets': {'pool:primary': pool_secret},
+                'bench_network': '192.0.2.0/28',
+            }))
             build = root / 'build.json'
-            build.write_text(json.dumps({'version': '0.1.0-dev.5', 'source_sha': 'a' * 40}))
+            build.write_text(json.dumps({'version': '0.1.0-dev.6', 'source_sha': 'a' * 40}))
             previous_id = 'b' * 32
             image_id = 'sha256:' + 'c' * 64
             roles = ('web', 'worker', 'scheduler', 'database', 'proxy', 'observation-agent')
@@ -66,6 +75,7 @@ class DebugLogsTest(unittest.TestCase):
                     self.assertIn(role, roles)
                     return (f'{role} marker\nexport RANDOM_ENV=environment-value-fixture\n'
                             f'key seen as {quote(app_key, safe="")}\nformatted {escaped_key}\n'
+                            f'vnish={vnish_pw} pool={pool_secret}\n'
                             '{"password":"quoted multi word secret"}\nhttps://user:url-secret@fixture.invalid/\n'
                             '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----\n').encode(), 'collected'
                 self.assertIn('65534:65534', command)
@@ -92,11 +102,18 @@ class DebugLogsTest(unittest.TestCase):
             self.assertEqual(json.loads(contents['update-status.json'])['state'], 'download_failed')
             self.assertEqual(json.loads(contents['version.json'])['configured_images'], {'web': image_id})
             self.assertEqual(json.loads(contents['manifest.json'])['sources']['laravel.log'], 'truncated')
-            for secret in (app_key, db_password, feed_token, 'maintenance-owner-fixture', quote(app_key, safe=''),
+            for secret in (app_key, db_password, feed_token, vnish_pw, pool_secret,
+                           'maintenance-owner-fixture', quote(app_key, safe=''),
                            escaped_key, 'environment-value-fixture', 'quoted multi word secret',
                            'unrelated-header-secret', 'url-secret', 'private-key-material', 'unrelated-cookie-secret',
                            'truncated partial credential', 'stack-password-fixture'):
                 self.assertNotIn(secret, '\n'.join(contents.values()))
+
+            (bench_dir / 'config.json').unlink()
+            (bench_dir / 'config.json').symlink_to(root / 'instance.env')
+            with patch.object(debug_logs, 'capture', side_effect=capture), self.assertRaises(OSError):
+                debug_logs.collect(root, build, destination, root)
+            (bench_dir / 'config.json').unlink()
 
             original = destination.read_bytes()
             with patch.object(debug_logs, 'capture', return_value=(b'synthetic secret output', 'truncated')):

@@ -1,15 +1,21 @@
 import importlib.util
 import json
 from pathlib import Path
-import tempfile
+import subprocess
 import tarfile
+import tempfile
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-spec = importlib.util.spec_from_file_location('mvp', Path(__file__).resolve().parents[1] / 'scripts/appliance/build-mvp.py')
+APPLIANCE_DIR = Path(__file__).resolve().parents[1] / 'scripts/appliance'
+spec = importlib.util.spec_from_file_location('mvp', APPLIANCE_DIR / 'build-mvp.py')
 mvp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mvp)
+
+cups_spec = importlib.util.spec_from_file_location('cups_sync', APPLIANCE_DIR / 'cups-sync.py')
+cups_sync = importlib.util.module_from_spec(cups_spec)
+cups_spec.loader.exec_module(cups_sync)
 
 
 class AppliancePackageTest(unittest.TestCase):
@@ -24,8 +30,7 @@ class AppliancePackageTest(unittest.TestCase):
                 mvp.verify_web_image('image-id', version)
 
     def prepare_instance(self, instance):
-        import subprocess
-        source = (Path(__file__).resolve().parents[1] / 'scripts/appliance/start.sh').read_text()
+        source = (APPLIANCE_DIR / 'start.sh').read_text()
         configuration = source.split('# Bundled images', 1)[0]
         configuration = configuration.replace('cd /opt/testbench', 'cd ' + str(instance.parent))
         configuration = configuration.replace('/var/lib/testbench/instance', str(instance))
@@ -36,27 +41,62 @@ class AppliancePackageTest(unittest.TestCase):
             '/run/testbench-debug:/run/testbench-debug:ro',
             f'{instance}/update-public:/run/testbench-update:ro',
             f'{instance}/update-preferences:/run/testbench-update-preferences:rw',
+            f'{instance}/bench-config:/run/testbench-bench:rw',
+            f'{instance}/printer-bridge:/run/testbench-printer:rw',
         ]
+
+    def expected_role_env(self):
+        return {
+            'TESTBENCH_APPLIANCE_MODE': '${TESTBENCH_APPLIANCE_MODE:-false}',
+            'TESTBENCH_BENCH_ENABLED': '${TESTBENCH_BENCH_ENABLED:-false}',
+            'PRINT_LIVE_ENABLED': '${PRINT_LIVE_ENABLED:-false}',
+            'PRINT_TOPOLOGY_REVIEWED': '${PRINT_TOPOLOGY_REVIEWED:-false}',
+            'PRINT_DENIED_NETWORKS': '${PRINT_DENIED_NETWORKS:-}',
+            'PRINT_DENIED_HOSTS': '${PRINT_DENIED_HOSTS:-}',
+            'PRINT_USERNAME': '${PRINT_USERNAME:-}',
+            'PRINT_PASSWORD': '${PRINT_PASSWORD:-}',
+            'PRINT_CREDENTIAL_URI': '${PRINT_CREDENTIAL_URI:-}',
+        }
 
     def test_legacy_instance_gains_appliance_mode_without_replacing_secrets_or_data(self):
         with tempfile.TemporaryDirectory() as temporary:
-            instance = Path(temporary) / 'instance'; instance.mkdir()
+            instance = Path(temporary) / 'instance'
+            instance.mkdir()
             original = 'APP_KEY=retained-instance-key\nDB_PASSWORD=retained-database-password\nTESTBENCH_SETUP_CODE=retained-old-code'
             (instance / 'instance.env').write_text(original)
-            document = {'services': {role: {'image': 'retained-image', 'environment': {'RETAINED': 'value'}} for role in ['web', 'worker', 'scheduler', 'proxy']}, 'volumes': {'retained-data': {}}}
+            document = {
+                'services': {
+                    role: {'image': 'retained-image', 'environment': {'RETAINED': 'value'}}
+                    for role in ['web', 'worker', 'scheduler', 'proxy', 'observation-agent']
+                },
+                'volumes': {'retained-data': {}},
+            }
             (instance / 'compose.json').write_text(json.dumps(document))
             self.prepare_instance(instance)
             self.assertEqual((instance / 'instance.env').read_text(), original + '\nTESTBENCH_APPLIANCE_MODE=true\n')
             upgraded = json.loads((instance / 'compose.json').read_bytes())
             for role in ['web', 'worker', 'scheduler']:
-                self.assertEqual(upgraded['services'][role]['environment'].pop('TESTBENCH_APPLIANCE_MODE'), '${TESTBENCH_APPLIANCE_MODE:-false}')
+                env = upgraded['services'][role]['environment']
+                for key, value in self.expected_role_env().items():
+                    self.assertEqual(env.pop(key), value)
+                self.assertEqual(upgraded['services'][role].pop('networks'), ['application', 'printer-egress'])
             self.assertEqual(upgraded['services']['web'].pop('volumes'), self.web_mounts(instance))
+            self.assertEqual(upgraded['services']['observation-agent'].pop('volumes'), [f'{instance}/bench-config:/run/testbench-bench:ro'])
+            self.assertIn('printer-egress', upgraded.pop('networks'))
             self.assertEqual(upgraded, document)
             preferences = instance / 'update-preferences/preferences.json'
             self.assertEqual(json.loads(preferences.read_bytes()), {'automatic': False})
             self.assertEqual(preferences.stat().st_mode & 0o777, 0o660)
             self.assertEqual(preferences.parent.stat().st_mode & 0o777, 0o755)
             self.assertEqual((instance / 'update-public').stat().st_mode & 0o777, 0o755)
+            self.assertEqual((instance / 'bench-config').stat().st_mode & 0o777, 0o750)
+            self.assertEqual((instance / 'bench-config/config.json').stat().st_mode & 0o777, 0o660)
+            self.assertEqual(json.loads((instance / 'bench-config/config.json').read_bytes()), {})
+            self.assertEqual((instance / 'printer-bridge').stat().st_mode & 0o777, 0o755)
+            self.assertEqual((instance / 'printer-bridge/queue.json').stat().st_mode & 0o777, 0o660)
+            self.assertEqual(json.loads((instance / 'printer-bridge/queue.json').read_bytes()), {})
+            self.assertEqual((instance / 'printer-bridge/status.json').stat().st_mode & 0o777, 0o644)
+            self.assertEqual(json.loads((instance / 'printer-bridge/status.json').read_bytes())['state'], 'unconfigured')
             preferences.write_text('{"automatic":true}')
             (instance / 'update-status.json').write_text('{"state":"current","owner":"root-only","checked_at":123}')
             before = {name: (instance / name).read_bytes() for name in ['instance.env', 'compose.json']}
@@ -67,15 +107,19 @@ class AppliancePackageTest(unittest.TestCase):
 
     def test_existing_explicit_protection_settings_are_preserved(self):
         with tempfile.TemporaryDirectory() as temporary:
-            instance = Path(temporary) / 'instance'; instance.mkdir()
+            instance = Path(temporary) / 'instance'
+            instance.mkdir()
             original = 'APP_KEY=retained-key\nexport TESTBENCH_APPLIANCE_MODE="false"\n'
             (instance / 'instance.env').write_text(original)
             document = {'services': {role: {'environment': {'TESTBENCH_APPLIANCE_MODE': 'false'}} for role in ['web', 'worker', 'scheduler']}}
             (instance / 'compose.json').write_text(json.dumps(document))
             self.prepare_instance(instance)
             self.assertEqual((instance / 'instance.env').read_text(), original)
-            document['services']['web']['volumes'] = self.web_mounts(instance)
-            self.assertEqual(json.loads((instance / 'compose.json').read_bytes()), document)
+            upgraded = json.loads((instance / 'compose.json').read_bytes())
+            for role in ['web', 'worker', 'scheduler']:
+                self.assertEqual(upgraded['services'][role]['environment']['TESTBENCH_APPLIANCE_MODE'], 'false')
+                self.assertEqual(upgraded['services'][role]['networks'], ['application', 'printer-egress'])
+            self.assertEqual(upgraded['services']['web']['volumes'], self.web_mounts(instance))
 
     def test_packager_installs_bounded_persistent_journal_and_debug_timer(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -90,6 +134,70 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertIn('Storage=persistent', journal)
             self.assertIn('SystemMaxUse=128M', journal)
             self.assertTrue((units / 'timers.target.wants/testbench-debug-logs.timer').is_file())
+
+    def test_install_printer_bridge_writes_cups_config_and_enables_units(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mvp.install_printer_bridge(root)
+            cupsd = (root / 'etc/cups/cupsd.conf').read_text()
+            self.assertIn('Listen 0.0.0.0:631', cupsd)
+            self.assertIn('Allow 172.30.88.0/24', cupsd)
+            self.assertIn('DefaultEncryption Never', cupsd)
+            self.assertTrue((root / 'usr/lib/testbench-release/cups-sync.py').is_file())
+            self.assertTrue((root / 'etc/systemd/system/testbench-cups-sync.service').is_file())
+            self.assertTrue((root / 'etc/systemd/system/testbench-cups-sync.path').is_file())
+            wants = root / 'etc/systemd/system/multi-user.target.wants'
+            self.assertTrue((wants / 'testbench-cups-sync.service').is_symlink())
+            self.assertTrue((wants / 'testbench-cups-sync.path').is_symlink())
+            self.assertTrue((wants / 'cups.service').is_symlink())
+
+    def test_cups_sync_validates_and_configures_ipp_everywhere_queues(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / 'queue.json'
+            status = root / 'status.json'
+            config.write_text('{}\n')
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status), 0)
+                run_cmd.assert_not_called()
+            self.assertEqual(json.loads(status.read_text())['state'], 'unconfigured')
+
+            config.write_text(json.dumps({'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:631/ipp/print'}))
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status), 0)
+            self.assertEqual(
+                [call.args[0] for call in run_cmd.call_args_list],
+                [
+                    ['lpadmin', '-p', 'HP_DeskJet_2700', '-E', '-v', 'ipp://192.0.2.20:631/ipp/print', '-m', 'everywhere'],
+                    ['cupsenable', 'HP_DeskJet_2700'],
+                    ['cupsaccept', 'HP_DeskJet_2700'],
+                ],
+            )
+            ready = json.loads(status.read_text())
+            self.assertEqual(ready['state'], 'ready')
+            self.assertEqual(ready['queue'], 'HP_DeskJet_2700')
+
+            for bad in (
+                {'queue': '../bad', 'target_uri': 'ipp://192.0.2.20:631/ipp/print'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://127.0.0.1:631/ipp/print'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://169.254.1.10:631/ipp/print'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://172.30.88.1:631/printers/HP_DeskJet_2700'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://printer.local:631/ipp/print'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://user:pass@192.0.2.20:631/ipp/print'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:3306/ipp/print'},
+                {'queue': 'HP_DeskJet_2700', 'target_uri': 'ipp://192.0.2.20:631/ipp/print?q=1'},
+            ):
+                config.write_text(json.dumps(bad))
+                with patch.object(cups_sync, 'run_command') as run_cmd:
+                    self.assertEqual(cups_sync.sync(config, status), 1)
+                    run_cmd.assert_not_called()
+                self.assertEqual(json.loads(status.read_text())['state'], 'error')
+
+            config.unlink()
+            config.symlink_to(status)
+            with patch.object(cups_sync, 'run_command') as run_cmd:
+                self.assertEqual(cups_sync.sync(config, status), 1)
+                run_cmd.assert_not_called()
 
     def test_descriptor_has_disk_and_resources_but_no_fixed_mac(self):
         source = mvp.descriptor(100)
@@ -109,8 +217,7 @@ class AppliancePackageTest(unittest.TestCase):
 
     def test_console_collects_ipv4_without_an_optional_ip_command(self):
         import ipaddress
-        import subprocess
-        source = (Path(__file__).resolve().parents[1] / 'scripts/appliance/console.sh').read_text()
+        source = (APPLIANCE_DIR / 'console.sh').read_text()
         code = source.split("<<'PYADDR'\n", 1)[1].split('\nPYADDR', 1)[0]
         result = subprocess.run(['python3', '-B', '-c', code], capture_output=True, text=True, check=True)
         for address in result.stdout.split():
@@ -132,8 +239,10 @@ class AppliancePackageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             (directory / 'build.json').write_text(json.dumps({'version': '0.1.0-dev.42'}))
+
             def convert(_):
                 (directory / 'testbench.vmdk').write_bytes(b'synthetic disk')
+
             with patch.object(mvp, 'run', side_effect=convert):
                 mvp.package(directory)
             ova = directory / 'asic-testbench-0.1.0-dev.42-amd64.ova'
@@ -149,18 +258,22 @@ class AppliancePackageTest(unittest.TestCase):
                     mvp.package(directory)
 
     def test_fresh_appliance_enables_local_access_without_generating_a_setup_code(self):
-        source = (Path(__file__).resolve().parents[1] / 'scripts/appliance/start.sh').read_text()
+        source = (APPLIANCE_DIR / 'start.sh').read_text()
         code = source.split("<<'PY'\n", 1)[1].split('\nPY', 1)[0]
         with tempfile.TemporaryDirectory() as temporary:
             code = code.replace('/var/lib/testbench/instance', temporary)
             exec(compile(code, 'first-boot', 'exec'), {})
             environment = (Path(temporary) / 'instance.env').read_text()
             self.assertIn('TESTBENCH_APPLIANCE_MODE=true\n', environment)
+            self.assertIn('TESTBENCH_BENCH_ENABLED=true\n', environment)
+            self.assertIn('PRINT_LIVE_ENABLED=true\n', environment)
+            self.assertIn('PRINT_TOPOLOGY_REVIEWED=true\n', environment)
+            self.assertIn('PRINT_DENIED_NETWORKS=127.0.0.0/8,169.254.0.0/16\n', environment)
             self.assertNotIn('SETUP_CODE', environment)
 
     def test_guest_dhcp_does_not_match_docker_interfaces(self):
         import fnmatch
-        source = (Path(__file__).resolve().parents[1] / 'scripts/appliance/build-mvp.py').read_text()
+        source = (APPLIANCE_DIR / 'build-mvp.py').read_text()
         names = source.split('Name=', 1)[1].split('\\n', 1)[0].split()
         for name in ['enp0s3', 'ens3', 'eth0']:
             self.assertTrue(any(fnmatch.fnmatchcase(name, pattern) for pattern in names))

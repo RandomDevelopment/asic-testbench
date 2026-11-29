@@ -17,6 +17,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo('/bench');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['setup_code', 'uri']);
+        $exceptions->dontFlash(['setup_code', 'uri', 'vnish_password', 'pool_secret_value']);
     })
     ->create();

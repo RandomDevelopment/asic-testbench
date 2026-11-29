@@ -13,7 +13,7 @@ def replace(path, text, mode=0o600):
     temporary.write_bytes(text.encode());temporary.chmod(mode);temporary.replace(path)
 environment=p/'instance.env'
 if not environment.exists():
-    values={'COMPOSE_PROJECT_NAME':'asic-testbench','APP_ENV':'production','APP_KEY':'base64:'+base64.b64encode(secrets.token_bytes(32)).decode(),'APP_URL':'http://asic-testbench','DB_DATABASE':'testbench','DB_USERNAME':'testbench','DB_PASSWORD':secrets.token_hex(24),'MARIADB_ROOT_PASSWORD':secrets.token_hex(24),'MINER_AGENT_TOKEN':secrets.token_hex(32),'TESTBENCH_APPLIANCE_MODE':'true','TESTBENCH_HTTP_PORT':'80','TESTBENCH_LIVE_ENABLED':'true','SESSION_SECURE_COOKIE':'false'}
+    values={'COMPOSE_PROJECT_NAME':'asic-testbench','APP_ENV':'production','APP_KEY':'base64:'+base64.b64encode(secrets.token_bytes(32)).decode(),'APP_URL':'http://asic-testbench','DB_DATABASE':'testbench','DB_USERNAME':'testbench','DB_PASSWORD':secrets.token_hex(24),'MARIADB_ROOT_PASSWORD':secrets.token_hex(24),'MINER_AGENT_TOKEN':secrets.token_hex(32),'TESTBENCH_APPLIANCE_MODE':'true','TESTBENCH_HTTP_PORT':'80','TESTBENCH_LIVE_ENABLED':'true','TESTBENCH_BENCH_ENABLED':'true','PRINT_LIVE_ENABLED':'true','PRINT_TOPOLOGY_REVIEWED':'true','PRINT_DENIED_NETWORKS':'127.0.0.0/8,169.254.0.0/16','SESSION_SECURE_COOKIE':'false'}
     replace(environment, ''.join(k+'='+v+'\n' for k,v in values.items()))
 else:
     text=environment.read_bytes().decode()
@@ -23,23 +23,85 @@ compose=p/'compose.json'
 if compose.exists():
     document=json.loads(compose.read_bytes())
     changed=False
+    role_env = {
+        'TESTBENCH_APPLIANCE_MODE': '${TESTBENCH_APPLIANCE_MODE:-false}',
+        'TESTBENCH_BENCH_ENABLED': '${TESTBENCH_BENCH_ENABLED:-false}',
+        'PRINT_LIVE_ENABLED': '${PRINT_LIVE_ENABLED:-false}',
+        'PRINT_TOPOLOGY_REVIEWED': '${PRINT_TOPOLOGY_REVIEWED:-false}',
+        'PRINT_DENIED_NETWORKS': '${PRINT_DENIED_NETWORKS:-}',
+        'PRINT_DENIED_HOSTS': '${PRINT_DENIED_HOSTS:-}',
+        'PRINT_USERNAME': '${PRINT_USERNAME:-}',
+        'PRINT_PASSWORD': '${PRINT_PASSWORD:-}',
+        'PRINT_CREDENTIAL_URI': '${PRINT_CREDENTIAL_URI:-}',
+    }
     for role in ['web', 'worker', 'scheduler']:
         application=document['services'][role].setdefault('environment', {})
-        if 'TESTBENCH_APPLIANCE_MODE' not in application:
-            application['TESTBENCH_APPLIANCE_MODE']='${TESTBENCH_APPLIANCE_MODE:-false}'
+        for key, value in role_env.items():
+            if key not in application:
+                application[key]=value
+                changed=True
+        role_networks = document['services'][role].get('networks')
+        if isinstance(role_networks, dict):
+            if 'printer-egress' not in role_networks:
+                role_networks['printer-egress'] = None
+                changed=True
+        elif isinstance(role_networks, list):
+            if 'printer-egress' not in role_networks:
+                role_networks.append('printer-egress')
+                changed=True
+        else:
+            document['services'][role]['networks'] = ['application', 'printer-egress']
             changed=True
+    networks = document.setdefault('networks', {})
+    if 'printer-egress' not in networks:
+        networks['printer-egress'] = {
+            'driver': 'bridge',
+            'internal': True,
+            'ipam': {'config': [{'subnet': '172.30.88.0/24', 'gateway': '172.30.88.1'}]},
+        }
+        changed=True
     web_volumes=document['services']['web'].setdefault('volumes', [])
     mounts = [
         '/run/testbench-debug:/run/testbench-debug:ro',
         f'{p}/update-public:/run/testbench-update:ro',
         f'{p}/update-preferences:/run/testbench-update-preferences:rw',
+        f'{p}/bench-config:/run/testbench-bench:rw',
+        f'{p}/printer-bridge:/run/testbench-printer:rw',
     ]
     for mount in mounts:
         if mount not in web_volumes:
             web_volumes.append(mount)
             changed=True
+    if 'observation-agent' in document['services']:
+        agent_volumes = document['services']['observation-agent'].setdefault('volumes', [])
+        agent_mount = f'{p}/bench-config:/run/testbench-bench:ro'
+        if agent_mount not in agent_volumes:
+            agent_volumes.append(agent_mount)
+            changed=True
     if changed:
         replace(compose, json.dumps(document, indent=2)+'\n')
+bench_dir = p / 'bench-config'
+bench_dir.mkdir(exist_ok=True)
+os.chown(bench_dir, -1, 65534)
+bench_dir.chmod(0o750)
+bench_file = bench_dir / 'config.json'
+if not bench_file.exists():
+    replace(bench_file, '{}\n', mode=0o660)
+os.chown(bench_file, -1, 65534)
+bench_file.chmod(0o660)
+printer_dir = p / 'printer-bridge'
+printer_dir.mkdir(exist_ok=True)
+os.chown(printer_dir, -1, 65534)
+printer_dir.chmod(0o755)
+queue_file = printer_dir / 'queue.json'
+if not queue_file.exists():
+    replace(queue_file, '{}\n', mode=0o660)
+os.chown(queue_file, -1, 65534)
+queue_file.chmod(0o660)
+printer_status = printer_dir / 'status.json'
+if not printer_status.exists():
+    replace(printer_status, json.dumps({'state': 'unconfigured', 'queue': None, 'target_uri': None, 'error': None}) + '\n', mode=0o644)
+printer_status.chmod(0o644)
 preferences = p / 'update-preferences'
 preferences.mkdir(exist_ok=True)
 preferences.chmod(0o755)

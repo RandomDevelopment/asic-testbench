@@ -286,4 +286,72 @@ class PrintingTest extends TestCase
             }
         }
     }
+
+    public function test_cups_printer_bridge_configures_queue_and_registers_direct_ipp_printer(): void
+    {
+        $dir = sys_get_temp_dir().'/tb-cups-bridge-'.bin2hex(random_bytes(6));
+        mkdir($dir, 0700, true);
+        $queueFile = $dir.'/queue.json';
+        $statusFile = $dir.'/status.json';
+        file_put_contents($queueFile, "{}\n");
+        file_put_contents($statusFile, json_encode(['state' => 'unconfigured', 'queue' => null, 'target_uri' => null, 'error' => null])."\n");
+
+        try {
+            config([
+                'development.appliance_mode' => true,
+                'appliance.printer_bridge' => $queueFile,
+                'appliance.printer_bridge_status' => $statusFile,
+            ]);
+
+            $operator = $this->operator();
+            Livewire::actingAs($operator)->test(Printers::class)
+                ->assertDontSee('Save CUPS bridge')
+                ->set('bridgeTargetUri', 'ipp://192.0.2.20:631/ipp/print')
+                ->call('saveBridge')
+                ->assertForbidden();
+
+            $admin = $this->operator(true);
+            foreach (['ipp://127.0.0.1:631/ipp/print', 'ipp://172.30.88.1:631/printers/HP_DeskJet_2700', 'ipp://printer.local:631/ipp/print', 'ipp://192.0.2.20:631/ipp/print?bad=1'] as $badUri) {
+                Livewire::actingAs($admin)->test(Printers::class)
+                    ->set('bridgeTargetUri', $badUri)
+                    ->call('saveBridge')
+                    ->assertHasErrors('bridgeTargetUri');
+            }
+            self::assertSame('{}', trim((string) file_get_contents($queueFile)));
+
+            Livewire::actingAs($admin)->test(Printers::class)
+                ->assertSet('bridgeName', 'HP_DeskJet_2700')
+                ->assertSet('bridgeQueue', 'HP_DeskJet_2700')
+                ->set('bridgeTargetUri', 'ipp://192.0.2.20:631/ipp/print')
+                ->call('saveBridge')
+                ->assertHasNoErrors()
+                ->assertSee('pending');
+
+            $queued = json_decode((string) file_get_contents($queueFile), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(['queue' => 'HP_DeskJet_2700', 'target_uri' => 'ipp://192.0.2.20:631/ipp/print'], $queued);
+            $printer = DB::table('printers')->sole();
+            self::assertSame('HP_DeskJet_2700', $printer->name);
+            self::assertSame('direct_ipp', $printer->backend);
+            self::assertSame('ipp://172.30.88.1:631/printers/HP_DeskJet_2700', $printer->uri);
+
+            file_put_contents($statusFile, json_encode([
+                'state' => 'ready',
+                'queue' => 'HP_DeskJet_2700',
+                'target_uri' => 'ipp://192.0.2.20:631/ipp/print',
+                'updated_at' => 1790812800,
+                'error' => null,
+            ]));
+
+            Livewire::actingAs($admin)->test(Printers::class)
+                ->assertSee('ready')
+                ->set('bridgeTargetUri', 'ipp://192.0.2.20:631/ipp/print')
+                ->call('saveBridge')
+                ->assertHasNoErrors();
+            self::assertSame(1, DB::table('printers')->count());
+        } finally {
+            @unlink($queueFile);
+            @unlink($statusFile);
+            @rmdir($dir);
+        }
+    }
 }

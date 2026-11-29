@@ -1,34 +1,45 @@
 #!/usr/bin/env python3
 """Apply GitHub development releases while the appliance is idle."""
 import argparse
+from contextlib import contextmanager
 import fcntl
 import gzip
+import hashlib
 import io
 import json
 import logging
-import re
 import os
 from pathlib import Path
+import re
+import select
 import shutil
-import subprocess
+import signal
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 import urllib.request
 import uuid
-from contextlib import contextmanager
 
 sys.path.insert(0, str(Path('/usr/lib/testbench-release') if Path('/usr/lib/testbench-release').is_dir() else Path(__file__).resolve().parents[1] / 'release'))
-from contract import canonical, decode, digest, exact, integer, require, version_order
 from build import normalized_oci
+from contract import canonical, decode, digest, exact, integer, require, version_order
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from feed import GithubFeed, FeedError, MAX_DOCUMENT
+from feed import FeedError, GithubFeed, MAX_DOCUMENT
 
 LOG = logging.getLogger(__name__)
 PUBLIC_STATUS = ('version', 'source_sha', 'available_version', 'available_revision', 'state', 'error', 'checked_at', 'post_update_pending')
-SCHEMA_PROBE = "echo hash('sha256', implode('', array_map(fn($p) => basename($p).hash_file('sha256', $p), glob('/workspace/database/migrations/*.php'))));"
+MIGRATIONS_MAP_PROBE = (
+    "$files = glob('/workspace/database/migrations/*.php') ?: [];"
+    "sort($files, SORT_STRING);"
+    "$map = [];"
+    "foreach ($files as $p) { $map[basename($p)] = hash_file('sha256', $p); }"
+    "echo json_encode($map, JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT);"
+)
+DUMP_NAME = re.compile(r'^[A-Za-z0-9._-]+$')
+PRE_UPDATE_DUMP = 'pre-update.sql.gz'
 
 
 def execute(args, **kwargs):
@@ -52,8 +63,18 @@ def save(path, value, mode=0o600):
 
 def verify_manifest(raw):
     manifest = decode(raw)
-    exact(manifest, {'schema_version', 'version', 'sequence', 'source_sha', 'image_sha256', 'migrations_sha256'})
-    integer(manifest['schema_version'], minimum=1, maximum=1)
+    require(isinstance(manifest, dict) and 'schema_version' in manifest)
+    integer(manifest['schema_version'], minimum=1, maximum=2)
+    base_keys = {'schema_version', 'version', 'sequence', 'source_sha', 'image_sha256', 'migrations_sha256'}
+    if manifest['schema_version'] == 2:
+        exact(manifest, base_keys | {'images'})
+        images = manifest['images']
+        exact(images, {'web', 'observation-agent', 'proxy'})
+        for value in images.values():
+            digest(value)
+        require(images['web'] == manifest['image_sha256'])
+    else:
+        exact(manifest, base_keys)
     integer(manifest['sequence'], minimum=1, maximum=999_999_999_999_999)
     source = manifest['source_sha']
     require(isinstance(source, str) and re.fullmatch(r'[0-9a-f]{40}', source))
@@ -61,6 +82,36 @@ def verify_manifest(raw):
     digest(manifest['migrations_sha256'])
     version_order(manifest['version'])
     return manifest
+
+
+def parse_migrations_map(raw):
+    mapping = decode(raw)
+    require(isinstance(mapping, dict))
+    for name, sha in mapping.items():
+        require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9._-]+\.php', name) is not None)
+        digest(sha)
+    return mapping
+
+
+def migrations_digest(mapping):
+    result = hashlib.sha256()
+    for name, sha in sorted(mapping.items()):
+        result.update((name + sha).encode('utf-8'))
+    return result.hexdigest()
+
+
+def verify_gzip_dump(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, 'rb') as stream:
+        metadata = os.fstat(stream.fileno())
+        require(stat.S_ISREG(metadata.st_mode) and metadata.st_size > 0)
+        total = 0
+        tail = b''
+        with gzip.GzipFile(fileobj=stream, mode='rb') as decompressed:
+            while chunk := decompressed.read(65536):
+                total += len(chunk)
+                tail = (tail + chunk)[-256:]
+    require(total > 0 and b'-- Dump completed' in tail)
 
 
 def load_image(path, expected_digest):
@@ -144,10 +195,22 @@ class Updater:
 
     def verify_candidate(self, folder, sequence, source_sha):
         LOG.info('Verifying bundle manifest for revision %s', source_sha)
-        with (folder / 'manifest.json').open('rb') as stream:
-            manifest = verify_manifest(stream.read(MAX_DOCUMENT + 1))
+        require(folder.is_dir() and not folder.is_symlink())
+        descriptor = os.open(folder / 'manifest.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, 'rb') as stream:
+            require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode))
+            raw = stream.read(MAX_DOCUMENT + 1)
+        require(len(raw) <= MAX_DOCUMENT)
+        manifest = verify_manifest(raw)
         require(manifest['source_sha'] == source_sha and manifest['sequence'] == sequence)
         require(version_order(manifest['version']) >= version_order(self.state['version']))
+        expected = {'manifest.json', 'web.oci'}
+        if manifest['schema_version'] == 2:
+            expected |= {'observation-agent.oci', 'proxy.oci'}
+        entries = list(folder.iterdir())
+        require({entry.name for entry in entries} == expected)
+        for entry in entries:
+            require(not entry.is_symlink() and entry.is_file())
         return manifest
 
     def command(self, action):
@@ -161,10 +224,110 @@ class Updater:
         health = self.command('health')
         require(health['version'] == expected and (revision is None or health.get('revision') == revision))
 
+    def dump_database(self, path):
+        LOG.info('Creating pre-update MariaDB dump')
+        temporary = path.with_suffix('.tmp')
+        deadline = time.monotonic() + 240
+        tail = b''
+        total = 0
+        process = subprocess.Popen(
+            self.compose + [
+                'exec', '-T', 'database', 'sh', '-c',
+                'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb-dump --single-transaction '
+                '--routines --triggers --events --hex-blob --default-character-set=utf8mb4 '
+                '--max-allowed-packet=64M --user=root "$MARIADB_DATABASE"',
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(descriptor, 'wb') as raw_stream:
+                os.chmod(temporary, 0o600)
+                with gzip.GzipFile(filename='', mode='wb', compresslevel=1, fileobj=raw_stream) as gz_stream:
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise TimeoutError('mariadb_dump_timed_out')
+                        ready, _, _ = select.select([process.stdout], [], [], min(5.0, remaining))
+                        if not ready:
+                            continue
+                        chunk = process.stdout.read1(65536) if hasattr(process.stdout, 'read1') else process.stdout.read(65536)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        tail = (tail + chunk)[-256:]
+                        gz_stream.write(chunk)
+                raw_stream.flush()
+                os.fsync(raw_stream.fileno())
+            remaining = deadline - time.monotonic()
+            require(remaining > 0)
+            require(process.wait(timeout=remaining) == 0 and total > 0 and b'-- Dump completed' in tail)
+            os.replace(temporary, path)
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        except Exception:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+            temporary.unlink(missing_ok=True)
+            raise
+        verify_gzip_dump(path)
+
+    def restore_database(self, path):
+        LOG.info('Verifying and restoring pre-update MariaDB dump')
+        verify_gzip_dump(path)
+        execute(self.compose + [
+            'exec', '-T', 'database', 'sh', '-c',
+            'case "$MARIADB_DATABASE" in ""|*[!A-Za-z0-9_]*) exit 2;; esac; '
+            'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb --user=root '
+            '--execute="DROP DATABASE IF EXISTS \\`$MARIADB_DATABASE\\`; '
+            'CREATE DATABASE \\`$MARIADB_DATABASE\\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"',
+        ])
+        deadline = time.monotonic() + 240
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, 'rb') as raw_stream, gzip.GzipFile(fileobj=raw_stream, mode='rb') as gz_stream:
+            process = subprocess.Popen(
+                self.compose + [
+                    'exec', '-T', 'database', 'sh', '-c',
+                    'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb --max-allowed-packet=64M --user=root "$MARIADB_DATABASE"',
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            try:
+                try:
+                    while chunk := gz_stream.read(65536):
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError('mariadb_restore_timed_out')
+                        process.stdin.write(chunk)
+                    process.stdin.close()
+                except BrokenPipeError:
+                    pass
+                remaining = deadline - time.monotonic()
+                require(remaining > 0 and process.wait(timeout=remaining) == 0)
+            except Exception:
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+                raise
+
     def restart(self):
         LOG.info('Starting application services and clearing compiled views')
         document = json.loads((self.instance / 'compose.json').read_bytes())
-        execute(self.compose + ['up', '-d', '--wait', '--wait-timeout', '180', *application_services(document)])
+        execute(self.compose + ['up', '-d', '--wait', '--wait-timeout', '180', *updatable_services(document)])
         # Compiled views persist on the data volume and can be newer than the replacement image.
         execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'view:clear'])
 
@@ -180,10 +343,21 @@ class Updater:
     def rollback(self):
         self.record(state='rolling_back')
         try:
-            save(self.instance / 'compose.json', json.loads((self.instance / 'previous-compose.json').read_bytes()))
+            previous = json.loads((self.instance / 'previous-compose.json').read_bytes())
+            save(self.instance / 'compose.json', previous)
+            dump_name = self.state.get('pre_update_dump')
+            if self.state.get('migrations_applied') is True:
+                require(isinstance(dump_name, str) and DUMP_NAME.fullmatch(dump_name) is not None)
+                dump_path = self.instance / dump_name
+                execute(self.compose + ['stop', *updatable_services(previous)])
+                self.restore_database(dump_path)
             self.restart()
             self.health(self.state['version'], self.state.get('source_sha'))
-            self.finish('rolled_back', error='candidate_activation_failed', failed_manifest=self.state.get('candidate_manifest'))
+            if isinstance(dump_name, str) and DUMP_NAME.fullmatch(dump_name) is not None:
+                (self.instance / dump_name).unlink(missing_ok=True)
+            self.finish('rolled_back', error='candidate_activation_failed',
+                        failed_manifest=self.state.get('candidate_manifest'),
+                        migrations_applied=False, pre_update_dump=None)
         except Exception:
             self.record(state='recovery_required', error='rollback_failed_maintenance_held')
 
@@ -243,16 +417,25 @@ class Updater:
                     owner=self.state.get('owner', '01' + uuid.uuid4().hex[:24].upper()),
                     candidate_manifest=manifest['source_sha'])
         failure = 'image_or_schema_verification_failed'
+        stopped_for_dump = False
+        dump_path = self.instance / PRE_UPDATE_DUMP
         try:
             LOG.info('Checking installed migration files')
-            current = execute(self.compose + ['exec', '-T', 'web', 'php', '-r', SCHEMA_PROBE])
-            if current != manifest['migrations_sha256'].encode('ascii'):
-                self.record(state='rejected', error='schema_migration_required')
-                return
+            current_migrations = parse_migrations_map(execute(self.compose + ['exec', '-T', 'web', 'php', '-r', MIGRATIONS_MAP_PROBE]))
+            current_digest = migrations_digest(current_migrations)
             LOG.info('Verifying and loading application OCI image')
-            image = load_image(candidate / 'web.oci', 'sha256:' + manifest['image_sha256'])
-            incoming = execute(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'php', image, '-r', SCHEMA_PROBE])
-            require(current == incoming)
+            web_image = load_image(candidate / 'web.oci', 'sha256:' + manifest['image_sha256'])
+            incoming_migrations = parse_migrations_map(execute(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'php', web_image, '-r', MIGRATIONS_MAP_PROBE]))
+            incoming_digest = migrations_digest(incoming_migrations)
+            require(incoming_digest == manifest['migrations_sha256'])
+            if any(incoming_migrations.get(name) != sha for name, sha in current_migrations.items()):
+                self.record(state='rejected', error='destructive_migration_rejected')
+                return
+            needs_migration = current_digest != incoming_digest
+            images = {'web': web_image}
+            if manifest.get('schema_version', 1) == 2:
+                images['observation-agent'] = load_image(candidate / 'observation-agent.oci', 'sha256:' + manifest['images']['observation-agent'])
+                images['proxy'] = load_image(candidate / 'proxy.oci', 'sha256:' + manifest['images']['proxy'])
             if not self.enabled():
                 self.record(state='disabled', error=None)
                 return
@@ -270,25 +453,64 @@ class Updater:
             failure = 'candidate_preparation_failed'
             document = json.loads((self.instance / 'compose.json').read_bytes())
             save(self.instance / 'previous-compose.json', document)
+            if needs_migration:
+                execute(self.compose + ['stop', *stop_application_services(document)])
+                stopped_for_dump = True
+                self.dump_database(dump_path)
             for role in application_services(document):
-                document['services'][role]['image'] = image
+                document['services'][role]['image'] = images['web']
                 document['services'][role]['pull_policy'] = 'never'
+            if manifest.get('schema_version', 1) == 2:
+                for role in ('observation-agent', 'proxy'):
+                    if role in document['services']:
+                        document['services'][role]['image'] = images[role]
+                        document['services'][role]['pull_policy'] = 'never'
+            aborted_disabled = False
             with self.preferences() as preferences:
                 if preferences.get('automatic') is not True:
-                    self.finish('disabled', error=None)
-                    return
-                self.record(state='activating')
-                save(self.instance / 'compose.json', document)
-            self.restart()
+                    aborted_disabled = True
+                else:
+                    self.record(state='activating', migrations_applied=False,
+                                pre_update_dump=PRE_UPDATE_DUMP if needs_migration else None)
+                    save(self.instance / 'compose.json', document)
+            if aborted_disabled:
+                if stopped_for_dump:
+                    self.restart()
+                    dump_path.unlink(missing_ok=True)
+                    stopped_for_dump = False
+                self.finish('disabled', error=None)
+                return
+            if needs_migration:
+                LOG.info('Starting web container and running forward database migrations')
+                execute(self.compose + ['up', '-d', '--wait', '--wait-timeout', '180', 'web'])
+                self.record(migrations_applied=True)
+                execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'config:clear'])
+                execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'migrate', '--force'])
+                execute(self.compose + ['exec', '-T', 'web', 'php', 'artisan', 'view:clear'])
+                remaining = [role for role in updatable_services(document) if role != 'web']
+                if remaining:
+                    execute(self.compose + ['up', '-d', '--wait', '--wait-timeout', '180', *remaining])
+            else:
+                self.restart()
             self.health(manifest['version'], manifest['source_sha'])
+            if needs_migration:
+                dump_path.unlink(missing_ok=True)
             self.finish('current', version=manifest['version'], sequence=manifest['sequence'],
-                        source_sha=manifest['source_sha'], error=None, post_update_pending=manifest['source_sha'])
+                        source_sha=manifest['source_sha'], error=None, post_update_pending=manifest['source_sha'],
+                        migrations_applied=False, pre_update_dump=None)
             LOG.info('Persisted post-update wizard flag for %s', manifest['source_sha'])
         except Exception as error:
             LOG.warning('Update step failed (%s)', type(error).__name__)
             if self.state['state'] == 'activating':
                 self.rollback()
             elif self.state['state'] == 'backing_up':
+                if stopped_for_dump:
+                    try:
+                        self.restart()
+                        dump_path.unlink(missing_ok=True)
+                    except Exception:
+                        self.record(state='recovery_required', error='maintenance_release_requires_inspection')
+                        return
                 self.finish('rejected', error=failure)
             elif self.state['state'] == 'acquiring':
                 self.record(error='maintenance_acquisition_requires_reconciliation')
@@ -300,6 +522,22 @@ def application_services(document):
     roles = ['web', 'worker', 'scheduler']
     if 'discovery-worker' in document['services']:
         roles.append('discovery-worker')
+    return roles
+
+
+def updatable_services(document):
+    roles = application_services(document)
+    for role in ('observation-agent', 'proxy'):
+        if role in document['services']:
+            roles.append(role)
+    return roles
+
+
+def stop_application_services(document):
+    roles = ['worker', 'scheduler']
+    if 'discovery-worker' in document['services']:
+        roles.append('discovery-worker')
+    roles.append('web')
     return roles
 
 
