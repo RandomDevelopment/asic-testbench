@@ -77,7 +77,7 @@ def decode(raw):
 
 
 DEVELOPMENT_UPDATE_STATES = {
-    'disabled', 'checking', 'current', 'download_failed', 'waiting_idle', 'acquiring',
+    'disabled', 'checking', 'downloading', 'current', 'download_failed', 'waiting_idle', 'acquiring',
     'backing_up', 'activating', 'rolling_back', 'release_pending', 'rolled_back',
     'rejected', 'recovery_required',
 }

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import tempfile
 import time
 
 DEFAULT_ENV_PATH = Path('/var/lib/testbench/instance/instance.env')
@@ -233,7 +234,44 @@ def revoke_queues(lower_keys, active_queues):
     return ok
 
 
-def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
+def hold_saved_printers(path):
+    # CUPS can schedule saved jobs as soon as it loads printers.conf.
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return
+    with os.fdopen(descriptor, 'rb') as source:
+        metadata = os.fstat(source.fileno())
+        require(stat.S_ISREG(metadata.st_mode) and metadata.st_size <= 1024 * 1024, 'invalid_cups_printers')
+        raw = source.read(1024 * 1024 + 1)
+    require(len(raw) <= 1024 * 1024, 'invalid_cups_printers')
+    header = rb'(?im)^<(?:Default)?Printer[ \t]+[^>\r\n]+>[ \t]*\r?$'
+    section = rb'(?ims)^<((?:Default)?Printer)[ \t]+[^>\r\n]+>[ \t]*\r?\n.*?^</\1>[ \t]*\r?$'
+
+    def stop_printer(match):
+        held, count = re.subn(rb'(?im)^([ \t]*State[ \t]+)(Idle|Stopped)([ \t]*\r?)$',
+                              rb'\g<1>Stopped\3', match[0])
+        require(count == 1, 'invalid_cups_printers')
+        return held
+
+    held, count = re.subn(section, stop_printer, raw)
+    require(count == len(re.findall(header, raw)), 'invalid_cups_printers')
+    if held == raw:
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.testbench-printers-', delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            os.fchown(stream.fileno(), metadata.st_uid, metadata.st_gid)
+            os.fchmod(stream.fileno(), stat.S_IMODE(metadata.st_mode))
+            stream.write(held)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH, *, boot=False):
     managed_path = status_path.with_name('managed.json')
     try:
         managed = read_managed(managed_path)
@@ -264,7 +302,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             'updated_at': int(time.time()),
             'error': 'missing_bridge_configuration' if revoked else 'cups_revoke_failed',
         })
-        return 1
+        return int(not boot or not revoked)
     except (OSError, BridgeError) as error:
         revoked = revoke_queues(list(active_queues), active_queues)
         save_managed(managed_path, bound_targets, active_queues)
@@ -277,7 +315,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             'updated_at': int(time.time()),
             'error': fallback if revoked else 'cups_revoke_failed',
         })
-        return 1
+        return int(not boot or not revoked)
 
     if data == {} or data == {'queues': {}}:
         revoked = revoke_queues(list(active_queues), active_queues)
@@ -291,7 +329,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
                 'updated_at': int(time.time()),
                 'error': 'cups_revoke_failed',
             })
-            return 1
+            return int(not boot or not revoked)
         write_status(status_path, {
             'state': 'unconfigured',
             'queue': None,
@@ -317,7 +355,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             'updated_at': int(time.time()),
             'error': str(error) if revoked else 'cups_revoke_failed',
         })
-        return 1
+        return int(not boot or not revoked)
 
     by_lower = {}
     invalid_queue_error = False
@@ -328,7 +366,8 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             invalid_queue_error = True
 
     revoked_stale = revoke_queues([k for k in list(active_queues) if k not in by_lower], active_queues)
-    had_error = (not revoked_stale) or invalid_queue_error
+    revocation_failed = not revoked_stale
+    had_error = revocation_failed or invalid_queue_error
     first_error = None if revoked_stale else 'cups_revoke_failed'
     if invalid_queue_error and first_error is None:
         first_error = 'invalid_queue_name'
@@ -344,6 +383,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
                     validate_entry(active_queues[lower_key], bound_target, denied_networks, denied_hosts)
                 except BridgeError:
                     if not revoke_queues([lower_key], active_queues):
+                        revocation_failed = True
                         first_error = first_error or 'cups_revoke_failed'
             code = 'immutable_queue_target_conflict'
             first_error = first_error or code
@@ -361,6 +401,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
             validate_entry(queue, target_uri, denied_networks, denied_hosts)
         except BridgeError as error:
             if lower_key in active_queues and not revoke_queues([lower_key], active_queues):
+                revocation_failed = True
                 code = 'cups_revoke_failed'
             else:
                 code = str(error)
@@ -378,7 +419,8 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
                 try:
                     validate_entry(active_queues[lower_key], bound_targets[lower_key], denied_networks, denied_hosts)
                 except BridgeError:
-                    revoke_queues([lower_key], active_queues)
+                    if not revoke_queues([lower_key], active_queues):
+                        revocation_failed = True
             code = 'immutable_queue_target_conflict'
             first_error = first_error or code
             had_error = True
@@ -408,6 +450,8 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
         except (OSError, subprocess.SubprocessError):
             if revoke_queue(queue):
                 active_queues.pop(lower_key, None)
+            else:
+                revocation_failed = True
             save_managed(managed_path, bound_targets, active_queues)
             first_error = first_error or 'cups_sync_failed'
             had_error = True
@@ -435,7 +479,7 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH):
         'updated_at': int(time.time()),
         'error': first_error if had_error else None,
     })
-    return 1 if had_error else 0
+    return int(revocation_failed if boot else had_error)
 
 
 def main():
@@ -443,12 +487,13 @@ def main():
     parser.add_argument('--config', type=Path, default=Path('/var/lib/testbench/instance/printer-bridge/queue.json'))
     parser.add_argument('--status', type=Path, default=Path('/var/lib/testbench/instance/printer-bridge/status.json'))
     parser.add_argument('--env-file', type=Path, default=DEFAULT_ENV_PATH)
-    parser.add_argument('--boot', action='store_true', help='Allow startup after errors only when no tracked queues remain')
+    parser.add_argument('--boot', action='store_true', help='Fail startup if revocation remains unresolved')
+    parser.add_argument('--hold-printers', type=Path, help='Pause saved queues before starting cupsd')
     args = parser.parse_args()
-    result = sync(args.config, args.status, args.env_file)
-    if args.boot and result:
-        result = int(bool(read_managed(args.status.with_name('managed.json'))['active_queues']))
-    raise SystemExit(result)
+    if args.hold_printers is not None:
+        hold_saved_printers(args.hold_printers)
+        return
+    raise SystemExit(sync(args.config, args.status, args.env_file, boot=args.boot))
 
 
 if __name__ == '__main__':

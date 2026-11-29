@@ -162,6 +162,7 @@ class AppliancePackageTest(unittest.TestCase):
         source = (APPLIANCE_DIR / 'start.sh').read_text()
         for initial_state, final_state, expect_migrate in (
             ('activating', 'rolled_back', True),
+            ('downloading', 'downloading', True),
             ('activating', 'recovery_required', False),
             ('recovery_required', 'recovery_required', False),
             ('corrupt', 'recovery_required', False),
@@ -182,7 +183,7 @@ class AppliancePackageTest(unittest.TestCase):
                 status_payloads = {'corrupt': '{', 'duplicate': '{"state":"activating","state":"disabled"}'}
                 (instance / 'update-status.json').write_text(status_payloads.get(initial_state, json.dumps({'state': initial_state, 'completion_state': 'current'})))
                 self.prepare_instance(instance, host_root=host_root)
-                if initial_state != 'release_pending':
+                if initial_state not in ('release_pending', 'downloading'):
                     self.assertEqual(json.loads((instance / 'compose.json').read_text()), candidate)
 
                 bin_dir = root / 'bin'
@@ -216,6 +217,11 @@ class AppliancePackageTest(unittest.TestCase):
 
                 self.assertEqual(result.returncode, 0 if expect_migrate else 1)
                 calls = log_file.read_text().splitlines()
+                if initial_state == 'downloading':
+                    self.assertEqual(calls[0], 'cups boot')
+                    self.assertTrue(any('migrate --force' in line for line in calls))
+                    self.assertFalse(any('--recover-only' in line for line in calls))
+                    continue
                 if initial_state == 'release_pending':
                     self.assertIn('--recover-only', calls[-3])
                     self.assertIn(' stop web worker scheduler', calls[-2])
@@ -360,6 +366,37 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertTrue((wants / 'testbench-cups-sync.service').is_symlink())
             self.assertTrue((wants / 'testbench-cups-sync.path').is_symlink())
             self.assertTrue((wants / 'cups.service').is_symlink())
+
+    def test_saved_cups_queues_are_paused_before_scheduler_start(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'printers.conf'
+            original = (b'<DefaultPrinter Office>\nDeviceURI ipp://192.0.2.20:631/ipp/print\n'
+                        b'State Idle\nStateMessage test\n</DefaultPrinter>\n'
+                        b'<Printer Warehouse>\nState Stopped\n</Printer>\n')
+            path.write_bytes(original)
+            path.chmod(0o600)
+            cups_sync.hold_saved_printers(path)
+            self.assertEqual(path.read_bytes(), original.replace(b'State Idle', b'State Stopped'))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_offline_cups_queue_does_not_block_boot_when_revoked(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config, status, env_file = (root / name for name in ('queue.json', 'status.json', 'instance.env'))
+            target = 'ipp://192.0.2.20:631/ipp/print'
+            config.write_text(json.dumps({'queues': {'Offline': target, 'Ready': target}}))
+            env_file.write_text('PRINT_LIVE_ENABLED=true\nPRINT_TOPOLOGY_REVIEWED=true\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n')
+
+            def command(args):
+                if args[:3] == ['lpadmin', '-p', 'Offline']:
+                    raise OSError('printer offline')
+
+            with patch.object(cups_sync, 'run_command', side_effect=command) as run:
+                self.assertEqual(cups_sync.sync(config, status, env_file, boot=True), 0)
+                run.assert_any_call(['lpadmin', '-x', 'Offline'])
+            queues = json.loads(status.read_text())['queues']
+            self.assertEqual(queues['Offline']['error'], 'cups_sync_failed')
+            self.assertEqual(queues['Ready']['state'], 'ready')
 
     def test_cups_boot_with_disabled_policy_requires_revocation(self):
         with tempfile.TemporaryDirectory() as temporary:

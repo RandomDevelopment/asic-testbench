@@ -187,6 +187,12 @@ def install_printer_bridge(root):
     release_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source / 'cups-sync.py', release_dir / 'cups-sync.py')
     units = root / 'etc/systemd/system'
+    cups_dropin = units / 'cups.service.d'
+    cups_dropin.mkdir(parents=True, exist_ok=True)
+    (cups_dropin / 'testbench-hold.conf').write_text(
+        '[Service]\nExecStartPre=/usr/bin/python3 -B /usr/lib/testbench-release/cups-sync.py '
+        '--hold-printers /etc/cups/printers.conf\n'
+    )
     wants = units / 'multi-user.target.wants'
     wants.mkdir(parents=True, exist_ok=True)
     for name in ('testbench-cups-sync.service', 'testbench-cups-sync.path'):
