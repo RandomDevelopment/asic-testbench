@@ -8,7 +8,7 @@
 @endphp
 <div x-show="!enhanced">
     <label for="timezone-native">Site timezone</label>
-    <select id="timezone-native" name="timezone" required x-bind:required="!enhanced" x-ref="selection" aria-describedby="timezone-error"
+    <select id="timezone-native" name="timezone" required x-bind:required="!enhanced" x-ref="selection" aria-describedby="timezone-error" onchange="this.removeAttribute('data-detect')"
         @error('timezone') aria-invalid="true" @enderror @if($detect) data-detect @endif>
         @if($rejected)
             <option value="" disabled selected>Select a timezone</option>

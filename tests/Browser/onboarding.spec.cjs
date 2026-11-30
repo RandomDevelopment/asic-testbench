@@ -32,12 +32,29 @@ test('the site timezone picker searches offline and saves a selection across bro
     await freshPage.addInitScript(() => {
       Intl.DateTimeFormat.prototype.resolvedOptions = () => ({ timeZone: 'Invalid/Timezone' });
     });
-    await freshPage.goto('/bench');
+    let loadLivewire;
+    const livewireReady = new Promise(resolve => { loadLivewire = resolve; });
+    await freshPage.route('**/livewire*/livewire*.js*', async route => {
+      await livewireReady;
+      await route.continue();
+    }, { times: 1 });
+    const freshTimezone = freshPage.getByRole('combobox', { name: 'Site timezone' });
+    try {
+      await freshPage.goto('/bench', { waitUntil: 'commit' });
+      await expect(freshTimezone).toHaveJSProperty('tagName', 'SELECT');
+      await freshTimezone.selectOption('America/Chicago');
+      await freshTimezone.focus();
+    } finally {
+      loadLivewire();
+    }
+    await expect(freshTimezone).toHaveJSProperty('tagName', 'INPUT');
+    await expect(freshTimezone).toHaveValue('America/Chicago');
+    await expect(freshTimezone).toBeFocused();
     const existingSite = freshPage.getByLabel('Existing site');
     if (await existingSite.count()) {
       await existingSite.selectOption('');
+      await expect(freshTimezone).toHaveValue('UTC');
     }
-    await expect(freshPage.getByRole('combobox', { name: 'Site timezone' })).toHaveValue('UTC');
 
     const options = page.getByRole('listbox', { name: 'Matching timezones' });
     const chicago = options.getByRole('option', { name: /America\/Chicago/ });
@@ -141,6 +158,8 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(timezone).toHaveJSProperty('tagName', 'SELECT');
   await expect(timezone).toHaveValue('Asia/Kolkata');
+  await page.getByLabel('Existing site').selectOption('');
+  await expect(timezone).toHaveValue('UTC');
   await page.getByRole('link', { name: 'Bench slots', exact: true }).click();
   await page.getByLabel('Position 2', { exact: true }).fill('Position 3');
   await page.getByRole('button', { name: 'Save settings' }).click();

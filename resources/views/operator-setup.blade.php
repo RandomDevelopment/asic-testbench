@@ -78,7 +78,7 @@
                             const site = $event.target.selectedOptions[0];
                             if (site.value) $refs.siteName.value = site.dataset.name;
                             if (enhanced) chooseSiteTimezone(site);
-                            else if (site.value) $refs.selection.value = site.dataset.timezone;
+                            else $refs.selection.value = site.value ? site.dataset.timezone : 'UTC';
                         ">
                             <option value="">Create a new site</option>
                             @foreach($sites as $site)

@@ -20,6 +20,7 @@
 
         init() {
             const selection = this.$refs.selection;
+            const hadFocus = selection === document.activeElement;
             this.zones = Array.from(selection.options).filter(option => option.value).map(option => ({ id: option.value }));
             if (detectBrowser) {
                 const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -35,6 +36,7 @@
             if (selection.hasAttribute('data-detect')) selection.value = this.browserDefault;
             this.query = selection.value;
             this.enhanced = true;
+            if (hadFocus) this.$nextTick(() => this.$refs.field.focus());
         },
 
         chooseSiteTimezone(option) {
