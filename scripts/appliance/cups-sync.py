@@ -421,44 +421,36 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH, *, boot=False):
 
     for lower_key in sorted(by_lower):
         entries = by_lower[lower_key]
-        if len(entries) > 1:
-            if lower_key in active_queues:
-                bound_target = bound_targets.get(lower_key)
+        queue, target_uri = entries[0]
+        saved_queue = active_queues.get(lower_key)
+        bound_target = bound_targets.get(lower_key)
+        binding_changed = bound_target is not None and (
+            bound_target != target_uri or (saved_queue is not None and saved_queue != queue)
+        )
+        if len(entries) > 1 or binding_changed:
+            if saved_queue is not None:
                 try:
                     require(isinstance(bound_target, str))
-                    validate_entry(active_queues[lower_key], bound_target, grants)
+                    validate_entry(saved_queue, bound_target, grants)
                 except BridgeError:
                     if not revoke_queues([lower_key], active_queues):
                         revocation_failed = True
                         first_error = first_error or 'cups_revoke_failed'
+                else:
+                    try:
+                        # Startup holds saved queues until the grant is restored.
+                        run_command(['cupsenable', saved_queue])
+                    except (OSError, subprocess.SubprocessError):
+                        first_error = first_error or 'cups_sync_failed'
             code = 'immutable_queue_target_conflict'
             first_error = first_error or code
             had_error = True
             for orig_name, orig_uri in entries:
                 queue_statuses[orig_name] = {
                     'state': 'error',
-                    'target_uri': bound_targets.get(lower_key) if lower_key in bound_targets else (orig_uri if isinstance(orig_uri, str) else None),
+                    'target_uri': bound_targets.get(lower_key, orig_uri if isinstance(orig_uri, str) else None),
                     'error': code,
                 }
-            continue
-
-        queue, target_uri = entries[0]
-        if lower_key in bound_targets and (bound_targets[lower_key] != target_uri
-                                            or (lower_key in active_queues and active_queues[lower_key] != queue)):
-            if lower_key in active_queues:
-                try:
-                    validate_entry(active_queues[lower_key], bound_targets[lower_key], grants)
-                except BridgeError:
-                    if not revoke_queues([lower_key], active_queues):
-                        revocation_failed = True
-            code = 'immutable_queue_target_conflict'
-            first_error = first_error or code
-            had_error = True
-            queue_statuses[queue] = {
-                'state': 'error',
-                'target_uri': bound_targets[lower_key],
-                'error': code,
-            }
             continue
 
         try:

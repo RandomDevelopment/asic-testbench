@@ -554,7 +554,15 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertEqual(ready['queue'], 'HP_DeskJet_2700')
             self.assertEqual(managed.stat().st_mode & 0o777, 0o600)
 
-            # Rebinding an existing queue name (including different capitalization) or colliding case keys is blocked.
+            # A conflict cannot rebind the queue or prevent its admitted binding from resuming after restart.
+            saved_printers = root / 'printers.conf'
+            original_queue = 'HP_DeskJet_2700'
+            original_target = 'ipp://192.0.2.20:631/ipp/print'
+
+            def assert_grant_precedes_resume(args):
+                if args == ['cupsenable', original_queue]:
+                    self.assertIn(f'{original_queue} {original_target}', cups_sync.GRANTS.read_text())
+
             for conflict_cfg in (
                 {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.30:631/ipp/print', 'HP_2': 'ipp://192.0.2.21:631/ipp/print'}},
                 {'queues': {'hp_deskjet_2700': 'ipp://192.0.2.20:631/ipp/print', 'HP_2': 'ipp://192.0.2.21:631/ipp/print'}},
@@ -562,10 +570,17 @@ class AppliancePackageTest(unittest.TestCase):
                 {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.20:631/ipp/print', 'hp_deskjet_2700': 'ipp://192.0.2.30:631/ipp/print'}},
             ):
                 config.write_text(json.dumps(conflict_cfg))
-                with patch.object(cups_sync, 'run_command') as run_cmd:
+                saved_printers.write_text(f'<Printer {original_queue}>\nState Idle\n</Printer>\n')
+                with patch('sys.argv', ['cups-sync.py', '--hold-printers', str(saved_printers)]):
+                    cups_sync.main()
+                self.assertIn('State Stopped', saved_printers.read_text())
+                self.assertEqual(cups_sync.GRANTS.read_bytes(), b'')
+
+                with patch.object(cups_sync, 'run_command', side_effect=assert_grant_precedes_resume) as run_cmd:
                     self.assertEqual(cups_sync.sync(config, status, env_file), 1)
-                conflict_cmds = [call.args[0] for call in run_cmd.call_args_list]
-                self.assertFalse(any('HP_DeskJet_2700' in cmd or 'hp_deskjet_2700' in cmd for cmd in conflict_cmds))
+                conflict_cmds = [call.args[0] for call in run_cmd.call_args_list
+                                 if any(arg.lower() == original_queue.lower() for arg in call.args[0][1:])]
+                self.assertEqual(conflict_cmds, [['cupsenable', original_queue]])
                 conflict_status = json.loads(status.read_text())
                 self.assertEqual(conflict_status['state'], 'error')
                 self.assertEqual(conflict_status['error'], 'immutable_queue_target_conflict')
