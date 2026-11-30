@@ -232,6 +232,18 @@ class Updater:
         with self.preferences() as preferences:
             return preferences.get('automatic') is True
 
+    def feed_policy_command(self):
+        directory = Path(__file__).resolve().parent
+        php = shutil.which('php')
+        if php is not None:
+            return [php, str(directory / 'destination-admission.php')]
+        image = json.loads((self.instance / 'compose.json').read_bytes())['services']['web']['image']
+        require(isinstance(image, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,254}', image))
+        return ['docker', 'run', '--rm', '-i', '--pull', 'never', '--network', 'none', '--read-only',
+                '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--user', '65534:65534',
+                '--mount', f'type=bind,source={directory},target=/policy,readonly', '--entrypoint', 'php', image,
+                '/policy/destination-admission.php']
+
     def verify_candidate(self, folder, sequence, source_sha):
         LOG.info('Verifying bundle manifest for revision %s', source_sha)
         require(folder.is_dir() and not folder.is_symlink())
@@ -458,8 +470,8 @@ class Updater:
 
         self.record(state='checking', error=None, checked_at=int(time.time()))
         try:
-            selected = GithubFeed(self.enabled).fetch(self.instance.parent / 'updates/incoming',
-                                                     self.state, self.verify_candidate, self.record)
+            selected = GithubFeed(self.enabled, policy_command=self.feed_policy_command).fetch(
+                self.instance.parent / 'updates/incoming', self.state, self.verify_candidate, self.record)
         except FeedError as error:
             if error.args == ('automatic_updates_disabled',):
                 self.record(state='disabled', error=None)
