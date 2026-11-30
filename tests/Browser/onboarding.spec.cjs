@@ -50,6 +50,11 @@ test('first-run setup validates, survives a new browser session, and locks after
   await continueSetup();
 
   await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page.getByLabel('Site name')).toHaveValue('Onboarding bench');
+  await expect(page.getByLabel('Site timezone')).toHaveValue('America/Chicago');
+  await continueSetup();
+  await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
   await page.getByLabel('Miner address or range').fill('192.0.2.7-192.0.2.3');
   await page.getByRole('checkbox', { name: /reviewed this miner network/ }).check();
   await continueSetup();
@@ -67,6 +72,33 @@ test('first-run setup validates, survives a new browser session, and locks after
   await expect(page.getByRole('heading', { name: 'Update policy' })).toBeVisible();
   await continueSetup();
   await expect(page.getByRole('heading', { name: 'Review and launch' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Setup progress' })).toHaveAttribute('value', '8');
+  await expect(page.getByRole('list', { name: 'New slots' }).getByRole('listitem')).toHaveText(['Position 1', 'Position 2']);
+  await expect(page.getByRole('region', { name: 'Site', exact: true }).locator('dd')).toHaveText(['Onboarding bench', 'America/Chicago']);
+
+  await Promise.all([
+    ['Access', 'Access and administrator'],
+    ['Site', 'Site and timezone'],
+    ['Miner network', 'Miner network'],
+    ['Slots', 'Bench slots'],
+    ['Profile and firmware', 'Default profile and firmware'],
+    ['Printer', 'Printer'],
+    ['Updates', 'Update policy'],
+  ].map(async ([section, step]) => {
+    const link = page.getByRole('link', { name: `Edit ${section}`, exact: true });
+    const response = await page.request.get(await link.getAttribute('href'));
+    expect(response.ok()).toBeTruthy();
+    expect(await response.text()).toContain(`<h3 id="setup-step">${step}</h3>`);
+  }));
+  await page.getByRole('link', { name: 'Edit Access', exact: true }).click();
+  await expect(page.getByText(/Password protection is active/)).toBeVisible();
+  await page.getByRole('link', { name: 'Return to review' }).click();
+  await page.getByRole('link', { name: 'Edit Site', exact: true }).click();
+  await page.getByLabel('Site name').fill('Reviewed bench');
+  await continueSetup();
+  await expect(page.getByRole('heading', { name: 'Review and launch' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Site', exact: true }).locator('dd')).toHaveText(['Reviewed bench', 'America/Chicago']);
+  await expect(page.getByRole('list', { name: 'New slots' }).getByRole('listitem')).toHaveText(['Position 1', 'Position 2']);
   await page.getByRole('checkbox', { name: 'I have reviewed these settings.' }).check();
   await page.getByRole('button', { name: 'Launch bench' }).click();
   await expect(page).toHaveURL(/\/bench$/);
@@ -78,6 +110,7 @@ test('first-run setup validates, survives a new browser session, and locks after
   await expect(page.getByText(/Open access gives anyone/)).toHaveCount(0);
   expect((await page.request.get('/onboarding')).status()).toBe(404);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await expect(page.getByLabel('Site name')).toHaveValue('Reviewed bench');
   await page.getByRole('link', { name: 'Bench slots', exact: true }).click();
   await page.getByLabel('Position 2', { exact: true }).fill('Position 3');
   await page.getByRole('button', { name: 'Save settings' }).click();

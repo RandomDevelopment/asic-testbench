@@ -26,6 +26,7 @@ class OperatorSetupTest extends TestCase
             config(['development.appliance_mode' => true, 'appliance.update_preferences' => $preferences, 'appliance.update_status' => $status]);
             Http::preventStrayRequests();
             $this->get('/bench')->assertRedirect('/onboarding');
+            $this->get('/onboarding?step=review')->assertNotFound();
 
             $this->step('access', ['access' => 'open', 'password' => 'discarded-input']);
             $this->post('/onboarding/site', ['revision' => 'new', 'site_name' => 'Stale operator', 'timezone' => 'UTC'])->assertConflict();
@@ -41,6 +42,14 @@ class OperatorSetupTest extends TestCase
             $this->postJson('/onboarding/updates', ['revision' => $this->revision(), 'automatic' => true])
                 ->assertUnprocessable()->assertJsonValidationErrors('update_reviewed');
             $this->step('updates', ['automatic' => '1', 'update_reviewed' => '1']);
+            $reviewRevision = $this->revision();
+            $this->get('/onboarding?step=network')->assertOk()->assertSee('192.0.2.0/28');
+            self::assertSame($reviewRevision, $this->revision());
+            $this->post('/onboarding/network', ['revision' => $reviewRevision, 'miner_scope' => '192.0.2.0/29', 'network_reviewed' => '1'])->assertConflict();
+            $this->from('/onboarding?step=network')->post('/onboarding/network?edit=1', ['revision' => $reviewRevision, 'miner_scope' => '192.0.2.0/29'])
+                ->assertRedirect('/onboarding?step=network')->assertSessionHasErrors('network_reviewed');
+            $this->post('/onboarding/network?edit=1&return=review', ['revision' => $reviewRevision, 'miner_scope' => '192.0.2.0/29', 'network_reviewed' => '1'])->assertRedirect('/onboarding');
+            $this->post('/onboarding/review', ['revision' => $reviewRevision, 'reviewed' => '1'])->assertConflict();
             $this->from('/onboarding')->post('/onboarding/review', ['revision' => $this->revision()])->assertSessionHasErrors('reviewed');
 
             $setup = app(OperatorSetup::class);
@@ -56,7 +65,7 @@ class OperatorSetupTest extends TestCase
             self::assertNotNull($setup->control()->value('setup_completed_at'));
             self::assertNull($setup->control()->value('setup_draft'));
             self::assertSame('stock', $setup->control()->value('target_firmware'));
-            self::assertSame('192.0.2.0/28', $setup->control()->value('miner_scope'));
+            self::assertSame('192.0.2.0/29', $setup->control()->value('miner_scope'));
             self::assertSame(DB::table('printers')->sole()->id, $setup->control()->value('bench_printer_id'));
             self::assertSame(DB::table('profiles')->join('profile_versions', 'profile_versions.profile_id', '=', 'profiles.id')->where('profiles.name', 'MegaMiner')->value('profile_versions.id'), DB::table('sites')->sole()->profile_version_id);
             self::assertSame(2, DB::table('bench_slots')->count());

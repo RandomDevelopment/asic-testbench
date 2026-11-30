@@ -74,9 +74,9 @@ class OperatorSetup
     }
 
     /** @param array<string, mixed> $input */
-    public function save(User $actor, string $step, array $input, bool $settings): bool
+    public function save(User $actor, string $step, array $input, bool $settings, bool $editing = false): bool
     {
-        return DB::transaction(function () use ($actor, $step, $input, $settings): bool {
+        return DB::transaction(function () use ($actor, $step, $input, $settings, $editing): bool {
             DB::table('identity_registry')->where('id', 1)->lockForUpdate()->first();
             $control = $this->control()->lockForUpdate()->first();
             if ($settings) {
@@ -97,7 +97,10 @@ class OperatorSetup
 
             abort_if($control->setup_completed_at !== null, 404);
             $draft = $this->draft($control);
-            abort_unless($step === $draft['step'] && ($input['revision'] ?? null) === $draft['revision'], 409, 'Setup changed. Reload to continue.');
+            $steps = array_keys(self::STEPS);
+            $index = array_search($step, $steps, true);
+            abort_unless(($input['revision'] ?? null) === $draft['revision']
+                && ($editing ? $index !== false && $index < array_search($draft['step'], $steps, true) : $step === $draft['step']), 409, 'Setup changed. Reload to continue.');
             if ($step === 'review') {
                 Validator::make($input, ['reviewed' => 'accepted'])->validate();
                 foreach (self::SETTINGS as $section) {
@@ -124,8 +127,9 @@ class OperatorSetup
                 app(Accounts::class)->protectAppliance($actor, $values['email'], $values['password']);
             }
             $draft[$step] = $step === 'access' ? ['access' => $values['access']] : $values;
-            $steps = array_keys(self::STEPS);
-            $draft['step'] = $steps[array_search($step, $steps, true) + 1];
+            if (! $editing) {
+                $draft['step'] = $steps[$index + 1];
+            }
             $draft['revision'] = (string) Str::ulid();
             $this->control()->update(['setup_draft' => json_encode($draft, JSON_THROW_ON_ERROR)]);
 
@@ -187,7 +191,7 @@ class OperatorSetup
             app(ApplianceBenchConfig::class)->validateMinerScope($values['miner_scope']);
         }
         if ($step === 'slots') {
-            $this->slotNames($values['slot_names'] ?? '');
+            Validator::make(['slots' => $this->slotNames($values['slot_names'] ?? '')], ['slots' => 'array|max:32', 'slots.*' => 'string|max:255|distinct:ignore_case'])->validate();
         }
         if ($step === 'printer') {
             if (filled($values['uri'] ?? null)) {
@@ -217,12 +221,9 @@ class OperatorSetup
     }
 
     /** @return list<string> */
-    private function slotNames(string $text): array
+    public function slotNames(string $text): array
     {
-        $names = array_values(array_filter(array_map(trim(...), preg_split('/\R/', $text) ?: []), fn ($name) => $name !== ''));
-        Validator::make(['slots' => $names], ['slots' => 'array|max:32', 'slots.*' => 'string|max:255|distinct:ignore_case'])->validate();
-
-        return $names;
+        return array_values(array_filter(array_map(trim(...), preg_split('/\R/', $text) ?: []), fn ($name) => $name !== ''));
     }
 
     /** @param array<string, mixed> $values
