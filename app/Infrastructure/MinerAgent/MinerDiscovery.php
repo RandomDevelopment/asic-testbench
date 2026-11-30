@@ -169,6 +169,7 @@ final class MinerDiscovery
             $productOnly = $identity['confidence'] === 'unknown' && $identity['warnings'] === []
                 && $identity['fields']['make']['value'] === null && in_array('bitmain_product_version', $identity['signatures'], true);
             if ($model === null || ! preg_match('/^Antminer [A-Z0-9]/i', $model) || $mac === null
+                || (isset($data['firmware']) && ! in_array(strtolower(self::text($data['firmware']) ?? ''), ['stock', 'bitmain', 'bitmain stock'], true))
                 || $version === null || ($identity['family'] !== 'stock' && ! $productOnly)) {
                 return null;
             }
