@@ -28,7 +28,7 @@ final class StockFirmwareDetection
         }
         $paths = $format === 'asicrs'
             ? ['family' => ['firmware'], 'version' => ['firmware_version'], 'model' => ['model'], 'control_board' => ['control_board'], 'make' => ['make']]
-            : ['family' => ['fw_name'], 'version' => ['system_filesystem_version'], 'model' => ['minertype'], 'control_board' => ['platform'], 'make' => ['manufacturer']];
+            : ['family' => ['fw_name'], 'version' => ['system_filesystem_version'], 'model' => ['minertype'], 'control_board' => ['platform'], 'make' => ['manufacturer'], 'firmware' => ['firmware']];
         $paths += ['fw_name' => ['fw_name'], 'build_name' => ['build_name'], 'firmware_family' => ['firmware_family']];
         $warnings = [];
         try {
@@ -64,7 +64,7 @@ final class StockFirmwareDetection
         $stock = false;
         $otherFamily = false;
         $aftermarket = preg_match('/vnish|braiins|luxos|megaminer/i', $version ?? '') === 1;
-        foreach (['family', 'fw_name', 'firmware_family', 'build_name'] as $label) {
+        foreach (['family', 'firmware', 'fw_name', 'firmware_family', 'build_name'] as $label) {
             $value = strtolower($fields[$label]['value'] ?? '');
             $aftermarket = $aftermarket || preg_match('/vnish|braiins|luxos|megaminer/i', $value) === 1;
             if ($label !== 'build_name' && $value !== '') {

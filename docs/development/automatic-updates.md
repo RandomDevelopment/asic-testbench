@@ -25,7 +25,7 @@ does not upgrade the local CUPS host packages and refuses installation on an unp
 Follow the [IPPS queue migration](printing.md#appliance-ipps-queue-migration) for those appliances.
 A compatible host without the bridge can install the updated kit.
 
-Install the matching updater kit on an existing dev.6 guest before relying on Bench discovery. The kit refreshes the host console helper that publishes the active IPv4 subnet and the debug-log collector that includes a full discovery scan. An image-only update leaves these host helpers in place. See [Install the updater kit](#install-the-updater-kit-into-an-existing-appliance).
+On a compatible existing guest, install the matching updater kit before relying on Bench discovery. The kit refreshes the host console helper that publishes the active IPv4 subnet and the debug-log collector that includes a full discovery scan. An image-only update leaves these host helpers in place. A dev.6 guest with an unpatched local CUPS bridge first needs the patched appliance root filesystem described in the [IPPS queue migration](printing.md#appliance-ipps-queue-migration). See [Install the updater kit](#install-the-updater-kit-into-an-existing-appliance).
 
 ## Activation and recovery
 

@@ -13,7 +13,7 @@
         @else
             @php($scanning = ($discoveryScan['deadline'] ?? null) !== null)
             <button type="button" wire:click="discover(true)" wire:loading.attr="disabled" wire:target="discover" @disabled($scanning)>Rescan</button>
-            <div @if($scanning) wire:poll.2s.visible @endif>
+            <div wire:key="bench-discovery-{{ $scanning ? 'pending' : 'result' }}" @if($scanning) wire:poll.2s.visible @endif>
                 @if($scanning)
                     <p role="status">Scanning the reviewed miner network…</p>
                 @elseif($discoveryScan === null)

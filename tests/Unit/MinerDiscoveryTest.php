@@ -56,6 +56,7 @@ class MinerDiscoveryTest extends TestCase
             array_replace($fields, ['model' => 'Antminer S19j Pro', 'firmware' => 'Stock', 'version' => 'FR-1.12(251009-S19jPro)'])];
         yield 'aftermarket masquerading as stock' => ['stock', '{"minertype":"Antminer S21","system_filesystem_version":"VNish 1.3.6","macaddr":"02:00:00:00:ab:cd"}', null];
         yield 'conflicting firmware family' => ['stock', '{"minertype":"Antminer S21","firmware_family":"Braiins OS","system_filesystem_version":"FR-1.12(251009-S21)","macaddr":"02:00:00:00:ab:cd"}', null];
+        yield 'conflicting firmware label' => ['stock', '{"minertype":"Antminer S21","fw_name":"stock","firmware":"Braiins OS","system_filesystem_version":"FR-1.12(251009-S21)","macaddr":"02:00:00:00:ab:cd"}', null];
         yield 'conflicting stock product model' => ['stock', '{"minertype":"Antminer S21","fw_name":"stock","system_filesystem_version":"FR-1.12(251009-S19jPro)","macaddr":"02:00:00:00:ab:cd"}', null];
         yield 'ordinary network device' => ['stock', '{"hostname":"gateway","macaddr":"02:00:00:00:ab:cd"}', null];
         yield 'non-JSON HTTP response' => ['vnish', '<!doctype html>', null];
