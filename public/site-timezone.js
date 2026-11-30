@@ -1,4 +1,4 @@
-document.addEventListener('alpine:init', () => {
+(() => {
     function formatZone(timeZone, timeZoneName) {
         try {
             return new Intl.DateTimeFormat('en', { timeZone, timeZoneName });
@@ -9,7 +9,7 @@ document.addEventListener('alpine:init', () => {
         }
     }
 
-    Alpine.data('siteTimezone', (detectBrowser, error) => ({
+    window.siteTimezone = detectBrowser => ({
         zones: [],
         matches: [],
         browserDefault: 'UTC',
@@ -17,10 +17,10 @@ document.addEventListener('alpine:init', () => {
         editing: false,
         open: false,
         active: -1,
-        error,
 
         init() {
-            this.zones = Array.from(this.$refs.selection.options, option => ({ id: option.value }));
+            const selection = this.$refs.selection;
+            this.zones = Array.from(selection.options).filter(option => option.value).map(option => ({ id: option.value }));
             if (detectBrowser) {
                 const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
                 if (this.zones.some(zone => zone.id === detected)) {
@@ -32,13 +32,12 @@ document.addEventListener('alpine:init', () => {
                 }
             }
 
-            const selection = this.$refs.selection;
-            selection.value = selection.hasAttribute('data-detect') ? this.browserDefault : selection.value;
+            if (selection.hasAttribute('data-detect')) selection.value = this.browserDefault;
             this.query = selection.value;
+            this.enhanced = true;
         },
 
-        changeSite(option) {
-            if (option.value) this.$refs.siteName.value = option.dataset.name;
+        chooseSiteTimezone(option) {
             const timezone = option.value ? option.dataset.timezone : this.browserDefault;
             this.choose(this.zones.some(zone => zone.id === timezone) ? timezone : 'UTC');
         },
@@ -67,7 +66,9 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        move(direction) {
+        move(event, direction) {
+            if (event.isComposing) return;
+            event.preventDefault();
             if (!this.open) this.show();
             if (!this.matches.length) return;
             this.active = this.active < 0 && direction < 0
@@ -101,5 +102,5 @@ document.addEventListener('alpine:init', () => {
             this.open = false;
             this.active = -1;
         },
-    }));
-});
+    });
+})();

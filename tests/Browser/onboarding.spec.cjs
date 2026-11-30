@@ -53,14 +53,18 @@ test('the site timezone picker searches offline and saves a selection across bro
     await timezone.fill('utc');
     await options.getByRole('option', { name: /^UTC\b/ }).click();
     await expect(timezone).toHaveValue('UTC');
-    await timezone.fill('chicago');
+    await timezone.fill('America/Ch');
     await timezone.press('ArrowDown');
+    await timezone.press('ArrowDown');
+    await timezone.press('ArrowUp');
     await expect(chicago).toHaveAttribute('aria-selected', 'true');
     await timezone.press('Enter');
     await expect(timezone).toHaveValue('America/Chicago');
     await expect(timezone).toBeFocused();
     await page.context().setOffline(false);
+    const savedSite = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/onboarding/site');
     await continueSetup();
+    expect(new URLSearchParams((await savedSite).postData()).get('timezone')).toBe('America/Chicago');
     await freshPage.reload();
     await expect(freshPage.getByRole('heading', { name: 'Miner network' })).toBeVisible();
   } finally {
@@ -133,7 +137,9 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
   await expect(page.getByText(/Open access gives anyone/)).toHaveCount(0);
   expect((await page.request.get('/onboarding')).status()).toBe(404);
+  await page.route('**/site-timezone.js', route => route.abort());
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await expect(timezone).toHaveJSProperty('tagName', 'SELECT');
   await expect(timezone).toHaveValue('Asia/Kolkata');
   await page.getByRole('link', { name: 'Bench slots', exact: true }).click();
   await page.getByLabel('Position 2', { exact: true }).fill('Position 3');

@@ -71,10 +71,15 @@
                 @endif
                 @break
             @case('site')
-                <div x-data="siteTimezone(@js(! $settings), @js($errors->first('timezone')))">
+                <div x-data="{ enhanced: false, error: @js($errors->first('timezone')), ...window.siteTimezone?.(@js(! $settings)) }">
                     @if($sites->isNotEmpty())
                         <label for="site_id">Existing site</label>
-                        <select id="site_id" name="site_id" x-on:change="changeSite($event.target.selectedOptions[0])">
+                        <select id="site_id" name="site_id" x-on:change="
+                            const site = $event.target.selectedOptions[0];
+                            if (site.value) $refs.siteName.value = site.dataset.name;
+                            if (enhanced) chooseSiteTimezone(site);
+                            else if (site.value) $refs.selection.value = site.dataset.timezone;
+                        ">
                             <option value="">Create a new site</option>
                             @foreach($sites as $site)
                                 <option value="{{ $site->id }}" data-name="{{ $site->name }}" data-timezone="{{ $site->timezone }}" @selected(old('site_id', $values['site_id']) === $site->id)>{{ $site->name }}</option>

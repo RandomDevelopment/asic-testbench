@@ -150,9 +150,13 @@ class OperatorSetupTest extends TestCase
         config(['development.appliance_mode' => true]);
         $this->get('/onboarding');
         DB::table('appliance_control')->where('id', 1)->update(['setup_completed_at' => now()]);
-        $this->post('/settings/site', ['settings_revision' => '0', 'site_name' => 'First site', 'timezone' => 'UTC'])
+        $this->post('/settings/site', ['settings_revision' => '0', 'site_name' => 'First site', 'timezone' => 'America/Chicago'])
             ->assertRedirect('/settings/site');
         $first = DB::table('appliance_control')->value('bench_site_id');
+        $this->from('/settings/site')->post('/settings/site', [
+            'settings_revision' => '1', 'expected_site' => $first, 'site_name' => 'Second site', 'timezone' => 'Central Time',
+        ])->assertRedirect('/settings/site')->assertSessionHasErrors('timezone');
+        $this->get('/settings/site')->assertOk()->assertSee('<option value="" disabled selected>Select a timezone</option>', false);
         $this->get('/settings/profile')->assertOk()->assertSee('name="expected_site" value="'.$first.'"', false);
         $this->post('/settings/site', ['settings_revision' => '1', 'expected_site' => $first, 'site_name' => 'Second site', 'timezone' => 'UTC'])
             ->assertRedirect('/settings/site');
