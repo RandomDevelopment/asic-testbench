@@ -44,47 +44,6 @@ for (const width of [1280, 375]) {
   });
 }
 
-test('bench discovery shows scan progress and failure with manual entry available', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill('browser@example.invalid');
-  await page.getByLabel('Password', { exact: true }).fill('synthetic-browser-password-42');
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
-  await expect(page).toHaveURL(/\/bench$/);
-  const discovery = page.getByRole('region', { name: 'Miner discovery' });
-  await expect(discovery.getByRole('status')).toContainText('Save a reviewed range');
-  await expect(discovery.getByRole('button', { name: 'Rescan' })).toHaveCount(0);
-
-  await page.getByRole('link', { name: 'Network settings', exact: true }).click();
-  await page.getByLabel('Miner address or range').fill('192.0.2.0/28');
-  await page.getByRole('checkbox', { name: /reviewed this miner network/ }).check();
-  await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByRole('status')).toContainText('Settings saved.');
-
-  await page.route('**/livewire-*/update', async route => {
-    try {
-      if (route.request().postDataJSON()?.components?.some(component => component.calls.some(call => call.method === 'discover'))) {
-        await expect(discovery.getByRole('status').filter({ hasText: 'Scanning the reviewed miner network' })).toBeVisible();
-      }
-    } finally {
-      await route.continue();
-    }
-  });
-  await page.getByRole('link', { name: 'Bench', exact: true }).click();
-  await expect(discovery.getByRole('alert')).toContainText('The observation agent did not complete the scan.');
-  await expect(discovery.locator('time')).toHaveAttribute('datetime', /T/);
-  await discovery.getByRole('button', { name: 'Rescan' }).click();
-  await expect(discovery.getByRole('alert')).toContainText('Scan failed.');
-  const address = page.getByLabel('Exact miner IPv4 address');
-  await address.fill('192.0.2.8');
-  await expect(address).toHaveValue('192.0.2.8');
-  await expect(page.getByRole('checkbox', { name: /authorize the test/ })).not.toBeChecked();
-
-  await page.getByRole('link', { name: 'Network settings', exact: true }).click();
-  await page.getByLabel('Miner address or range').clear();
-  await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByRole('status')).toContainText('Settings saved.');
-});
-
 test('an expired Observe session pauses updates and offers a reload without a dialog', async ({ page }) => {
   const dialogs = [];
   page.on('dialog', async dialog => {

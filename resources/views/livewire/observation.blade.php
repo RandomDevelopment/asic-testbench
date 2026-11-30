@@ -11,14 +11,18 @@
         @if($discoveryDisabled !== null)
             <p role="status">Discovery is disabled. {{ $discoveryDisabled }}</p>
         @else
-            <button type="button" wire:click="discover(true)" wire:loading.attr="disabled" wire:target="discover">Rescan</button>
-            <p role="status" wire:loading wire:target="discover">Scanning the reviewed miner network…</p>
-            <div wire:loading.remove wire:target="discover">
-                @if($discoveryScan === null)
+            @php($scanning = ($discoveryScan['deadline'] ?? null) !== null)
+            <button type="button" wire:click="discover(true)" wire:loading.attr="disabled" wire:target="discover" @disabled($scanning)>Rescan</button>
+            <div @if($scanning) wire:poll.2s.visible @endif>
+                @if($scanning)
+                    <p role="status">Scanning the reviewed miner network…</p>
+                @elseif($discoveryScan === null)
                     <p role="status">Waiting to scan the reviewed network.</p>
                 @else
-                    @php($scannedAt = \Illuminate\Support\Carbon::createFromTimestamp($discoveryScan['at'], $site->timezone ?? 'UTC'))
-                    <p>Last scanned <time datetime="{{ $scannedAt->toIso8601String() }}">{{ $scannedAt->format('Y-m-d H:i:s T') }}</time>.</p>
+                    @if($discoveryScan['at'] !== null)
+                        @php($scannedAt = \Illuminate\Support\Carbon::createFromTimestamp($discoveryScan['at'], $site->timezone ?? 'UTC'))
+                        <p>Last scanned <time datetime="{{ $scannedAt->toIso8601String() }}">{{ $scannedAt->format('Y-m-d H:i:s T') }}</time>.</p>
+                    @endif
                     @if($discoveryScan['error'] !== null)
                         <p role="alert">Scan failed. {{ $discoveryScan['error'] }}</p>
                     @elseif(! in_array(true, array_column($discoveryScan['miners'], 'reachable'), true))

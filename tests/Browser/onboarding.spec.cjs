@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-test('first-run setup survives a new browser session and launches Bench with discovery', async ({ page, browser }) => {
+test('first-run setup validates, survives a new browser session, and locks after launch', async ({ page, browser }) => {
   const continueSetup = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.goto('/bench');
   await expect(page).toHaveURL(/\/onboarding$/);

@@ -6,6 +6,7 @@ use App\Domain\DestinationDenied;
 use App\Domain\DestinationPolicy;
 use App\Domain\DestinationPurpose;
 use App\Domain\DiscoveryScope;
+use App\Domain\StockFirmwareDetection;
 use App\Infrastructure\ApplianceNetwork;
 use Closure;
 use RuntimeException;
@@ -50,6 +51,7 @@ final class MinerDiscovery
         $deadline = self::clock() + 18000;
         $miners = [];
         $admitted = 0;
+        $networkFailures = 0;
         foreach (array_chunk($targets, 64) as $addresses) {
             $networks = VnishBenchConfig::networks();
             $denied = VnishBenchConfig::deniedNetworks();
@@ -58,10 +60,13 @@ final class MinerDiscovery
             }
             $policy = new DestinationPolicy([['purpose' => DestinationPurpose::MinerRead, 'host' => null, 'networks' => $networks,
                 'scheme' => 'http', 'port' => 80, 'timeout_ms' => 1200, 'max_response_bytes' => 16384]], $denied);
-            $miners += $this->probe($addresses, $policy, $deadline, $log, $admitted);
+            $miners += $this->probe($addresses, $policy, $deadline, $log, $admitted, $networkFailures);
         }
         if ($admitted === 0) {
             throw new RuntimeException('no_admitted_addresses');
+        }
+        if ($networkFailures === $admitted * count(self::PATHS)) {
+            throw new RuntimeException('network_unreachable');
         }
 
         return array_values($miners);
@@ -70,7 +75,7 @@ final class MinerDiscovery
     /** @param list<string> $addresses
      * @return array<string, array<string, string|null>>
      */
-    private function probe(array $addresses, DestinationPolicy $policy, int $deadline, Closure $log, int &$admitted): array
+    private function probe(array $addresses, DestinationPolicy $policy, int $deadline, Closure $log, int &$admitted, int &$networkFailures): array
     {
         $multi = curl_multi_init();
         $requests = [];
@@ -112,8 +117,13 @@ final class MinerDiscovery
                         $status = 0;
                         $body = '';
                     }
+                    $errno = curl_getinfo($handle, CURLINFO_OS_ERRNO);
+                    // Linux ENETDOWN, ENETUNREACH and ENETRESET. Per-host failures are not subnet failures.
+                    if ($message['result'] === CURLE_COULDNT_CONNECT && in_array($errno, [100, 101, 102], true)) {
+                        $networkFailures++;
+                    }
                     $log('response', ['address' => $address, 'endpoint' => self::PATHS[$firmware], 'http_status' => $status, 'bytes' => strlen($body),
-                        'transport_code' => $message['result'], 'elapsed_ms' => self::clock() - $started]);
+                        'transport_code' => $message['result'], 'os_error' => $errno, 'elapsed_ms' => self::clock() - $started]);
                     if ($status === 200 && ($miner = self::parse($address, $firmware, $body)) !== null) {
                         $results[$address][$firmware] = $miner;
                     }
@@ -153,11 +163,13 @@ final class MinerDiscovery
         } elseif ($firmware === 'stock') {
             $model = self::text($data['minertype'] ?? null);
             $version = self::text($data['system_filesystem_version'] ?? null);
-            $family = strtolower(self::text($data['fw_name'] ?? null) ?? '');
             $mac = self::mac($data['macaddr'] ?? null);
+            $identity = StockFirmwareDetection::classify($body, 'bitmain-system-info');
+            // Stock system-info replies can omit the manufacturer and firmware name.
+            $productOnly = $identity['confidence'] === 'unknown' && $identity['warnings'] === []
+                && $identity['fields']['make']['value'] === null && in_array('bitmain_product_version', $identity['signatures'], true);
             if ($model === null || ! preg_match('/^Antminer [A-Z0-9]/i', $model) || $mac === null
-                || ! in_array($family, ['', 'bitmain', 'bitmain stock', 'stock'], true) || $version === null
-                || preg_match('/vnish|megaminer|braiins|luxos/i', $version.' '.(self::text($data['build_name'] ?? null) ?? ''))) {
+                || $version === null || ($identity['family'] !== 'stock' && ! $productOnly)) {
                 return null;
             }
             $firmware = 'Stock';

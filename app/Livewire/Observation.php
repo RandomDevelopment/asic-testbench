@@ -49,7 +49,7 @@ class Observation extends Component
     public function discover(BenchDiscovery $discovery, OperatorSetup $setup, bool $force = false): void
     {
         abort_if($setup->pending(), 403);
-        $discovery->scan($this->actor(), $setup->control()->first(), $force);
+        $discovery->requestScan($this->actor(), $setup->control()->first(), $force);
     }
 
     public function selectDiscovered(string $address, BenchDiscovery $discovery, OperatorSetup $setup): void
@@ -59,7 +59,7 @@ class Observation extends Component
         Gate::forUser($actor)->authorize('discovery');
         $control = $setup->control()->first();
         $scan = $discovery->disabled($control->miner_scope) === null ? $discovery->latest($control) : null;
-        if ($scan === null || ! ($scan['miners'][$address]['reachable'] ?? false)) {
+        if ($scan === null || ($scan['deadline'] ?? null) !== null || ! ($scan['miners'][$address]['reachable'] ?? false)) {
             $this->addError('address', 'The miner is no longer in the current results. Rescan or enter its IPv4 address manually.');
 
             return;

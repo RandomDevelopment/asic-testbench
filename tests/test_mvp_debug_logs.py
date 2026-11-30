@@ -73,7 +73,13 @@ class DebugLogsTest(unittest.TestCase):
                     self.assertTrue(kwargs['include_stderr'])
                     role = command[-1]
                     self.assertIn(role, roles)
-                    return (f'{role} marker\nexport RANDOM_ENV=environment-value-fixture\n'
+                    scan_logs = []
+                    if role == 'observation-agent':
+                        self.assertGreaterEqual(limit, 2 * debug_logs.MIB)
+                        scan_logs = [f'discovery probe {i}\n' for i in range(4096)]
+                        tail = int(next(arg.removeprefix('--tail=') for arg in command if arg.startswith('--tail=')))
+                        scan_logs = scan_logs[-tail:]
+                    return (''.join(scan_logs) + f'{role} marker\nexport RANDOM_ENV=environment-value-fixture\n'
                             f'key seen as {quote(app_key, safe="")}\nformatted {escaped_key}\n'
                             f'unlabeled bench diagnostic line {vnish_pw} and {pool_secret}\n'
                             '{"password":"quoted multi word secret"}\nhttps://user:url-secret@fixture.invalid/\n'
@@ -99,6 +105,8 @@ class DebugLogsTest(unittest.TestCase):
             self.assertIn('testbench-update.service marker', contents['journal/units.log'])
             for role in roles:
                 self.assertIn(f'{role} marker', contents[f'compose/{role}.log'])
+            self.assertIn('discovery probe 0\n', contents['compose/observation-agent.log'])
+            self.assertIn('discovery probe 4095\n', contents['compose/observation-agent.log'])
             self.assertIn('Laravel marker', contents['laravel.log'])
             self.assertEqual(json.loads(contents['update-status.json'])['state'], 'download_failed')
             self.assertEqual(json.loads(contents['version.json'])['configured_images'], {'web': image_id})
