@@ -93,6 +93,12 @@ testbench_fail(http_t *http, int code)
   return (-1);
 }
 
+static int
+testbench_ipp_response(http_t *http, int status)
+{
+  return (status == 100 || status == 200 ? 0 : testbench_fail(http, EPROTO));
+}
+
 http_t *
 httpCreateTestbenchPrinter(const char *queue, const char *uri)
 {

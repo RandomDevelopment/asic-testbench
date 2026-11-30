@@ -45,7 +45,7 @@ def kit(output):
 
 
 def release(image, output, revision, sequence, source=ROOT, *, observation_image=None, proxy_image=None):
-    from update import canonical, normalized_oci, verify_manifest
+    from update import HOST_ADMISSION, canonical, normalized_oci, verify_manifest
     from build import inspect_payload
     from feed import MAX_PACKAGE, MAX_UNPACKED, ASSET_NAME, require
 
@@ -83,7 +83,8 @@ def release(image, output, revision, sequence, source=ROOT, *, observation_image
         digests[role] = normalized_oci(path).removeprefix('sha256:')
         inspect_payload(path)
     manifest_data = {
-        'schema_version': 2 if observation_image is not None else 1,
+        'schema_version': 3,
+        'host_admission': HOST_ADMISSION,
         'source_sha': revision,
         'sequence': sequence,
         'version': version,

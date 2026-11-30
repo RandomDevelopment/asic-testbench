@@ -12,8 +12,9 @@ import tempfile
 import time
 
 
-def require_supported_bridge(root):
-    if not (root / 'etc/systemd/system/multi-user.target.wants/testbench-cups-sync.path').exists():
+def require_supported_bridge(root, instance):
+    if not ((root / 'etc/systemd/system/multi-user.target.wants/testbench-cups-sync.path').exists()
+            or (instance / 'printer-bridge').exists()):
         return
     status = root / 'var/lib/dpkg/status'
     installed = status.read_text() if status.is_file() else ''
@@ -46,7 +47,7 @@ def kit_source(root, name):
 def install_files(source, root, instance):
     if not all((instance / name).is_file() for name in ('instance.env', 'compose.json', 'update-status.json')):
         raise ValueError('Existing initialized appliance instance required')
-    require_supported_bridge(root)
+    require_supported_bridge(root, instance)
     expected = json.loads((source / 'checksums.json').read_bytes())
     files = FILES | POLICY_FILES
     if set(expected) != set(files):

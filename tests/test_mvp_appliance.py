@@ -557,6 +557,7 @@ class AppliancePackageTest(unittest.TestCase):
             # Rebinding an existing queue name (including different capitalization) or colliding case keys is blocked.
             for conflict_cfg in (
                 {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.30:631/ipp/print', 'HP_2': 'ipp://192.0.2.21:631/ipp/print'}},
+                {'queues': {'hp_deskjet_2700': 'ipp://192.0.2.20:631/ipp/print', 'HP_2': 'ipp://192.0.2.21:631/ipp/print'}},
                 {'queues': {'hp_deskjet_2700': 'ipp://192.0.2.30:631/ipp/print', 'HP_2': 'ipp://192.0.2.21:631/ipp/print'}},
                 {'queues': {'HP_DeskJet_2700': 'ipp://192.0.2.20:631/ipp/print', 'hp_deskjet_2700': 'ipp://192.0.2.30:631/ipp/print'}},
             ):

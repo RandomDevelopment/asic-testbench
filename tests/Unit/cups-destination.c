@@ -123,6 +123,22 @@ int main(void)
     assert(inet_pton(AF_INET, "192.168.20.11", &connected.sin_addr) == 1);
     assert(!testbench_peer(printer));
     assert(testbench_fail(printer, EACCES) == -1 && closes == 1 && printer->error == EACCES);
+    assert(testbench_ipp_response(printer, 100) == 0);
+    assert(testbench_ipp_response(printer, 200) == 0);
+    for (int response = 201; response <= 204; response++)
+    {
+        unsigned posts = 0;
+        unsigned prior_closes = closes;
+        printer->status = response;
+        /* The CUPS request loop exits on HTTP_STATUS_ERROR. */
+        do
+        {
+            posts++;
+            testbench_ipp_response(printer, response);
+        }
+        while (posts < 2 && printer->status != HTTP_STATUS_ERROR);
+        assert(posts == 1 && closes == prior_closes + 1 && printer->error == EPROTO);
+    }
     now_ms = 120;
     assert(!testbench_timeout(printer, NULL));
     assert(ftruncate(grant_fd, 0) == 0);

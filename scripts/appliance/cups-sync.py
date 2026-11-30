@@ -443,24 +443,6 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH, *, boot=False):
             continue
 
         queue, target_uri = entries[0]
-        try:
-            if lower_key not in bound_targets or bound_targets[lower_key] == target_uri:
-                validate_entry(queue, target_uri, grants)
-        except BridgeError as error:
-            if lower_key in active_queues and not revoke_queues([lower_key], active_queues):
-                revocation_failed = True
-                code = 'cups_revoke_failed'
-            else:
-                code = str(error)
-            first_error = first_error or code
-            had_error = True
-            queue_statuses[queue] = {
-                'state': 'error',
-                'target_uri': target_uri if isinstance(target_uri, str) else None,
-                'error': code,
-            }
-            continue
-
         if lower_key in bound_targets and (bound_targets[lower_key] != target_uri
                                             or (lower_key in active_queues and active_queues[lower_key] != queue)):
             if lower_key in active_queues:
@@ -475,6 +457,23 @@ def sync(config_path, status_path, env_path=DEFAULT_ENV_PATH, *, boot=False):
             queue_statuses[queue] = {
                 'state': 'error',
                 'target_uri': bound_targets[lower_key],
+                'error': code,
+            }
+            continue
+
+        try:
+            validate_entry(queue, target_uri, grants)
+        except BridgeError as error:
+            if lower_key in active_queues and not revoke_queues([lower_key], active_queues):
+                revocation_failed = True
+                code = 'cups_revoke_failed'
+            else:
+                code = str(error)
+            first_error = first_error or code
+            had_error = True
+            queue_statuses[queue] = {
+                'state': 'error',
+                'target_uri': target_uri if isinstance(target_uri, str) else None,
                 'error': code,
             }
             continue

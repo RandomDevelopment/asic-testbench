@@ -85,20 +85,19 @@
      http_set_timeout(http->fd, http->timeout_value);
  
    http->hostaddr = &(addr->addr);
-@@ -2882,6 +2907,12 @@
+@@ -2882,6 +2907,11 @@
  
      http->version = (http_version_t)(major * 100 + minor);
      *status       = http->status = (http_status_t)intstatus;
-+    if (http->testbench_uri[0] && intstatus != 100 && (intstatus < 200 || intstatus >= 300))
++    if (http->testbench_uri[0] && testbench_ipp_response(http, intstatus))
 +    {
-+      testbench_fail(http, EPROTO);
 +      *status = HTTP_STATUS_ERROR;
 +      return (0);
 +    }
    }
    else if ((value = strchr(line, ':')) != NULL)
    {
-@@ -2917,6 +2948,13 @@
+@@ -2917,6 +2947,13 @@
      }
      else if ((field = httpFieldValue(line)) != HTTP_FIELD_UNKNOWN)
      {
@@ -112,7 +111,7 @@
        http_add_field(http, field, value, 1);
  
        if (field == HTTP_FIELD_AUTHENTICATION_INFO)
-@@ -3021,6 +3059,18 @@
+@@ -3021,6 +3058,18 @@
  
  
    DEBUG_printf(("4_httpWait(http=%p, msec=%d, usessl=%d)", (void *)http, msec, usessl));
@@ -131,7 +130,7 @@
  
    if (http->fd < 0)
    {
-@@ -4140,6 +4190,14 @@
+@@ -4140,6 +4189,14 @@
  
  
    DEBUG_printf(("7http_read(http=%p, buffer=%p, length=" CUPS_LLFMT ")", (void *)http, (void *)buffer, CUPS_LLCAST length));
@@ -146,7 +145,7 @@
  
    if (!http->blocking || http->timeout_value > 0.0)
    {
-@@ -4206,6 +4264,14 @@
+@@ -4206,6 +4263,14 @@
      }
    }
    while (bytes < 0);
@@ -161,7 +160,7 @@
  
    DEBUG_printf(("8http_read: Read " CUPS_LLFMT " bytes into buffer.", CUPS_LLCAST bytes));
  #ifdef DEBUG
-@@ -4367,6 +4433,23 @@
+@@ -4367,6 +4432,23 @@
    if (http == NULL || uri == NULL)
      return (-1);
  
@@ -185,7 +184,7 @@
   /*
    * Set the User-Agent field if it isn't already...
    */
-@@ -4722,6 +4805,13 @@
+@@ -4722,6 +4804,13 @@
  
    while (length > 0)
    {
