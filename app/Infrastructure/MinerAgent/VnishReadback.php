@@ -71,8 +71,8 @@ final class VnishReadback
         return ($network['ip'] ?? null) === $address && ($expected['address'] ?? null) === $address &&
             $mac !== null && $mac === ($expected['mac'] ?? null) &&
             self::model($info['model'] ?? null) === ($expected['model'] ?? null) &&
-            ($info['platform'] ?? null) === ($expected['board'] ?? null) &&
-            ($info['fw_version'] ?? null) === ($expected['version'] ?? null) &&
+            self::identifier($info['platform'] ?? null) === ($expected['board'] ?? null) &&
+            self::identifier($info['fw_version'] ?? null) === ($expected['version'] ?? null) &&
             ($serial === null || $serial === ($expected['serial'] ?? null));
     }
 
@@ -90,6 +90,8 @@ final class VnishReadback
 
     public static function mac(mixed $value): ?string
     {
+        $value = self::identifier($value);
+
         return is_string($value) && preg_match('/^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/iD', $value) &&
             $value !== '00:00:00:00:00:00' && (hexdec(substr($value, 0, 2)) & 1) === 0 ? strtolower($value) : null;
     }

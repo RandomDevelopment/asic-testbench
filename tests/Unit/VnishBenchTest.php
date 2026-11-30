@@ -117,7 +117,7 @@ class VnishBenchTest extends TestCase
             self::assertSame(['bench-operator', 'stock-test-password'], $digest);
             self::assertNull($token);
 
-            return ['minertype' => 'Antminer S19j Pro', 'system_filesystem_version' => 'FR-1.12(251009-S19jPro)',
+            return ['minertype' => 'Bitmain Antminer S19j Pro', 'system_filesystem_version' => 'FR-1.12(251009-S19jPro)',
                 'macaddr' => '02:D8:47:2B:0A:DE', 'serinum' => 'stock-serial', 'platform' => 'xil'];
         });
         $this->networkEnvironment['BITMAIN_BENCH_USERNAME'] = getenv('BITMAIN_BENCH_USERNAME');
@@ -127,7 +127,7 @@ class VnishBenchTest extends TestCase
         $result = $agent->execute(['operation' => 'identify', 'address' => '192.168.20.10',
             'deadline_ms' => (int) floor(microtime(true) * 1000) + 20000], '');
 
-        self::assertSame(['address' => '192.168.20.10', 'supported' => false, 'label' => 'Antminer S19j Pro', 'family' => 'Bitmain stock',
+        self::assertSame(['address' => '192.168.20.10', 'supported' => false, 'label' => 'Bitmain Antminer S19j Pro', 'family' => 'Bitmain stock',
             'brand' => null, 'version' => 'FR-1.12(251009-S19jPro)', 'model' => 's19jpro', 'serial' => 'STOCK-SERIAL',
             'mac' => '02:d8:47:2b:0a:de', 'board' => 'xil'], $result['identity']);
     }
@@ -246,6 +246,7 @@ class VnishBenchTest extends TestCase
     public function test_pool_and_misc_writes_are_typed_and_verified_before_resuming(): void
     {
         $info = $this->info();
+        $info['fw_version'] = ' 1.3.6 ';
         $model = $this->model();
         $identity = VnishReadback::identity('192.168.20.10', $info, $model);
         $settings = ['pools' => [], 'misc' => ['ignore_broken_sensors' => false, 'automatic_pause_on_boot' => true]];

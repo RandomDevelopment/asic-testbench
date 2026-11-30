@@ -122,8 +122,7 @@ final class StockFirmwareDetection
 
     private static function model(string $name): string
     {
-        $model = strtolower(trim($name));
-        $model = str_starts_with($model, 'bitmain ') ? substr($model, 8) : $model;
+        $model = strtolower($name);
         $model = str_starts_with($model, 'antminer ') ? substr($model, 9) : $model;
 
         return match ($model) {

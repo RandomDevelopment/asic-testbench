@@ -117,6 +117,7 @@ final class MinerIdentification
         if ($label === null || preg_match('/^(?:bitmain )?antminer [a-z0-9]/i', $label) !== 1 || $version === null || $mac === null) {
             return null;
         }
+        $data['minertype'] = preg_replace('/^bitmain /i', '', $label);
         $classification = StockFirmwareDetection::inspect(CanonicalJson::encode($data), 'bitmain-system-info');
         if ($classification['confidence'] === 'conflicting' || $classification['warnings'] !== [] ||
             in_array('aftermarket_label', $classification['signatures'], true) ||
