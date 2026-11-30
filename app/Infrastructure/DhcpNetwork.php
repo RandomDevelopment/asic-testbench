@@ -4,7 +4,7 @@ namespace App\Infrastructure;
 
 final class DhcpNetwork
 {
-    public function scope(string $directory): string
+    public function scope(string $directory, int $minimumPrefix = 24): string
     {
         if ($directory === '' || ! is_dir($directory) || ! is_readable($directory)) {
             return '';
@@ -32,7 +32,7 @@ final class DhcpNetwork
             $ip = (int) ip2long($address[1]);
             $netmask = (int) ip2long($mask[1]);
             $bits = str_pad(decbin($netmask), 32, '0', STR_PAD_LEFT);
-            if (preg_match('/^1{24,32}0*$/D', $bits) !== 1 || $ip < 0x01000000
+            if (preg_match('/^1+0*$/D', $bits) !== 1 || substr_count($bits, '1') < $minimumPrefix || $ip < 0x01000000
                 || ($ip >> 24) === 127 || ($ip & 0xFFFF0000) === 0xA9FE0000 || $ip >= 0xE0000000) {
                 return '';
             }

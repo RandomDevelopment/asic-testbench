@@ -59,7 +59,8 @@ class OperatorSetupController
         return view('operator-setup', [
             'settings' => $settings, 'settingsRevision' => $control->settings_revision, 'expectedSite' => $control->bench_site_id, 'step' => $step, 'steps' => OperatorSetup::STEPS, 'sections' => OperatorSetup::SETTINGS,
             'draft' => $draft, 'values' => ($draft[$step] ?? []) + $defaults, 'sites' => $sites, 'slots' => $slots,
-            'dhcp' => $setup->dhcpScope(), 'printerAvailable' => DirectIpp::enabled(), 'updatePreferencesAvailable' => $updates->available(),
+            'dhcp' => $setup->dhcpScope(), 'connectedScope' => $setup->connectedScope(),
+            'printerAvailable' => DirectIpp::enabled(), 'updatePreferencesAvailable' => $updates->available(),
             'benchConfigAvailable' => $benchConfig->available(), 'benchConfig' => $benchConfig->status(),
             'printerBridgeAvailable' => $printerBridge->available(),
             'profiles' => DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')->select('profile_versions.id', 'profiles.name', 'profile_versions.version')->orderBy('profiles.name')->orderByDesc('profile_versions.version')->get()->keyBy('id'),

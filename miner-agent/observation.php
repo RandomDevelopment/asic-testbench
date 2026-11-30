@@ -1,14 +1,17 @@
 <?php
 
 use App\Domain\CanonicalJson;
+use App\Domain\DiscoveryScope;
+use App\Infrastructure\MinerAgent\MinerDiscovery;
 use App\Infrastructure\MinerAgent\S21Observation;
 use App\Infrastructure\MinerAgent\VnishBench;
 use App\Infrastructure\MinerAgent\VnishBenchConfig;
 
-foreach (['DestinationDenied', 'DestinationPurpose', 'DestinationAdmission', 'DestinationPolicy', 'CanonicalJson'] as $class) {
+foreach (['DestinationDenied', 'DestinationPurpose', 'DestinationAdmission', 'DestinationPolicy', 'CanonicalJson', 'DiscoveryScope'] as $class) {
     require __DIR__.'/../app/Domain/'.$class.'.php';
 }
-foreach (['S21Observation', 'VnishReadback', 'VnishBenchConfig', 'VnishHttp', 'VnishBench'] as $class) {
+require __DIR__.'/../app/Infrastructure/ApplianceNetwork.php';
+foreach (['S21Observation', 'VnishReadback', 'VnishBenchConfig', 'VnishHttp', 'VnishBench', 'MinerDiscovery'] as $class) {
     require __DIR__.'/../app/Infrastructure/MinerAgent/'.$class.'.php';
 }
 header('Content-Type: application/json');
@@ -19,6 +22,33 @@ try {
         throw new RuntimeException;
     }
     $path = $_SERVER['REQUEST_URI'] ?? '';
+    if ($path === '/v1/discover') {
+        $run = $_SERVER['HTTP_X_TESTBENCH_RUN'] ?? '';
+        $body = file_get_contents('php://input', length: 257);
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || ($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json'
+            || ! preg_match('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D', $run) || ! is_string($body) || strlen($body) > 256
+            || ! hash_equals(hash_hmac('sha256', "discover-v1\n".$run."\n".$body, $configured), $_SERVER['HTTP_X_TESTBENCH_SIGNATURE'] ?? '')) {
+            throw new RuntimeException;
+        }
+        $log = static fn (string $action, array $detail) => error_log(json_encode(['at' => gmdate(DATE_ATOM), 'run_id' => $run, 'discovery_action' => $action] + $detail, JSON_THROW_ON_ERROR));
+        try {
+            $input = CanonicalJson::decode($body);
+            if (! is_array($input) || array_keys($input) !== ['scope'] || ! is_string($input['scope'])) {
+                throw new RuntimeException('invalid_scope');
+            }
+            $data = (new MinerDiscovery)->scan(new DiscoveryScope($input['scope'], 1000), $log);
+            $response = ['miners' => $data, 'error' => null];
+        } catch (Throwable $failure) {
+            $code = $failure->getMessage();
+            $error = $failure instanceof RuntimeException && preg_match('/^[a-z_]{1,48}$/D', $code) ? $code : 'probe_failed';
+            $log('scan failed', ['error_code' => $error]);
+            http_response_code(422);
+            $response = ['miners' => [], 'error' => $error];
+        }
+        echo json_encode($response, JSON_THROW_ON_ERROR);
+
+        return;
+    }
     if ($path === '/v1/bench') {
         $run = $_SERVER['HTTP_X_TESTBENCH_RUN'] ?? '';
         $body = file_get_contents('php://input', length: 8193);

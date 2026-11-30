@@ -15,6 +15,18 @@ final class VnishHttp
      */
     public static function exchange(DestinationAdmission $admission, string $path, Closure $clock, int $connectMs, ?string $payload = null, array $headers = [], ?int $sampleMs = null): array
     {
+        [$request, $finish] = self::prepare($admission, $path, $clock, $connectMs, $payload, $headers, $sampleMs);
+        curl_exec($request);
+
+        return $finish(curl_errno($request));
+    }
+
+    /**
+     * @param  list<string>  $headers
+     * @return array{CurlHandle, Closure(int): array{status: int, body: string}}
+     */
+    public static function prepare(DestinationAdmission $admission, string $path, Closure $clock, int $connectMs, ?string $payload = null, array $headers = [], ?int $sampleMs = null): array
+    {
         $websocket = $admission->scheme === 'ws';
         $remaining = $admission->remainingMs($clock());
         $request = curl_init($admission->scheme.'://'.$admission->host.':'.$admission->port.$path);
@@ -49,23 +61,26 @@ final class VnishHttp
         if (! curl_setopt_array($request, $options)) {
             throw new DestinationDenied;
         }
-        $success = curl_exec($request);
-        $status = curl_getinfo($request, CURLINFO_RESPONSE_CODE);
-        if ($success === false && curl_errno($request) === CURLE_ABORTED_BY_CALLBACK) {
-            throw new DestinationDenied;
-        }
-        if ($success === false && ! ($websocket && $status === 101 && curl_errno($request) === CURLE_OPERATION_TIMEDOUT)) {
-            return ['status' => 0, 'body' => ''];
-        }
-        if (! $checkedPeer) {
-            throw new DestinationDenied;
-        }
-        $admission->remainingMs($clock());
-        if (($websocket && $status === 101) || ($status >= 200 && $status < 300)) {
-            $admission->assertResponse($websocket ? 200 : $status, $bytes, $clock());
-        }
+        $finish = static function (int $error) use ($request, $admission, $clock, $websocket, &$body, &$bytes, &$checkedPeer): array {
+            $status = curl_getinfo($request, CURLINFO_RESPONSE_CODE);
+            if ($error === CURLE_ABORTED_BY_CALLBACK) {
+                throw new DestinationDenied;
+            }
+            if ($error !== CURLE_OK && ! ($websocket && $status === 101 && $error === CURLE_OPERATION_TIMEDOUT)) {
+                return ['status' => 0, 'body' => ''];
+            }
+            if (! $checkedPeer) {
+                throw new DestinationDenied;
+            }
+            $admission->remainingMs($clock());
+            if (($websocket && $status === 101) || ($status >= 200 && $status < 300)) {
+                $admission->assertResponse($websocket ? 200 : $status, $bytes, $clock());
+            }
 
-        return ['status' => $status, 'body' => $body];
+            return ['status' => $status, 'body' => $body];
+        };
+
+        return [$request, $finish];
     }
 
     /** @return array<int, mixed> */
