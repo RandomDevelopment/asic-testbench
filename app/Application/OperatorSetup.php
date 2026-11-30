@@ -122,6 +122,9 @@ class OperatorSetup
             $protect = $step === 'access' && $actor->getAttribute('appliance_local');
             unset($input['slot_renames']);
             $values = $this->validate($step, $input, $protect);
+            abort_if($editing && $step === 'updates'
+                && array_key_exists('automatic', $draft['updates'])
+                && ! array_key_exists('automatic', $values), 409, 'Update preferences are unavailable. Reset setup or try again when they are available.');
             $protect = $protect && $values['access'] === 'protected';
             if ($protect) {
                 app(Accounts::class)->protectAppliance($actor, $values['email'], $values['password']);

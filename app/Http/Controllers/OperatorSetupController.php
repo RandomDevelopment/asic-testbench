@@ -39,6 +39,10 @@ class OperatorSetupController
             abort(409, 'Bench settings changed. Reload before editing again.');
         }
         $draft = $setup->draft($control);
+        if (! $settings && isset($oldInput['revision']) && $oldInput['revision'] !== $draft['revision']) {
+            $request->session()->forget(['_old_input', 'errors']);
+            abort(409, 'Setup changed. Reload to continue.');
+        }
         $steps = array_keys(OperatorSetup::STEPS);
         if ($settings) {
             $step ??= 'site';

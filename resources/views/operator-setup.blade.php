@@ -111,14 +111,17 @@
                 <p>Enter one physical slot per line.</p>
                 @break
             @case('profile')
+                @php($selectedProfile = old('profile_version', $values['profile_version']))
                 <label for="profile_version">Default test profile</label>
                 <select id="profile_version" name="profile_version">
                     <option value="">{{ filled($currentProfileId) ? 'Keep current profile' : 'Choose later' }}</option>
                     @foreach($profiles as $profile)
-                        <option value="{{ $profile->id }}" @selected(old('profile_version', $values['profile_version']) === $profile->id)>{{ $profile->name }} version {{ $profile->version }}</option>
+                        <option value="{{ $profile->id }}" @selected($selectedProfile === $profile->id)>{{ $profile->name }} version {{ $profile->version }}</option>
                     @endforeach
-                    @foreach(array_diff(config('profiles.names'), $profiles->pluck('name')->all()) as $preset)
-                        <option value="preset:{{ $preset }}" @selected(old('profile_version', $values['profile_version']) === 'preset:'.$preset)>{{ $preset }} defaults</option>
+                    @foreach(config('profiles.names') as $preset)
+                        @if(! $profiles->contains('name', $preset) || $selectedProfile === 'preset:'.$preset)
+                            <option value="preset:{{ $preset }}" @selected($selectedProfile === 'preset:'.$preset)>{{ $preset }} defaults</option>
+                        @endif
                     @endforeach
                 </select>
                 <p>Bench observations record diagnostics. The profile is saved for profile-based testing.</p>
