@@ -1,4 +1,14 @@
 document.addEventListener('alpine:init', () => {
+    function formatZone(timeZone, timeZoneName) {
+        try {
+            return new Intl.DateTimeFormat('en', { timeZone, timeZoneName });
+        } catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+            // The appliance's timezone database can be newer than the browser's.
+            return null;
+        }
+    }
+
     Alpine.data('siteTimezone', (detectBrowser, error) => ({
         zones: [],
         matches: [],
@@ -13,7 +23,13 @@ document.addEventListener('alpine:init', () => {
             this.zones = Array.from(this.$refs.selection.options, option => ({ id: option.value }));
             if (detectBrowser) {
                 const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                if (this.zones.some(zone => zone.id === detected)) this.browserDefault = detected;
+                if (this.zones.some(zone => zone.id === detected)) {
+                    this.browserDefault = detected;
+                } else if (detected) {
+                    const alias = formatZone(detected)?.resolvedOptions().timeZone;
+                    const match = alias && this.zones.find(zone => formatZone(zone.id)?.resolvedOptions().timeZone === alias);
+                    this.browserDefault = match?.id ?? 'UTC';
+                }
             }
 
             const selection = this.$refs.selection;
@@ -41,18 +57,12 @@ document.addEventListener('alpine:init', () => {
             const term = this.editing ? this.query.trim().replaceAll('_', ' ').toLowerCase() : '';
             for (const zone of this.zones) {
                 if (zone.label !== undefined) continue;
-                try {
-                    const format = new Intl.DateTimeFormat('en', { timeZone: zone.id, timeZoneName: 'longGeneric' });
-                    zone.label = format.formatToParts().find(part => part.type === 'timeZoneName')?.value ?? '';
-                } catch (error) {
-                    if (!(error instanceof RangeError)) throw error;
-                    // The appliance's timezone database can be newer than the browser's.
-                    zone.label = '';
-                }
+                const format = formatZone(zone.id, 'longGeneric') ?? formatZone(zone.id, 'long');
+                zone.label = format?.formatToParts().find(part => part.type === 'timeZoneName')?.value ?? '';
             }
             this.matches = this.zones.filter(zone => `${zone.id.replaceAll('_', ' ')} ${zone.label}`.toLowerCase().includes(term));
             if (term) {
-                const exactLabel = zone => zone.label.toLowerCase().replace(/ time$/, '') === term;
+                const exactLabel = zone => zone.label.toLowerCase().replace(/(?: standard| daylight)? time$/, '') === term;
                 this.matches.sort((left, right) => Number(exactLabel(right)) - Number(exactLabel(left)));
             }
         },

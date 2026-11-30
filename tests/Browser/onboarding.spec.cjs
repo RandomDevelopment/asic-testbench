@@ -1,12 +1,13 @@
 const { test, expect } = require('@playwright/test');
 
-test.use({ timezoneId: 'America/Denver' });
+test.use({ timezoneId: 'Asia/Kolkata' });
 
 test('the site timezone picker searches offline and saves a selection across browser sessions', async ({ page, browser }) => {
   const continueSetup = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.goto('/bench');
   await expect(page).toHaveURL(/\/onboarding$/);
   const restarted = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const freshPage = await restarted.newPage();
   try {
     await expect(page.getByRole('heading', { name: 'First-run setup' })).toBeVisible();
     await expect(page.getByText(/Open access gives anyone/)).toBeVisible();
@@ -17,7 +18,7 @@ test('the site timezone picker searches offline and saves a selection across bro
     if (await page.getByLabel('Existing site').count()) {
       await page.getByLabel('Existing site').selectOption('');
     }
-    await expect(timezone).toHaveValue('America/Denver');
+    await expect(timezone).toHaveValue('Asia/Kolkata');
     const siteName = page.getByLabel('Site name');
     await siteName.fill('Onboarding bench');
     await siteName.press('Tab');
@@ -28,14 +29,13 @@ test('the site timezone picker searches offline and saves a selection across bro
     await continueSetup();
     await expect(timezone).toHaveAttribute('aria-invalid', 'true');
 
-    const freshPage = await restarted.newPage();
     await freshPage.addInitScript(() => {
-      Intl.DateTimeFormat.prototype.resolvedOptions = () => ({ timeZone: '+05:00' });
+      Intl.DateTimeFormat.prototype.resolvedOptions = () => ({ timeZone: 'Invalid/Timezone' });
     });
     await freshPage.goto('/bench');
-    await expect(freshPage.getByRole('heading', { name: 'Site and timezone' })).toBeVisible();
-    if (await freshPage.getByLabel('Existing site').count()) {
-      await freshPage.getByLabel('Existing site').selectOption('');
+    const existingSite = freshPage.getByLabel('Existing site');
+    if (await existingSite.count()) {
+      await existingSite.selectOption('');
     }
     await expect(freshPage.getByRole('combobox', { name: 'Site timezone' })).toHaveValue('UTC');
 
@@ -48,7 +48,7 @@ test('the site timezone picker searches offline and saves a selection across bro
       await expect(options.getByRole('option', { name: /Asia\/Tokyo/ })).toHaveCount(0);
     }
     await timezone.press('Escape');
-    await expect(timezone).toHaveValue('America/Denver');
+    await expect(timezone).toHaveValue('Asia/Kolkata');
     await expect(timezone).toHaveAttribute('aria-expanded', 'false');
     await timezone.fill('utc');
     await options.getByRole('option', { name: /^UTC\b/ }).click();
@@ -65,14 +65,13 @@ test('the site timezone picker searches offline and saves a selection across bro
     await expect(freshPage.getByRole('heading', { name: 'Miner network' })).toBeVisible();
   } finally {
     try {
-      const cleanup = await restarted.newPage();
-      await cleanup.goto('/onboarding');
-      const restart = cleanup.getByText('Restart setup', { exact: true });
+      await freshPage.goto('/onboarding');
+      const restart = freshPage.getByText('Restart setup', { exact: true });
       if (await restart.count()) {
         await restart.click();
-        await cleanup.getByRole('button', { name: 'Discard setup and restart' }).click();
+        await freshPage.getByRole('button', { name: 'Discard setup and restart' }).click();
       }
-      await expect(cleanup.getByRole('heading', { name: 'Access and administrator' })).toBeVisible();
+      await expect(freshPage.getByRole('heading', { name: 'Access and administrator' })).toBeVisible();
     } finally {
       await restarted.close();
     }
@@ -102,7 +101,7 @@ test('protected first-run setup validates and locks after launch', async ({ page
   }
   await page.getByLabel('Site name').fill('Onboarding bench');
   const timezone = page.getByRole('combobox', { name: 'Site timezone' });
-  await expect(timezone).toHaveValue('America/Denver');
+  await expect(timezone).toHaveValue('Asia/Kolkata');
   await continueSetup();
 
   await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
@@ -123,7 +122,7 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await expect(page.getByRole('heading', { name: 'Update policy' })).toBeVisible();
   await continueSetup();
   await expect(page.getByRole('heading', { name: 'Review and launch' })).toBeVisible();
-  await expect(page.getByText(/America\/Denver/)).toBeVisible();
+  await expect(page.getByText('Asia/Kolkata', { exact: false })).toBeVisible();
   await page.getByRole('checkbox', { name: 'I have reviewed these settings.' }).check();
   await page.getByRole('button', { name: 'Launch bench' }).click();
   await expect(page).toHaveURL(/\/bench$/);
@@ -135,7 +134,7 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await expect(page.getByText(/Open access gives anyone/)).toHaveCount(0);
   expect((await page.request.get('/onboarding')).status()).toBe(404);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
-  await expect(timezone).toHaveValue('America/Denver');
+  await expect(timezone).toHaveValue('Asia/Kolkata');
   await page.getByRole('link', { name: 'Bench slots', exact: true }).click();
   await page.getByLabel('Position 2', { exact: true }).fill('Position 3');
   await page.getByRole('button', { name: 'Save settings' }).click();
