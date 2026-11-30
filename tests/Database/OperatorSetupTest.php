@@ -27,6 +27,7 @@ class OperatorSetupTest extends TestCase
             Http::preventStrayRequests();
             $this->get('/bench')->assertRedirect('/onboarding');
             $this->get('/onboarding?step=review')->assertNotFound();
+            $setup = app(OperatorSetup::class);
 
             $this->from('/onboarding')->post('/onboarding/access', [
                 'revision' => $this->revision(), 'access' => 'protected', 'email' => 'operator@example.invalid',
@@ -38,7 +39,10 @@ class OperatorSetupTest extends TestCase
             $this->from('/onboarding')->post('/onboarding/site', [
                 'revision' => $this->revision(), 'site_name' => 'Garage', 'timezone' => 'bad-timezone',
             ])->assertRedirect('/onboarding')->assertSessionHasErrors('timezone');
+            $this->postJson('/onboarding/site', ['revision' => $this->revision(), 'site_name' => 'Garage', 'timezone' => 'Central Time'])
+                ->assertUnprocessable()->assertJsonValidationErrors('timezone');
             $this->step('site', ['site_name' => 'Garage', 'timezone' => 'America/Chicago']);
+            self::assertSame('America/Chicago', $setup->draft($setup->control()->sole())['site']['timezone']);
             $this->from('/onboarding')->post('/onboarding/network', ['revision' => $this->revision(), 'miner_scope' => '192.0.2.0/28'])
                 ->assertSessionHasErrors('network_reviewed');
             $this->from('/onboarding')->post('/onboarding/network', [
@@ -79,7 +83,6 @@ class OperatorSetupTest extends TestCase
             ])->assertRedirect('/onboarding');
             $this->from('/onboarding')->post('/onboarding/review', ['revision' => $this->revision()])->assertSessionHasErrors('reviewed');
 
-            $setup = app(OperatorSetup::class);
             $updates = app(DevelopmentUpdatePreferences::class);
             self::assertNull($setup->control()->value('miner_scope'));
             self::assertFalse($updates->automatic());
@@ -93,6 +96,7 @@ class OperatorSetupTest extends TestCase
             self::assertNull($setup->control()->value('setup_draft'));
             self::assertSame('stock', $setup->control()->value('target_firmware'));
             self::assertSame('192.0.2.0/29', $setup->control()->value('miner_scope'));
+            self::assertSame('America/Chicago', DB::table('sites')->sole()->timezone);
             self::assertSame(DB::table('printers')->sole()->id, $setup->control()->value('bench_printer_id'));
             self::assertSame(DB::table('profiles')->join('profile_versions', 'profile_versions.profile_id', '=', 'profiles.id')->where('profiles.name', 'MegaMiner')->value('profile_versions.id'), DB::table('sites')->sole()->profile_version_id);
             self::assertSame('Reviewed garage', DB::table('sites')->sole()->name);

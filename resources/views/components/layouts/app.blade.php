@@ -22,6 +22,15 @@
         .setup-panel dd { margin: 0 0 .5rem; }
         .bench-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
         .bench-run { border-top: 1px solid #ccd2d8; padding: .75rem 0; }
+        .timezone-picker { position: relative; }
+        #timezone-hint { display: block; margin-top: .375rem; color: #3f5367; }
+        .timezone-results { position: absolute; z-index: 1; inset-inline: 0; margin-block: .25rem; }
+        .timezone-results ul, .timezone-empty:not(:empty) { border: 1px solid #ccd2d8; border-radius: .375rem; background: #fff; }
+        .timezone-results ul { list-style: none; padding: 0; margin: 0; max-height: 14rem; overflow-y: auto; }
+        .timezone-results li { display: grid; align-content: center; min-height: 2.75rem; padding: .375rem .625rem; cursor: pointer; }
+        .timezone-results li:hover, .timezone-results [aria-selected="true"] { background: #e8f1f9; }
+        .timezone-results small { color: #3f5367; }
+        .timezone-empty:not(:empty) { padding: .5rem .625rem; }
         [x-cloak] { display: none !important; }
         [wire\:loading] { display: none; }
     </style>
