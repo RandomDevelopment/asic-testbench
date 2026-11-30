@@ -156,7 +156,8 @@ class OperatorSetupTest extends TestCase
         $this->from('/settings/site')->post('/settings/site', [
             'settings_revision' => '1', 'expected_site' => $first, 'site_name' => 'Second site', 'timezone' => 'Central Time',
         ])->assertRedirect('/settings/site')->assertSessionHasErrors('timezone');
-        $this->get('/settings/site')->assertOk()->assertSee('<option value="" disabled selected>Select a timezone</option>', false);
+        $retry = $this->get('/settings/site')->assertOk();
+        self::assertTrue(str_contains($retry->getContent(), '<option value="" disabled selected>Select a timezone</option>'));
         $this->get('/settings/profile')->assertOk()->assertSee('name="expected_site" value="'.$first.'"', false);
         $this->post('/settings/site', ['settings_revision' => '1', 'expected_site' => $first, 'site_name' => 'Second site', 'timezone' => 'UTC'])
             ->assertRedirect('/settings/site');

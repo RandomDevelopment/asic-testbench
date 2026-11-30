@@ -1,9 +1,9 @@
 @props(['saved'])
 @php
     $timezones = DateTimeZone::listIdentifiers();
-    $rejected = $errors->has('timezone');
-    $previous = old('timezone', $saved);
-    $selected = in_array($previous, $timezones, true) ? $previous : $saved;
+    $submitted = old();
+    $rejected = $errors->has('timezone') || (array_key_exists('timezone', $submitted) && ! in_array($submitted['timezone'], $timezones, true));
+    $selected = $submitted['timezone'] ?? $saved;
     $detect = ! $rejected && ! in_array($selected, $timezones, true);
 @endphp
 <div x-show="!enhanced">
