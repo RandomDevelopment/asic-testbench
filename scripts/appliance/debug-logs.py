@@ -89,9 +89,10 @@ def secret_values(compose_config, trust, instance=None):
                 parsed = json.loads(raw)
                 if not isinstance(parsed, dict):
                     raise ValueError('Invalid bench configuration file')
-                password_value = parsed.get('password')
-                if isinstance(password_value, str) and password_value != '':
-                    values.add(password_value)
+                for key in ('password', 'stock_username', 'stock_password'):
+                    value = parsed.get(key)
+                    if isinstance(value, str) and value:
+                        values.add(value)
                 pool_secrets = parsed.get('pool_secrets')
                 if isinstance(pool_secrets, dict):
                     for secret in pool_secrets.values():

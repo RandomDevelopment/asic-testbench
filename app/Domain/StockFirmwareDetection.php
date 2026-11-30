@@ -16,6 +16,15 @@ final class StockFirmwareDetection
     public static function parse(string $json, array $artifact, string $format = 'asicrs'): array
     {
         self::artifact($json, $artifact);
+
+        return self::inspect($json, $format) + ['evidence' => $artifact];
+    }
+
+    /** Read-time classification before the caller saves an evidence reference.
+     * @return array<string,mixed>
+     */
+    public static function inspect(string $json, string $format): array
+    {
         if (! in_array($format, ['asicrs', 'bitmain-system-info'], true)) {
             throw new InvalidArgumentException('Unsupported firmware observation format.');
         }
@@ -108,13 +117,13 @@ final class StockFirmwareDetection
             'fields' => $fields,
             'signatures' => $signatures,
             'warnings' => $warnings,
-            'evidence' => $artifact,
         ];
     }
 
     private static function model(string $name): string
     {
-        $model = strtolower($name);
+        $model = strtolower(trim($name));
+        $model = str_starts_with($model, 'bitmain ') ? substr($model, 8) : $model;
         $model = str_starts_with($model, 'antminer ') ? substr($model, 9) : $model;
 
         return match ($model) {

@@ -18,18 +18,17 @@ final class VnishReadback
         $version = self::identifier($info['fw_version'] ?? null);
         $identity = ['address' => $address, 'label' => $label, 'family' => $family, 'brand' => $brand, 'version' => $version];
         $code = self::model($info['model'] ?? null);
-        if ($code === null || $family !== 'vnish' || $brand !== 'megaminer') {
-            return $identity + ['supported' => false];
-        }
-
         $network = $info['system']['network_status'] ?? [];
-        $mac = self::identifier($network['mac'] ?? null);
+        $mac = self::mac($network['mac'] ?? null);
         $platform = self::identifier($info['platform'] ?? null);
         $serial = self::serial($info['serial'] ?? null);
+        if ($code === null || $family !== 'vnish' || $brand !== 'megaminer') {
+            return $identity + ['supported' => false, 'model' => $code, 'serial' => $serial, 'mac' => $mac, 'board' => $platform];
+        }
+
         $modelSerial = self::serial($model['serial'] ?? null);
         $unit = $info['hr_measure'] ?? null;
-        if (! is_string($mac) || ! preg_match('/^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/iD', $mac) ||
-            $mac === '00:00:00:00:00:00' || (hexdec(substr($mac, 0, 2)) & 1) !== 0 ||
+        if ($mac === null ||
             ($network['ip'] ?? null) !== $address || self::model($model['model'] ?? null) !== $code ||
             ($platform !== ($model['platform'] ?? null)) || ! in_array($platform, ['aml', 'bb', 'cv', 'stm', 'xil'], true) ||
             ($serial !== null && $modelSerial !== null && $serial !== $modelSerial) ||
@@ -41,7 +40,7 @@ final class VnishReadback
 
         $metering = $model['overclock']['power_metering'] ?? null;
 
-        return $identity + ['supported' => true, 'mac' => strtolower($mac), 'model' => $code, 'serial' => $serial ?? $modelSerial,
+        return $identity + ['supported' => true, 'mac' => $mac, 'model' => $code, 'serial' => $serial ?? $modelSerial,
             'board' => $platform, 'unit' => $unit, 'expected_boards' => 3, 'chips_per_board' => self::integer($model['chain']['chips_per_chain'] ?? null),
             'power_metering' => is_bool($metering) ? $metering : null];
     }
@@ -60,7 +59,42 @@ final class VnishReadback
         };
     }
 
-    private static function serial(mixed $value): ?string
+    /** @param array<string,mixed> $info
+     * @param  array<string,mixed>  $expected
+     */
+    public static function matchesInfo(string $address, array $info, array $expected): bool
+    {
+        $network = $info['system']['network_status'] ?? [];
+        $mac = self::mac($network['mac'] ?? null);
+        $serial = self::serial($info['serial'] ?? null);
+
+        return ($network['ip'] ?? null) === $address && ($expected['address'] ?? null) === $address &&
+            $mac !== null && $mac === ($expected['mac'] ?? null) &&
+            self::model($info['model'] ?? null) === ($expected['model'] ?? null) &&
+            ($info['platform'] ?? null) === ($expected['board'] ?? null) &&
+            ($info['fw_version'] ?? null) === ($expected['version'] ?? null) &&
+            ($serial === null || $serial === ($expected['serial'] ?? null));
+    }
+
+    /** @param array<string,mixed> $model
+     * @param  array<string,mixed>  $expected
+     */
+    public static function matchesPublicModel(array $model, array $expected): bool
+    {
+        $serial = self::serial($model['serial'] ?? null);
+
+        return $serial !== null && $serial === ($expected['serial'] ?? null) &&
+            self::model($model['model'] ?? null) === ($expected['model'] ?? null) &&
+            ($model['platform'] ?? null) === ($expected['board'] ?? null);
+    }
+
+    public static function mac(mixed $value): ?string
+    {
+        return is_string($value) && preg_match('/^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/iD', $value) &&
+            $value !== '00:00:00:00:00:00' && (hexdec(substr($value, 0, 2)) & 1) === 0 ? strtolower($value) : null;
+    }
+
+    public static function serial(mixed $value): ?string
     {
         $serial = self::identifier($value);
 
@@ -70,7 +104,7 @@ final class VnishReadback
 
     public static function identifier(mixed $value): ?string
     {
-        return is_string($value) && preg_match('/^[a-z0-9 ._+():-]{1,120}$/iD', $value) ? trim($value) : null;
+        return is_string($value) && trim($value) !== '' && preg_match('/^[a-z0-9 ._+():-]{1,120}$/iD', $value) ? trim($value) : null;
     }
 
     /** @param array<string, mixed> $summary

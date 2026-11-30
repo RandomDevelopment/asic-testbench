@@ -37,6 +37,19 @@ final class VnishBenchConfig
         return is_string($stored) ? $stored : '';
     }
 
+    /** @return array{string,string} */
+    public static function stockCredentials(): array
+    {
+        $username = getenv('BITMAIN_BENCH_USERNAME');
+        $password = getenv('BITMAIN_BENCH_PASSWORD');
+        $stored = self::read();
+        $username = $username === false || $username === '' ? ($stored['stock_username'] ?? null) : $username;
+        $password = $password === false || $password === '' ? ($stored['stock_password'] ?? null) : $password;
+
+        return [is_string($username) && $username !== '' ? $username : 'root',
+            is_string($password) && $password !== '' ? $password : 'root'];
+    }
+
     /** @return array<string, string> */
     public static function poolSecrets(): array
     {

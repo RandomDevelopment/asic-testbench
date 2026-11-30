@@ -11,9 +11,10 @@ final class VnishHttp
 {
     /**
      * @param  list<string>  $headers
+     * @param  array{string,string}|null  $digest
      * @return array{status: int, body: string}
      */
-    public static function exchange(DestinationAdmission $admission, string $path, Closure $clock, int $connectMs, ?string $payload = null, array $headers = [], ?int $sampleMs = null): array
+    public static function exchange(DestinationAdmission $admission, string $path, Closure $clock, int $connectMs, ?string $payload = null, array $headers = [], ?int $sampleMs = null, ?array $digest = null): array
     {
         $websocket = $admission->scheme === 'ws';
         $remaining = $admission->remainingMs($clock());
@@ -45,6 +46,10 @@ final class VnishHttp
         ] + self::responseOptions($admission, $body, $bytes);
         if ($payload !== null) {
             $options[CURLOPT_POSTFIELDS] = $payload;
+        }
+        if ($digest !== null) {
+            [$options[CURLOPT_USERNAME], $options[CURLOPT_PASSWORD]] = $digest;
+            $options[CURLOPT_HTTPAUTH] = CURLAUTH_DIGEST;
         }
         if (! curl_setopt_array($request, $options)) {
             throw new DestinationDenied;
@@ -82,10 +87,13 @@ final class VnishHttp
             CURLOPT_XFERINFOFUNCTION => static function () use ($admission, &$bytes): int {
                 return (int) ($bytes > $admission->maxResponseBytes);
             },
-            CURLOPT_HEADERFUNCTION => static function (CurlHandle $handle, string $line) use ($admission, &$bytes): int {
+            CURLOPT_HEADERFUNCTION => static function (CurlHandle $handle, string $line) use ($admission, &$body, &$bytes): int {
                 if ($bytes > $admission->maxResponseBytes
                     || (str_starts_with(strtolower($line), 'content-encoding:') && strtolower(trim(substr($line, 17))) !== 'identity')) {
                     return 0;
+                }
+                if (str_starts_with($line, 'HTTP/')) {
+                    $body = '';
                 }
 
                 return strlen($line);

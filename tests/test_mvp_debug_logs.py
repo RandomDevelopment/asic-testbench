@@ -40,8 +40,12 @@ class DebugLogsTest(unittest.TestCase):
             bench_dir.mkdir()
             vnish_pw = 'vn7#p!x'
             pool_secret = 'p00l!x9'
+            stock_user = 'stock-operator-fixture'
+            stock_pw = 'st0ck!x9'
             (bench_dir / 'config.json').write_text(json.dumps({
                 'password': vnish_pw,
+                'stock_username': stock_user,
+                'stock_password': stock_pw,
                 'pool_secrets': {'pool:primary': pool_secret},
                 'bench_network': '192.0.2.0/28',
             }))
@@ -76,6 +80,7 @@ class DebugLogsTest(unittest.TestCase):
                     return (f'{role} marker\nexport RANDOM_ENV=environment-value-fixture\n'
                             f'key seen as {quote(app_key, safe="")}\nformatted {escaped_key}\n'
                             f'unlabeled bench diagnostic line {vnish_pw} and {pool_secret}\n'
+                            f'unlabeled stock diagnostic line {stock_user} and {stock_pw}\n'
                             '{"password":"quoted multi word secret"}\nhttps://user:url-secret@fixture.invalid/\n'
                             '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----\n').encode(), 'collected'
                 self.assertIn('65534:65534', command)
@@ -103,7 +108,7 @@ class DebugLogsTest(unittest.TestCase):
             self.assertEqual(json.loads(contents['update-status.json'])['state'], 'download_failed')
             self.assertEqual(json.loads(contents['version.json'])['configured_images'], {'web': image_id})
             self.assertEqual(json.loads(contents['manifest.json'])['sources']['laravel.log'], 'truncated')
-            for secret in (app_key, db_password, feed_token, vnish_pw, pool_secret,
+            for secret in (app_key, db_password, feed_token, vnish_pw, pool_secret, stock_user, stock_pw,
                            'maintenance-owner-fixture', quote(app_key, safe=''),
                            escaped_key, 'environment-value-fixture', 'quoted multi word secret',
                            'unrelated-header-secret', 'url-secret', 'private-key-material', 'unrelated-cookie-secret',

@@ -7,10 +7,10 @@ The policy for [#108](https://github.com/RandomDevelopment/asic-testbench/issues
 addresses and opens no connections. Live consumers use it at the socket boundary.
 
 - The [S21 reader](../../app/Infrastructure/MinerAgent/S21Observation.php) and
-  [VNish bench](../../app/Infrastructure/MinerAgent/VnishBench.php) admit literal miner addresses
+  [miner HTTP client](../../app/Infrastructure/MinerAgent/MinerHttpClient.php) admit literal miner addresses
   within the configured bench networks. Both apply the configured site exclusions. VNish keeps its
   exact-target identity and fencing checks for mutations. The HTTP transport checks the connected
-  peer in libcurl's pre-request callback.
+  peer in libcurl's pre-request callback, including the authenticated request after a stock Bitmain Digest challenge.
 - [Direct IPP](printing.md#live-configuration-and-credentials) validates the actual peer.
   The appliance's patched CUPS checks the separate printer connection during setup, jobs and
   status polling. It reads exact queue grants produced by the shared policy.

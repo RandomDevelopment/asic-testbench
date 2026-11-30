@@ -5,10 +5,10 @@ use App\Infrastructure\MinerAgent\S21Observation;
 use App\Infrastructure\MinerAgent\VnishBench;
 use App\Infrastructure\MinerAgent\VnishBenchConfig;
 
-foreach (['DestinationDenied', 'DestinationPurpose', 'DestinationAdmission', 'DestinationPolicy', 'CanonicalJson'] as $class) {
+foreach (['DestinationDenied', 'DestinationPurpose', 'DestinationAdmission', 'DestinationPolicy', 'CanonicalJson', 'StockFirmwareDetection'] as $class) {
     require __DIR__.'/../app/Domain/'.$class.'.php';
 }
-foreach (['S21Observation', 'VnishReadback', 'VnishBenchConfig', 'VnishHttp', 'VnishBench'] as $class) {
+foreach (['S21Observation', 'VnishReadback', 'VnishBenchConfig', 'VnishHttp', 'MinerHttpClient', 'MinerIdentification', 'VnishBench'] as $class) {
     require __DIR__.'/../app/Infrastructure/MinerAgent/'.$class.'.php';
 }
 header('Content-Type: application/json');
