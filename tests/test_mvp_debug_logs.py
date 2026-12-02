@@ -126,24 +126,52 @@ class DebugLogsTest(unittest.TestCase):
                            'truncated partial credential', 'stack-password-fixture'):
                 self.assertNotIn(secret, '\n'.join(contents.values()))
 
-            (bench_dir / 'config.json').write_text(json.dumps({'stock_password': 'root'}))
-            def capture_root_default(command, limit, **kwargs):
+            (bench_dir / 'config.json').write_text(json.dumps({
+                'password': 's3cr',
+                'stock_password': 'root',
+                'firmware_auth': {'Braiins': {'token': 't!9'}},
+                'pool_secrets': {'pool:short': 'ab1'},
+            }))
+
+            def capture_short_secrets(command, limit, **kwargs):
                 if 'config' in command:
-                    return json.dumps({'services': {'web': {
-                        'image': image_id,
-                        'environment': {'APP_KEY': app_key, 'DB_PASSWORD': db_password},
-                    }}}).encode(), 'collected'
+                    return json.dumps({'services': {
+                        'web': {
+                            'image': image_id,
+                            'environment': {'APP_KEY': app_key, 'DB_PASSWORD': db_password},
+                        },
+                        'observation-agent': {
+                            'environment': {
+                                'BITMAIN_BENCH_PASSWORD': 'p!9',
+                                'VNISH_POOL_SECRETS': json.dumps({'pool:env': 'e9#'}),
+                            },
+                        },
+                    }}).encode(), 'collected'
                 if '--list-boots' in command:
                     return b'', 'unavailable'
                 if '--boot=0' in command:
-                    return b'service path /root/ok running as user root\n', 'collected'
+                    return (
+                        b'Current boot marker\n'
+                        b'service path /root/ok running as user root\n'
+                        b'upstream rejected root\n'
+                        b'upstream rejected s3cr\n'
+                        b'pool rejected ab1\n'
+                        b'token encoded t%219\n'
+                        b'stock failed p!9\n'
+                        b'env pool e9#\n'
+                    ), 'collected'
                 return b'clean output\n', 'collected'
 
-            with patch.object(debug_logs, 'capture', side_effect=capture_root_default):
+            with patch.object(debug_logs, 'capture', side_effect=capture_short_secrets):
                 debug_logs.collect(root, build, destination, root)
             with tarfile.open(destination) as archive:
                 boot_text = archive.extractfile('journal/current-boot.log').read().decode()
-            self.assertIn('/root/ok running as user root', boot_text)
+            self.assertEqual(
+                boot_text.splitlines(),
+                ['Current boot marker'] + [debug_logs.REDACTED] * 7,
+            )
+            for fragment in ('root', '/ok', 'upstream rejected', 's3cr', 'ab1', 't!9', 't%219', 'p!9', 'e9#'):
+                self.assertNotIn(fragment, boot_text)
 
             (bench_dir / 'config.json').unlink()
             (bench_dir / 'config.json').symlink_to(root / 'instance.env')

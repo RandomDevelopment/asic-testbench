@@ -118,20 +118,42 @@ final class ObservationText
      */
     private static function faults(array $report): array
     {
+        $faultStates = ['failure', 'failed', 'error', 'errored', 'fault'];
+        $faultSeverities = ['error', 'errored', 'critical', 'fatal', 'failure', 'failed', 'fault'];
         $faults = [];
         foreach ($report['samples'] as $sample) {
             if ($sample['mode'] !== $report['mode'] || ! is_array($sample['data'])) {
                 continue;
             }
             $data = $sample['data'];
-            if (in_array(strtolower($data['reported_state'] ?? ''), ['failure', 'failed', 'error', 'fault'], true)) {
+            if (is_string($data['reported_state'] ?? null) && in_array(strtolower($data['reported_state']), $faultStates, true)) {
                 $faults[] = 'Miner reported '.self::text($data['reported_state']);
             }
-            foreach ($data['boards'] ?? [] as $board) {
+            foreach (is_array($data['boards'] ?? null) ? $data['boards'] : [] as $board) {
+                if (! is_array($board)) {
+                    continue;
+                }
                 if (! empty($board['reported_fault'])) {
                     $faults[] = 'HB'.self::text($board['chain'] ?? null).': '.self::text($board['reported_fault']);
-                } elseif (in_array(strtolower($board['reported_state'] ?? ''), ['failure', 'failed', 'error', 'fault'], true)) {
+                } elseif (is_string($board['reported_state'] ?? null) && in_array(strtolower($board['reported_state']), $faultStates, true)) {
                     $faults[] = 'HB'.self::text($board['chain'] ?? null).' reported '.self::text($board['reported_state']);
+                }
+            }
+            foreach (is_array($data['messages'] ?? null) ? $data['messages'] : [] as $message) {
+                if (! is_array($message)) {
+                    continue;
+                }
+                $severity = $message['severity'] ?? $message['level'] ?? null;
+                if (! is_string($severity) || ! in_array(strtolower(trim($severity)), $faultSeverities, true)) {
+                    continue;
+                }
+                $detail = $message['message'] ?? $message['text'] ?? $message['description'] ?? null;
+                if (is_string($detail) && trim($detail) !== '') {
+                    $faults[] = self::text(trim($detail));
+                } elseif (is_scalar($message['code'] ?? null) && trim((string) $message['code']) !== '') {
+                    $faults[] = 'Miner error code '.self::text(trim((string) $message['code']));
+                } else {
+                    $faults[] = 'Miner reported '.self::text(trim($severity));
                 }
             }
         }
