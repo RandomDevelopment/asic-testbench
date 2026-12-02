@@ -5,6 +5,11 @@ test('first-run setup resumes in a new browser session, supports review edits, a
   await page.goto('/bench');
   await expect(page).toHaveURL(/\/onboarding$/);
   await expect(page.getByRole('heading', { name: 'First-run setup' })).toBeVisible();
+  await expect(page.getByRole('definition').filter({ hasText: 'http://192.0.2.143/' })).toBeVisible();
+  const setupQr = page.getByRole('img', { name: 'QR code for appliance web address http://192.0.2.143/' });
+  await expect(setupQr).toBeVisible();
+  await expect(setupQr).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+  expect(await setupQr.evaluate((img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width >= 150)).toBe(true);
   await expect(page.getByText(/Open access gives anyone/)).toBeVisible();
   await page.getByRole('radio', { name: 'Require a password' }).check();
   await page.getByLabel('Administrator email').fill('browser@example.invalid');
