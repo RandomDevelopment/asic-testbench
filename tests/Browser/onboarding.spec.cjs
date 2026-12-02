@@ -100,6 +100,7 @@ test('the site timezone picker searches offline and saves a selection across bro
 });
 
 test('protected first-run setup validates and locks after launch', async ({ page }) => {
+  test.setTimeout(60_000);
   const continueSetup = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.goto('/bench');
   await page.getByRole('radio', { name: 'Require a password' }).check();
@@ -111,6 +112,9 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await page.getByLabel('Password, at least 16 characters', { exact: true }).fill('synthetic-browser-password-42');
   await page.getByLabel('Confirm password', { exact: true }).fill('synthetic-browser-password-42');
   await continueSetup();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.context().clearCookies();
+  await page.goto('/bench');
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel('Email', { exact: true }).fill('browser@example.invalid');
   await page.getByLabel('Password', { exact: true }).fill('synthetic-browser-password-42');
@@ -125,6 +129,11 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await expect(timezone).toHaveValue('Asia/Kolkata');
   await continueSetup();
 
+  await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page.getByLabel('Site name')).toHaveValue('Onboarding bench');
+  await expect(page.getByRole('combobox', { name: 'Site timezone' })).toHaveValue('Asia/Kolkata');
+  await continueSetup();
   await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
   await page.getByLabel('Miner address or range').fill('192.0.2.7-192.0.2.3');
   await page.getByRole('checkbox', { name: /reviewed this miner network/ }).check();
@@ -143,7 +152,28 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await expect(page.getByRole('heading', { name: 'Update policy' })).toBeVisible();
   await continueSetup();
   await expect(page.getByRole('heading', { name: 'Review and launch' })).toBeVisible();
-  await expect(page.getByText('Asia/Kolkata', { exact: false })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Setup progress' })).toHaveAttribute('value', '8');
+  await expect(page.getByRole('list', { name: 'New slots' }).getByRole('listitem')).toHaveText(['Position 1', 'Position 2']);
+  await expect(page.getByRole('region', { name: 'Site', exact: true }).locator('dd')).toHaveText(['Onboarding bench', 'Asia/Kolkata']);
+  await Promise.all([
+    ['Access', 'access'],
+    ['Site', 'site'],
+    ['Miner network', 'network'],
+    ['Slots', 'slots'],
+    ['Profile and firmware', 'profile'],
+    ['Printer', 'printer'],
+    ['Updates', 'updates'],
+  ].map(([section, step]) => expect(page.getByRole('link', { name: `Edit ${section}`, exact: true }))
+    .toHaveAttribute('href', new URL(`/onboarding?step=${step}&return=review`, page.url()).href)));
+  await page.getByRole('link', { name: 'Edit Access', exact: true }).click();
+  await expect(page.getByText(/Password protection is active/)).toBeVisible();
+  await page.getByRole('link', { name: 'Return to review' }).click();
+  await page.getByRole('link', { name: 'Edit Site', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Site timezone' })).toHaveValue('Asia/Kolkata');
+  await page.getByLabel('Site name').fill('Reviewed bench');
+  await continueSetup();
+  await expect(page.getByRole('heading', { name: 'Review and launch' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Site', exact: true }).locator('dd')).toHaveText(['Reviewed bench', 'Asia/Kolkata']);
   await page.getByRole('checkbox', { name: 'I have reviewed these settings.' }).check();
   await page.getByRole('button', { name: 'Launch bench' }).click();
   await expect(page).toHaveURL(/\/bench$/);
