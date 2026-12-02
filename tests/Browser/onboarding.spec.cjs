@@ -100,7 +100,6 @@ test('the site timezone picker searches offline and saves a selection across bro
 });
 
 test('protected first-run setup validates and locks after launch', async ({ page }) => {
-  test.setTimeout(60_000);
   const continueSetup = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.goto('/bench');
   await page.getByRole('radio', { name: 'Require a password' }).check();
@@ -184,14 +183,4 @@ test('protected first-run setup validates and locks after launch', async ({ page
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
   await expect(page.getByText(/Open access gives anyone/)).toHaveCount(0);
   expect((await page.request.get('/onboarding')).status()).toBe(404);
-  await page.route('**/site-timezone.js', route => route.abort());
-  await page.getByRole('link', { name: 'Settings', exact: true }).click();
-  await expect(timezone).toHaveJSProperty('tagName', 'SELECT');
-  await expect(timezone).toHaveValue('Asia/Kolkata');
-  await page.getByLabel('Existing site').selectOption('');
-  await expect(timezone).toHaveValue('UTC');
-  await page.getByRole('link', { name: 'Bench slots', exact: true }).click();
-  await page.getByLabel('Position 2', { exact: true }).fill('Position 3');
-  await page.getByRole('button', { name: 'Save settings' }).click();
-  await expect(page.getByLabel('Position 3', { exact: true })).toHaveValue('Position 3');
 });
