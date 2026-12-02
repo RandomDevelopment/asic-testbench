@@ -61,10 +61,33 @@ def capture(command, limit, *, include_stderr=False):
         return data, 'collected'
 
 
+def is_redactable_secret(value):
+    return isinstance(value, str) and len(value) >= 5 and value.lower() not in {'root', 'admin'}
+
+
 def secret_values(compose_config, trust, instance=None):
     values = {value for service in compose_config['services'].values()
               for key, value in service.get('environment', {}).items()
               if key not in PUBLIC_ENV and isinstance(value, str) and len(value) >= 8}
+    for service in compose_config['services'].values():
+        env = service.get('environment', {})
+        for env_key in ('VNISH_BENCH_PASSWORD', 'BITMAIN_BENCH_PASSWORD'):
+            secret_value = env.get(env_key)
+            if is_redactable_secret(secret_value):
+                values.add(secret_value)
+        auth_json = env.get('ASIC_RS_AUTH_JSON')
+        if isinstance(auth_json, str) and auth_json.strip().startswith('{'):
+            try:
+                parsed_auth = json.loads(auth_json)
+            except ValueError:
+                parsed_auth = None
+            if isinstance(parsed_auth, dict):
+                for entry in parsed_auth.values():
+                    if isinstance(entry, dict):
+                        for field in ('password', 'token'):
+                            secret_value = entry.get(field)
+                            if is_redactable_secret(secret_value):
+                                values.add(secret_value)
     legacy = trust / 'github-read-token'
     if legacy.exists() or legacy.is_symlink():
         # Redact historical journal entries from guests that installed the retired private feed.
@@ -89,13 +112,22 @@ def secret_values(compose_config, trust, instance=None):
                 parsed = json.loads(raw)
                 if not isinstance(parsed, dict):
                     raise ValueError('Invalid bench configuration file')
-                password_value = parsed.get('password')
-                if isinstance(password_value, str) and password_value != '':
-                    values.add(password_value)
+                for key in ('password', 'stock_password'):
+                    secret_value = parsed.get(key)
+                    if is_redactable_secret(secret_value):
+                        values.add(secret_value)
+                firmware_auth = parsed.get('firmware_auth')
+                if isinstance(firmware_auth, dict):
+                    for entry in firmware_auth.values():
+                        if isinstance(entry, dict):
+                            for key in ('password', 'token'):
+                                secret_value = entry.get(key)
+                                if is_redactable_secret(secret_value):
+                                    values.add(secret_value)
                 pool_secrets = parsed.get('pool_secrets')
                 if isinstance(pool_secrets, dict):
                     for secret in pool_secrets.values():
-                        if isinstance(secret, str) and secret != '':
+                        if is_redactable_secret(secret):
                             values.add(secret)
     values.update(
         stripped

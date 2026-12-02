@@ -82,6 +82,8 @@
 !Dockerfile.agent
 !miner-agent/
 !miner-agent/**
+miner-agent/asic-rs/target
+miner-agent/asic-rs/target/**
 
 !resources/
 !resources/**

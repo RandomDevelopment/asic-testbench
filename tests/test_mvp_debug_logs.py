@@ -39,9 +39,17 @@ class DebugLogsTest(unittest.TestCase):
             bench_dir = root / 'bench-config'
             bench_dir.mkdir()
             vnish_pw = 'vn7#p!x'
+            stock_pw = 'st0ck#p!x'
+            fw_auth_pw = 'br4iins#p!x'
+            fw_auth_tok = 'lux0s-t0k!x'
             pool_secret = 'p00l!x9'
             (bench_dir / 'config.json').write_text(json.dumps({
                 'password': vnish_pw,
+                'stock_password': stock_pw,
+                'firmware_auth': {
+                    'Braiins': {'username': 'root', 'password': fw_auth_pw},
+                    'LuxOS': {'token': fw_auth_tok},
+                },
                 'pool_secrets': {'pool:primary': pool_secret},
                 'bench_network': '192.0.2.0/28',
             }))
@@ -54,10 +62,18 @@ class DebugLogsTest(unittest.TestCase):
             def capture(command, limit, **kwargs):
                 if 'config' in command:
                     self.assertIn(str(root / 'instance.env'), command)
-                    return json.dumps({'services': {'web': {
-                        'image': image_id,
-                        'environment': {'APP_KEY': app_key, 'DB_PASSWORD': db_password},
-                    }}}).encode(), 'collected'
+                    return json.dumps({'services': {
+                        'web': {
+                            'image': image_id,
+                            'environment': {'APP_KEY': app_key, 'DB_PASSWORD': db_password},
+                        },
+                        'observation-agent': {
+                            'environment': {
+                                'BITMAIN_BENCH_PASSWORD': 'bm6#pw',
+                                'ASIC_RS_AUTH_JSON': json.dumps({'WhatsMiner': {'username': 'admin', 'password': 'env-whatsminer-pw'}}),
+                            },
+                        },
+                    }}).encode(), 'collected'
                 if '--list-boots' in command:
                     return f'-1 {previous_id} prior range\n0 {"d" * 32} current range\n'.encode(), 'collected'
                 if '--boot=0' in command:
@@ -75,7 +91,7 @@ class DebugLogsTest(unittest.TestCase):
                     self.assertIn(role, roles)
                     return (f'{role} marker\nexport RANDOM_ENV=environment-value-fixture\n'
                             f'key seen as {quote(app_key, safe="")}\nformatted {escaped_key}\n'
-                            f'unlabeled bench diagnostic line {vnish_pw} and {pool_secret}\n'
+                            f'unlabeled bench diagnostic line {vnish_pw} {stock_pw} {fw_auth_pw} {fw_auth_tok} bm6#pw env-whatsminer-pw and {pool_secret}\n'
                             '{"password":"quoted multi word secret"}\nhttps://user:url-secret@fixture.invalid/\n'
                             '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----\n').encode(), 'collected'
                 self.assertIn('65534:65534', command)
@@ -103,12 +119,31 @@ class DebugLogsTest(unittest.TestCase):
             self.assertEqual(json.loads(contents['update-status.json'])['state'], 'download_failed')
             self.assertEqual(json.loads(contents['version.json'])['configured_images'], {'web': image_id})
             self.assertEqual(json.loads(contents['manifest.json'])['sources']['laravel.log'], 'truncated')
-            for secret in (app_key, db_password, feed_token, vnish_pw, pool_secret,
+            for secret in (app_key, db_password, feed_token, vnish_pw, stock_pw, fw_auth_pw, fw_auth_tok, pool_secret, 'bm6#pw', 'env-whatsminer-pw',
                            'maintenance-owner-fixture', quote(app_key, safe=''),
                            escaped_key, 'environment-value-fixture', 'quoted multi word secret',
                            'unrelated-header-secret', 'url-secret', 'private-key-material', 'unrelated-cookie-secret',
                            'truncated partial credential', 'stack-password-fixture'):
                 self.assertNotIn(secret, '\n'.join(contents.values()))
+
+            (bench_dir / 'config.json').write_text(json.dumps({'stock_password': 'root'}))
+            def capture_root_default(command, limit, **kwargs):
+                if 'config' in command:
+                    return json.dumps({'services': {'web': {
+                        'image': image_id,
+                        'environment': {'APP_KEY': app_key, 'DB_PASSWORD': db_password},
+                    }}}).encode(), 'collected'
+                if '--list-boots' in command:
+                    return b'', 'unavailable'
+                if '--boot=0' in command:
+                    return b'service path /root/ok running as user root\n', 'collected'
+                return b'clean output\n', 'collected'
+
+            with patch.object(debug_logs, 'capture', side_effect=capture_root_default):
+                debug_logs.collect(root, build, destination, root)
+            with tarfile.open(destination) as archive:
+                boot_text = archive.extractfile('journal/current-boot.log').read().decode()
+            self.assertIn('/root/ok running as user root', boot_text)
 
             (bench_dir / 'config.json').unlink()
             (bench_dir / 'config.json').symlink_to(root / 'instance.env')
