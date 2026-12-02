@@ -73,12 +73,12 @@ class ApplianceAddress
                 fn (string $ip): ?string => self::normalizeUrl('http://'.$ip.($port === 80 ? '' : ':'.$port).'/'),
                 $leased,
             )));
-            $selected = $this->selectUrl($urls, $request);
+            $selected = $this->selectUrl($urls, $request, preserveRequestPort: true);
 
             return [
                 'url' => $selected,
                 'display' => $selected ?? 'No usable IPv4 address available.',
-                'urls' => $urls,
+                'urls' => $this->withSelectedUrl($urls, $selected),
             ];
         }
 
@@ -147,7 +147,7 @@ class ApplianceAddress
     }
 
     /** @param list<string> $urls */
-    private function selectUrl(array $urls, ?Request $request): ?string
+    private function selectUrl(array $urls, ?Request $request, bool $preserveRequestPort = false): ?string
     {
         if ($urls === []) {
             return null;
@@ -159,21 +159,51 @@ class ApplianceAddress
                 if (in_array($requestUrl, $urls, true)) {
                     return $requestUrl;
                 }
-                if ($request->isSecure()) {
-                    $parts = parse_url($requestUrl);
-                    $host = is_array($parts) ? ($parts['host'] ?? null) : null;
-                    $port = is_array($parts) ? ($parts['port'] ?? null) : null;
-                    if (is_string($host)) {
-                        $httpCandidate = 'http://'.$host.(is_int($port) ? ':'.$port : '').'/';
-                        if (in_array($httpCandidate, $urls, true) || in_array('http://'.$host.'/', $urls, true)) {
-                            return $requestUrl;
-                        }
+                if ($preserveRequestPort || $request->isSecure()) {
+                    $host = parse_url($requestUrl, PHP_URL_HOST);
+                    if (is_string($host) && $this->hasHost($urls, $host)) {
+                        return $requestUrl;
                     }
                 }
             }
         }
 
         return $urls[0];
+    }
+
+    /** @param list<string> $urls */
+    private function hasHost(array $urls, string $host): bool
+    {
+        foreach ($urls as $url) {
+            if (parse_url($url, PHP_URL_HOST) === $host) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Replace the entry matching the selected URL's host so the returned list stays consistent.
+     *
+     * @param  list<string>  $urls
+     * @return list<string>
+     */
+    private function withSelectedUrl(array $urls, ?string $selected): array
+    {
+        if ($selected === null || in_array($selected, $urls, true)) {
+            return $urls;
+        }
+
+        $selectedHost = parse_url($selected, PHP_URL_HOST);
+        if (! is_string($selectedHost)) {
+            return $urls;
+        }
+
+        return array_map(
+            static fn (string $url): string => parse_url($url, PHP_URL_HOST) === $selectedHost ? $selected : $url,
+            $urls,
+        );
     }
 
     private function configuredPort(): int

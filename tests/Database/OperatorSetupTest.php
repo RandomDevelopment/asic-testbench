@@ -375,6 +375,18 @@ class OperatorSetupTest extends TestCase
                 ->assertSeeText('http://192.0.2.143/')
                 ->assertSee('alt="QR code for appliance web address http://192.0.2.143/"', false);
 
+            // Preserve an active non-default published request port when its host matches a leased IPv4 address.
+            $this->get('http://192.0.2.143:8080/onboarding')->assertOk()
+                ->assertSeeText('http://192.0.2.143:8080/')
+                ->assertSee('alt="QR code for appliance web address http://192.0.2.143:8080/"', false)
+                ->assertSee('src="'.QrCode::svgDataUri('http://192.0.2.143:8080/').'"', false);
+
+            // Unleased request hosts must still fall back to the leased address rather than trusting the Host header.
+            $this->get('http://198.51.100.77:8080/onboarding')->assertOk()
+                ->assertSeeText('http://192.0.2.143/')
+                ->assertSee('alt="QR code for appliance web address http://192.0.2.143/"', false)
+                ->assertDontSee('alt="QR code for appliance web address http://198.51.100.77', false);
+
             DB::table('appliance_control')->where('id', 1)->update(['setup_completed_at' => now()]);
             file_put_contents($addressFile, json_encode(['url' => 'http://10.0.3.116/', 'urls' => ['http://10.0.3.116/']]));
             $this->get('/bench')->assertOk()
