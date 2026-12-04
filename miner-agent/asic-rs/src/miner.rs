@@ -420,11 +420,7 @@ async fn probe_discovery_target(factory: &MinerFactory, ip: Ipv4Addr) -> Option<
             None
         };
 
-        let distributor = vnish_info
-            .as_ref()
-            .and_then(|v| v.get("build_name").and_then(Value::as_str))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        let distributor = vnish_info.as_ref().and_then(vnish_distributor);
 
         let is_megaminer = distributor
             .as_deref()
@@ -848,7 +844,7 @@ async fn resolve_authenticated_miner(
         .map_err(|err| classify_miner_error(&err, AgentError::MinerUnavailable))?;
 
         let sanitized_info = sanitize_vnish_info(&raw_info);
-        let distributor = non_empty_str(raw_info.get("build_name"));
+        let distributor = vnish_distributor(&raw_info);
 
         let mut serial = non_empty_str(raw_info.get("serial"));
         if serial.is_none()
@@ -1271,6 +1267,13 @@ fn non_empty_str(value: Option<&Value>) -> Option<String> {
         .map(ToString::to_string)
 }
 
+fn vnish_distributor(raw: &Value) -> Option<String> {
+    non_empty_str(raw.get("build_name")).filter(|build| {
+        non_empty_str(raw.get("distributor"))
+            .is_none_or(|other| build.eq_ignore_ascii_case(&other))
+    })
+}
+
 fn is_error_severity(severity: &str) -> bool {
     matches!(
         severity.trim().to_ascii_lowercase().as_str(),
@@ -1303,10 +1306,16 @@ fn sanitize_vnish_info(raw: &Value) -> Value {
     let allow: HashSet<&str> = [
         "miner",
         "model",
+        "make",
         "fw_name",
         "fw_version",
+        "firmware",
+        "firmware_family",
+        "firmware_version",
         "build_name",
+        "distributor",
         "platform",
+        "control_board",
         "hr_measure",
         "serial",
         "system",
@@ -1337,8 +1346,10 @@ fn sanitize_bitmain_system_info(raw: &Value) -> Value {
         "serinum",
         "hostname",
         "fw_name",
+        "firmware",
         "firmware_family",
         "build_name",
+        "distributor",
         "manufacturer",
         "platform",
     ]
@@ -1783,5 +1794,74 @@ mod tests {
             Duration::from_millis(MAX_OP_TIMEOUT_MS)
         );
         assert_eq!(write_timeout(None).unwrap(), Duration::from_millis(25_000));
+    }
+
+    #[test]
+    fn sanitize_identity_evidence_preserves_classifier_conflict_fields() {
+        let raw_vnish = json!({
+            "miner": "Antminer S21",
+            "model": "s21",
+            "make": "Bitmain",
+            "fw_name": "VNish",
+            "fw_version": "1.3.6",
+            "firmware": "braiins",
+            "firmware_family": "vnish",
+            "firmware_version": "1.3.6",
+            "build_name": "MegaMiner",
+            "distributor": "Other",
+            "platform": "aml",
+            "control_board": "aml",
+            "hr_measure": "GH/s",
+            "serial": "SN123",
+            "system": {"network_status": {"mac": "02:aa:bb:cc:dd:11"}},
+            "password": "secret",
+            "token": "tok",
+            "pools": [{"url": "stratum+tcp://pool.example.invalid:3333"}]
+        });
+        let sanitized_vnish = sanitize_vnish_info(&raw_vnish);
+        assert_eq!(sanitized_vnish.get("distributor"), Some(&json!("Other")));
+        assert_eq!(sanitized_vnish.get("firmware"), Some(&json!("braiins")));
+        assert_eq!(sanitized_vnish.get("firmware_family"), Some(&json!("vnish")));
+        assert_eq!(sanitized_vnish.get("firmware_version"), Some(&json!("1.3.6")));
+        assert_eq!(sanitized_vnish.get("make"), Some(&json!("Bitmain")));
+        assert_eq!(sanitized_vnish.get("control_board"), Some(&json!("aml")));
+        assert!(sanitized_vnish.get("password").is_none());
+        assert!(sanitized_vnish.get("token").is_none());
+        assert!(sanitized_vnish.get("pools").is_none());
+
+        assert_eq!(
+            vnish_distributor(&json!({"build_name": "MegaMiner"})).as_deref(),
+            Some("MegaMiner")
+        );
+        assert_eq!(
+            vnish_distributor(&json!({"build_name": "MegaMiner", "distributor": "megaminer"}))
+                .as_deref(),
+            Some("MegaMiner")
+        );
+        assert_eq!(
+            vnish_distributor(&json!({"build_name": "MegaMiner", "distributor": "Other"})),
+            None
+        );
+
+        let raw_stock = json!({
+            "minertype": "Antminer S21",
+            "system_filesystem_version": "FR-1.12(251009-S21)",
+            "fw_name": "stock",
+            "firmware": "VNish",
+            "firmware_family": "stock",
+            "build_name": "MegaMiner",
+            "distributor": "Other",
+            "password": "secret",
+            "token": "tok",
+            "pools": []
+        });
+        let sanitized_stock = sanitize_bitmain_system_info(&raw_stock);
+        assert_eq!(sanitized_stock.get("firmware"), Some(&json!("VNish")));
+        assert_eq!(sanitized_stock.get("distributor"), Some(&json!("Other")));
+        assert_eq!(sanitized_stock.get("fw_name"), Some(&json!("stock")));
+        assert_eq!(sanitized_stock.get("build_name"), Some(&json!("MegaMiner")));
+        assert!(sanitized_stock.get("password").is_none());
+        assert!(sanitized_stock.get("token").is_none());
+        assert!(sanitized_stock.get("pools").is_none());
     }
 }
