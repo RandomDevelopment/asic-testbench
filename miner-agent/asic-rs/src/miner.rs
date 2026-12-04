@@ -180,6 +180,7 @@ pub struct TelemetryResult {
     pub firmware_family: String,
     pub firmware_version: Option<String>,
     pub firmware_build: Option<String>,
+    pub api_version: Option<String>,
     pub mac: Option<String>,
     pub serial: Option<String>,
     pub hostname: Option<String>,
@@ -317,6 +318,14 @@ pub(crate) fn clamp_timeout(timeout_ms: Option<u64>) -> Duration {
             .unwrap_or(DEFAULT_OP_TIMEOUT_MS)
             .clamp(500, MAX_OP_TIMEOUT_MS),
     )
+}
+
+fn write_timeout(timeout_ms: Option<u64>) -> Result<Duration, AgentError> {
+    match timeout_ms {
+        Some(0) => Err(AgentError::Timeout),
+        Some(ms) => Ok(Duration::from_millis(ms.min(MAX_OP_TIMEOUT_MS))),
+        None => Ok(Duration::from_millis(25_000)),
+    }
 }
 
 fn remaining_or_timeout(deadline: Instant) -> Result<Duration, AgentError> {
@@ -592,8 +601,10 @@ pub async fn write_pools(
         }
     }
 
-    let deadline = Instant::now() + clamp_timeout(timeout_ms.or(Some(25_000)));
-    let factory = build_factory(config).with_identification_timeout(Duration::from_millis(4500));
+    let budget = write_timeout(timeout_ms)?;
+    let deadline = Instant::now() + budget;
+    let factory = build_factory(config)
+        .with_identification_timeout(budget.min(Duration::from_millis(4500)));
 
     let (miner, identify, _) = resolve_authenticated_miner(&factory, config, ip, deadline).await?;
     assert_expected_identity(&identify, expected)?;
@@ -1281,7 +1292,8 @@ fn map_telemetry(
             .firmware_version
             .clone()
             .or_else(|| identify.version.clone()),
-        firmware_build: data.api_version.clone(),
+        firmware_build: None,
+        api_version: data.api_version.clone(),
         mac: data
             .mac
             .map(|m| m.to_string().to_lowercase())
@@ -1755,6 +1767,20 @@ mod tests {
         assert_eq!(telemetry.boards[0].hashrate_ths, Some(66.0));
         assert_eq!(telemetry.accepted, Some(42));
         assert_eq!(telemetry.rejected, Some(1));
+        assert_eq!(telemetry.firmware_build, None);
+        assert_eq!(telemetry.api_version.as_deref(), Some("1.3.6"));
         assert_eq!(telemetry.adapter, "asic-rs-0.8.11");
+    }
+
+    #[test]
+    fn write_timeout_preserves_short_remaining_budget_and_rejects_zero() {
+        assert!(matches!(write_timeout(Some(0)), Err(AgentError::Timeout)));
+        assert_eq!(write_timeout(Some(1)).unwrap(), Duration::from_millis(1));
+        assert_eq!(write_timeout(Some(100)).unwrap(), Duration::from_millis(100));
+        assert_eq!(
+            write_timeout(Some(45_000)).unwrap(),
+            Duration::from_millis(MAX_OP_TIMEOUT_MS)
+        );
+        assert_eq!(write_timeout(None).unwrap(), Duration::from_millis(25_000));
     }
 }

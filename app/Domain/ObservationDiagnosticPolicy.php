@@ -110,7 +110,7 @@ final class ObservationDiagnosticPolicy
             'is_mining' => 'bool', 'supports_pools_config' => 'bool',
             'reported_state' => self::STATES, 'summary_state' => self::STATES, 'fault_light' => 'bool',
             'boards' => 'boards', 'fans' => 'fans', 'fans_rpm' => 'rpm', 'pools' => 'pools',
-        ], ['compatibility', 'faults', 'messages', 'make', 'firmware', 'firmware_family', 'hostname', 'control_board', 'operating_state']);
+        ], ['compatibility', 'faults', 'messages', 'make', 'firmware', 'firmware_family', 'api_version', 'hostname', 'control_board', 'operating_state']);
     }
 
     /** @return array<string,mixed>|null */

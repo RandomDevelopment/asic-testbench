@@ -123,11 +123,23 @@ class AsicRsClientTest extends TestCase
             try {
                 $client->writePools('192.0.2.10', [
                     ['url' => 'stratum+tcp://pool.example.invalid:3333', 'user' => 'worker.1', 'pass' => 'x'],
-                ], ['mac' => '02:00:00:00:00:01']);
+                ], ['mac' => '02:00:00:00:00:01'], 50);
                 self::fail('Expected pools_config_unsupported exception.');
             } catch (RuntimeException $failure) {
                 self::assertSame('pools_config_unsupported', $failure->getMessage());
             }
+            self::assertSame(50, $calls[array_key_last($calls)][1]['timeout_ms']);
+
+            $countBeforeZeroTimeout = count($calls);
+            try {
+                $client->writePools('192.0.2.10', [
+                    ['url' => 'stratum+tcp://pool.example.invalid:3333', 'user' => 'worker.1', 'pass' => 'x'],
+                ], ['mac' => '02:00:00:00:00:01'], 0);
+                self::fail('Expected timeout exception.');
+            } catch (RuntimeException $failure) {
+                self::assertSame('timeout', $failure->getMessage());
+            }
+            self::assertCount($countBeforeZeroTimeout, $calls);
 
             foreach ([[], ['model' => 'S21'], ['mac' => '   '], ['mac' => '02:00:00:00:00:01', 'extra' => 'x']] as $badExpected) {
                 try {

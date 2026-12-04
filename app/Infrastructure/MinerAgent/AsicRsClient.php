@@ -109,7 +109,7 @@ final class AsicRsClient
             throw new RuntimeException('timeout');
         }
 
-        $timeout = max(100, min(30000, $timeoutMs));
+        $timeout = min(30000, $timeoutMs);
         $now = self::clock();
         VnishBenchConfig::admit($address, 'http://'.$address.':80/', DestinationPurpose::MinerMutation, 'http', 80, $now, $now + $timeout, $timeout, self::MAX_RESPONSE_BYTES);
         $payload = ['address' => $address, 'expected_identity' => $filtered, 'pools' => $pools, 'timeout_ms' => $timeout];
