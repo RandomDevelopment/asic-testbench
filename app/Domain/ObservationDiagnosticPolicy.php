@@ -107,7 +107,7 @@ final class ObservationDiagnosticPolicy
             'average_temperature_c' => 'number', 'fluid_temperature_c' => 'number', 'outlet_fluid_temperature_c' => 'number',
             'accepted' => 'number', 'rejected' => 'number', 'uptime_seconds' => 'number', 'hardware_errors' => 'int',
             'runtime_seconds' => 'int', 'mining_seconds' => 'int', 'restart_count' => 'int', 'active_pool' => 'bool',
-            'is_mining' => 'bool', 'supports_pools_config' => 'bool',
+            'is_mining' => 'bool', 'supports_pools_config' => 'bool', 'messages_truncated' => 'bool',
             'reported_state' => self::STATES, 'summary_state' => self::STATES, 'fault_light' => 'bool',
             'boards' => 'boards', 'fans' => 'fans', 'fans_rpm' => 'rpm', 'pools' => 'pools',
         ], ['compatibility', 'faults', 'messages', 'make', 'firmware', 'firmware_family', 'api_version', 'hostname', 'control_board', 'operating_state']);

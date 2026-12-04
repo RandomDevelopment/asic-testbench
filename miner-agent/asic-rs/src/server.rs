@@ -569,8 +569,9 @@ mod tests {
         {
             Ok(h) => h,
             Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-                // Non-root hosts cannot bind port 80; containerized CI runs as root in rust:1.94-alpine.
-                return;
+                panic!(
+                    "binding loopback port 80 failed ({e}): run cargo test in a container or with CAP_NET_BIND_SERVICE / net.ipv4.ip_unprivileged_port_start<=80 so asic-rs MinerFactory can reach mock port-80 miners"
+                );
             }
             Err(e) => panic!("bind failed: {e}"),
         };

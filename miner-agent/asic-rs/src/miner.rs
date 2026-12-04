@@ -34,6 +34,8 @@ const MAX_OP_TIMEOUT_MS: u64 = 30_000;
 const MINER_PORTS: [u16; 4] = [80, 4028, 4029, 8889];
 const ADAPTER_VERSION: &str = "asic-rs-0.8.11";
 const MAX_RAW_EVIDENCE_BYTES: usize = 16 * 1024;
+const MAX_TELEMETRY_MESSAGES: usize = 32;
+const VNISH_MODEL_FALLBACK_MS: u64 = 1500;
 
 #[derive(Debug)]
 pub enum AgentError {
@@ -203,6 +205,7 @@ pub struct TelemetryResult {
     pub fans_rpm: Vec<u32>,
     pub pools: Vec<PoolStatusTelemetry>,
     pub messages: Vec<MessageTelemetry>,
+    pub messages_truncated: bool,
     pub supports_pools_config: bool,
     pub adapter: String,
     pub compatibility: String,
@@ -844,31 +847,14 @@ async fn resolve_authenticated_miner(
         .map_err(|_| AgentError::Timeout)?
         .map_err(|err| classify_miner_error(&err, AgentError::MinerUnavailable))?;
 
-        let checked = timeout(remaining_or_timeout(deadline)?, miner.get_data_checked())
-            .await
-            .map_err(|_| AgentError::Timeout)?
-            .ok();
-
         let sanitized_info = sanitize_vnish_info(&raw_info);
-        let distributor = raw_info
-            .get("build_name")
-            .and_then(Value::as_str)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let data = checked.as_ref().map(|c| &c.data);
+        let distributor = non_empty_str(raw_info.get("build_name"));
 
-        let mut serial = data
-            .and_then(|d| d.serial_number.clone())
-            .or_else(|| {
-                raw_info
-                    .get("serial")
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string)
-            });
+        let mut serial = non_empty_str(raw_info.get("serial"));
         if serial.is_none()
             && let Ok(remaining) = remaining_or_timeout(deadline)
             && let Ok(Ok(model_info)) = timeout(
-                remaining,
+                remaining.min(Duration::from_millis(VNISH_MODEL_FALLBACK_MS)),
                 miner.get_api_result(&MinerCommand::WebAPI {
                     command: "model",
                     parameters: None,
@@ -876,11 +862,7 @@ async fn resolve_authenticated_miner(
             )
             .await
         {
-            serial = model_info
-                .get("serial")
-                .and_then(Value::as_str)
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty());
+            serial = non_empty_str(model_info.get("serial"));
         }
 
         let identify = IdentifyResult {
@@ -897,45 +879,18 @@ async fn resolve_authenticated_miner(
             },
             firmware_family,
             distributor,
-            version: data
-                .and_then(|d| d.firmware_version.clone())
-                .or_else(|| {
-                    raw_info
-                        .get("fw_version")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string)
-                }),
-            mac: data
-                .and_then(|d| d.mac.map(|m| m.to_string().to_lowercase()))
-                .or_else(|| {
-                    raw_info
-                        .pointer("/system/network_status/mac")
-                        .and_then(Value::as_str)
-                        .map(|s| s.to_lowercase())
-                }),
+            version: non_empty_str(raw_info.get("fw_version")),
+            mac: non_empty_str(raw_info.pointer("/system/network_status/mac"))
+                .map(|s| s.to_lowercase()),
             serial,
-            hostname: data
-                .and_then(|d| d.hostname.clone())
-                .or_else(|| {
-                    raw_info
-                        .pointer("/system/network_status/hostname")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string)
-                }),
-            control_board: data
-                .and_then(|d| d.control_board_version.as_ref().map(|c| c.name.clone()))
-                .or_else(|| {
-                    raw_info
-                        .get("platform")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string)
-                }),
+            hostname: non_empty_str(raw_info.pointer("/system/network_status/hostname")),
+            control_board: non_empty_str(raw_info.get("platform")),
             supports_pools_config: miner.supports_pools_config(),
             auth_status: "authenticated".to_string(),
             evidence_format: "vnish-info".to_string(),
             raw_evidence: bounded_json(&sanitized_info),
         };
-        return Ok((miner, identify, checked.map(|c| c.data)));
+        return Ok((miner, identify, None));
     }
 
     if info.firmware == "AntMiner Stock" {
@@ -952,11 +907,6 @@ async fn resolve_authenticated_miner(
         .map_err(|_| AgentError::Timeout)?
         .map_err(|err| classify_miner_error(&err, AgentError::MinerUnavailable))?;
 
-        let checked = timeout(remaining_or_timeout(deadline)?, miner.get_data_checked())
-            .await
-            .map_err(|_| AgentError::Timeout)?
-            .ok();
-        let data = checked.as_ref().map(|c| &c.data);
         let sanitized = sanitize_bitmain_system_info(&sys_info);
 
         let identify = IdentifyResult {
@@ -966,50 +916,18 @@ async fn resolve_authenticated_miner(
             firmware: info.firmware,
             firmware_family,
             distributor: None,
-            version: sys_info
-                .get("system_filesystem_version")
-                .and_then(Value::as_str)
-                .map(ToString::to_string)
-                .or_else(|| data.and_then(|d| d.firmware_version.clone())),
-            mac: data
-                .and_then(|d| d.mac.map(|m| m.to_string().to_lowercase()))
-                .or_else(|| {
-                    sys_info
-                        .get("macaddr")
-                        .and_then(Value::as_str)
-                        .map(|s| s.to_lowercase())
-                }),
-            serial: data
-                .and_then(|d| d.serial_number.clone())
-                .or_else(|| {
-                    sys_info
-                        .get("serial_no")
-                        .or_else(|| sys_info.get("serinum"))
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string)
-                }),
-            hostname: data
-                .and_then(|d| d.hostname.clone())
-                .or_else(|| {
-                    sys_info
-                        .get("hostname")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string)
-                }),
-            control_board: data
-                .and_then(|d| d.control_board_version.as_ref().map(|c| c.name.clone()))
-                .or_else(|| {
-                    sys_info
-                        .get("system_logic_version")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string)
-                }),
+            version: non_empty_str(sys_info.get("system_filesystem_version")),
+            mac: non_empty_str(sys_info.get("macaddr")).map(|s| s.to_lowercase()),
+            serial: non_empty_str(sys_info.get("serial_no"))
+                .or_else(|| non_empty_str(sys_info.get("serinum"))),
+            hostname: non_empty_str(sys_info.get("hostname")),
+            control_board: non_empty_str(sys_info.get("system_logic_version")),
             supports_pools_config: miner.supports_pools_config(),
             auth_status: "authenticated".to_string(),
             evidence_format: "bitmain-system-info".to_string(),
             raw_evidence: bounded_json(&sanitized),
         };
-        return Ok((miner, identify, checked.map(|c| c.data)));
+        return Ok((miner, identify, None));
     }
 
     // All other firmwares supported by asic-rs (Braiins, LuxOS, WhatsMiner, Avalon, etc.).
@@ -1258,10 +1176,9 @@ fn map_telemetry(
         }
     }
 
-    let messages = data
+    let all_messages: Vec<MessageTelemetry> = data
         .messages
         .iter()
-        .take(32)
         .map(|msg| MessageTelemetry {
             timestamp: msg.timestamp,
             code: msg.code,
@@ -1269,6 +1186,7 @@ fn map_telemetry(
             message: msg.message.clone(),
         })
         .collect();
+    let (messages, messages_truncated) = bound_messages(all_messages, MAX_TELEMETRY_MESSAGES);
 
     let operating_state = data.operating_state.as_ref().map(ToString::to_string);
     let reported_state = operating_state
@@ -1338,10 +1256,47 @@ fn map_telemetry(
         fans_rpm,
         pools,
         messages,
+        messages_truncated,
         supports_pools_config,
         adapter: ADAPTER_VERSION.to_string(),
         compatibility: "asic-rs read-only telemetry".to_string(),
     }
+}
+
+fn non_empty_str(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn is_error_severity(severity: &str) -> bool {
+    matches!(
+        severity.trim().to_ascii_lowercase().as_str(),
+        "error" | "errored" | "critical" | "fatal" | "failure" | "failed" | "fault"
+    )
+}
+
+fn bound_messages(all: Vec<MessageTelemetry>, limit: usize) -> (Vec<MessageTelemetry>, bool) {
+    if all.len() <= limit {
+        return (all, false);
+    }
+
+    let mut errors = Vec::new();
+    let mut other = Vec::new();
+    for msg in all {
+        if is_error_severity(&msg.severity) {
+            errors.push(msg);
+        } else {
+            other.push(msg);
+        }
+    }
+
+    errors.truncate(limit);
+    let remaining = limit.saturating_sub(errors.len());
+    errors.extend(other.into_iter().take(remaining));
+    (errors, true)
 }
 
 fn sanitize_vnish_info(raw: &Value) -> Value {
@@ -1769,7 +1724,53 @@ mod tests {
         assert_eq!(telemetry.rejected, Some(1));
         assert_eq!(telemetry.firmware_build, None);
         assert_eq!(telemetry.api_version.as_deref(), Some("1.3.6"));
+        assert!(!telemetry.messages_truncated);
         assert_eq!(telemetry.adapter, "asic-rs-0.8.11");
+    }
+
+    #[test]
+    fn bound_messages_prioritizes_errors_and_reports_truncation() {
+        let make_msg = |idx: u32, severity: &str, message: String| MessageTelemetry {
+            timestamp: 1_700_000_000 + idx,
+            code: u64::from(idx),
+            severity: severity.to_string(),
+            message,
+        };
+
+        let within_limit: Vec<MessageTelemetry> = (0_u32..32)
+            .map(|idx| make_msg(idx, "Info", format!("info-{idx}")))
+            .collect();
+        let (bounded, truncated) = bound_messages(within_limit, MAX_TELEMETRY_MESSAGES);
+        assert!(!truncated);
+        assert_eq!(bounded.len(), 32);
+        assert_eq!(bounded[0].message, "info-0");
+        assert_eq!(bounded[31].message, "info-31");
+
+        let mut with_trailing_error: Vec<MessageTelemetry> = (0_u32..32)
+            .map(|idx| make_msg(idx, "Info", format!("info-{idx}")))
+            .collect();
+        with_trailing_error.push(make_msg(
+            32,
+            "Error",
+            "Failed to detect ASIC chips".to_string(),
+        ));
+
+        let (bounded, truncated) = bound_messages(with_trailing_error, MAX_TELEMETRY_MESSAGES);
+        assert!(truncated);
+        assert_eq!(bounded.len(), 32);
+        assert_eq!(bounded[0].severity, "Error");
+        assert_eq!(bounded[0].message, "Failed to detect ASIC chips");
+        assert_eq!(bounded[1].message, "info-0");
+        assert_eq!(bounded[31].message, "info-30");
+
+        let all_errors: Vec<MessageTelemetry> = (0_u32..33)
+            .map(|idx| make_msg(idx, "Critical", format!("err-{idx}")))
+            .collect();
+        let (bounded, truncated) = bound_messages(all_errors, MAX_TELEMETRY_MESSAGES);
+        assert!(truncated);
+        assert_eq!(bounded.len(), 32);
+        assert_eq!(bounded[0].message, "err-0");
+        assert_eq!(bounded[31].message, "err-31");
     }
 
     #[test]

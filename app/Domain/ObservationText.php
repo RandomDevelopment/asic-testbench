@@ -168,6 +168,18 @@ final class ObservationText
     }
 
     /** @param array<string, mixed> $report */
+    private static function messagesTruncated(array $report): bool
+    {
+        foreach ($report['samples'] as $sample) {
+            if ($sample['mode'] === $report['mode'] && is_array($sample['data']) && ($sample['data']['messages_truncated'] ?? false) === true) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string, mixed> $report */
     private static function render(array $report, string $status): string
     {
         $reading = [];
@@ -195,6 +207,7 @@ final class ObservationText
         $efficiency = is_numeric($rate) && $rate > 0 && is_numeric($power) ? self::measure($power / $rate, 'J/TH').', calculated from the same sample' : 'unavailable';
         $fans = $reading['fans_rpm'] ?? [];
         $faults = self::faults($report);
+        $truncatedMessages = self::messagesTruncated($report);
         $replay = $report['mode'] === 'replay';
         $lines = ['MINER TEST REPORT', 'Date: '.self::date($report['started_at']),
             'Source: '.($replay ? 'REPLAY, synthetic sample data; no hardware result' : 'LIVE, read-only observation'),
@@ -213,7 +226,7 @@ final class ObservationText
             'Other inactive boards are not confirmed bad.', 'Board hash: '.($boardHash === [] ? 'unavailable' : implode(', ', $boardHash)),
             'Temps: '.($temperatures === [] ? 'unavailable' : implode('; ', $temperatures)),
             'Fans: '.($fans === [] ? 'unavailable' : implode(' / ', array_map(fn ($rpm) => self::number($rpm, 0), $fans)).' RPM'), '',
-            'Errors: '.($faults === [] ? 'none reported in retained readings; missing data does not prove absence of faults' : implode('; ', $faults)),
+            'Errors: '.($faults === [] ? 'none reported in retained readings; '.($truncatedMessages ? 'miner messages were truncated; ' : '').'missing data does not prove absence of faults' : implode('; ', $faults).($truncatedMessages ? '; additional miner messages truncated' : '')),
             'Fault light: unavailable', 'Warm-up: not tracked; no five-minute warm-up or stabilized test is established.',
             'Result: '.($replay ? 'Synthetic replay. ' : '').$status,
             'Qualification: observation only. A qualifying PASS requires 30 continuous healthy minutes under the full test profile.',
