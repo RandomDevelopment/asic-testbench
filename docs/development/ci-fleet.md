@@ -305,6 +305,11 @@ Treat those refs and their history as public, including annotated tag messages.
 Push changes and cut release tags in the source repository. GitHub Actions is
 disabled on the mirror.
 
+Before the workflow can use the deploy key, Gitleaks scans commits reachable
+from the outgoing refs beyond the audited initial mirror commit. It also scans
+their commit messages and annotated release tags. Release tags must point to
+commits. A finding stops the push.
+
 The workflow runs on `docker-ci` and uses the source's
 `PUBLIC_MIRROR_DEPLOY_KEY` Actions secret. Its corresponding SSH deploy key has
 write access to the mirror only. To retry a failed sync, dispatch the workflow
