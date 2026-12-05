@@ -1,0 +1,39 @@
+name: Sync public mirror
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'RandomDevelopment/asic-testbench' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: docker-ci
+    timeout-minutes: 5
+    concurrency: sync-public-mirror
+    steps:
+      - name: Check out current main and tags
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push main and release tags
+        env:
+          PUBLIC_MIRROR_DEPLOY_KEY: ${{ secrets.PUBLIC_MIRROR_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$PUBLIC_MIRROR_DEPLOY_KEY" > "$work/key"
+          unset PUBLIC_MIRROR_DEPLOY_KEY
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$work/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i \"$work/key\" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\"$work/known_hosts\" -o GlobalKnownHostsFile=/dev/null"
+          git -c push.followTags=false push --atomic git@github.com:RandomDevelopment/asic-testbench-public.git \
+            HEAD:refs/heads/main 'refs/tags/v*:refs/tags/v*'
