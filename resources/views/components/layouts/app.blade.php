@@ -29,6 +29,15 @@
         .appliance-device-qr { max-width: 100%; }
         .appliance-device-qr summary { cursor: pointer; font-weight: 600; color: #174b7a; }
         .appliance-device-qr .appliance-qr { margin-top: .5rem; }
+        .timezone-picker { position: relative; }
+        #timezone-hint { display: block; margin-top: .375rem; color: #465b6f; font-size: .875rem; }
+        .timezone-results { position: absolute; z-index: 2; inset-inline: 0; margin-block: .25rem; }
+        .timezone-results ul, .timezone-empty:not(:empty) { border: 1px solid #c6d3df; border-radius: .5rem; background: #fff; }
+        .timezone-results ul { list-style: none; padding: 0; margin: 0; max-height: 14rem; overflow-y: auto; }
+        .timezone-results li { display: grid; align-content: center; min-height: 2.75rem; padding: .375rem .75rem; cursor: pointer; }
+        .timezone-results li:hover, .timezone-results [aria-selected="true"] { background: #e9f1f7; }
+        .timezone-results small { color: #465b6f; }
+        .timezone-empty:not(:empty) { padding: .5rem .75rem; }
         [x-cloak] { display: none !important; }
         [wire\:loading] { display: none; }
     </style>

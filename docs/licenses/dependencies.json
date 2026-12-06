@@ -263,7 +263,7 @@
       }
     },
     "composer:laravel/framework": {
-      "archive_sha256": "49f3f8eeb8b3a2400f13c936d17ded3bec5eda4230edac9c0a0da2cdbce3860d",
+      "archive_sha256": "86c3623fa6856652b70bcb5e1d640a36aa9b4509b20b459dfa114d16e991a349",
       "files": {
         "LICENSE.md": "7b4f9149597fbae2ce689bc9317d1869e17f1b3fa5f01c289998c108f8c37cf7",
         "src/Illuminate/Auth/LICENSE.md": "7b4f9149597fbae2ce689bc9317d1869e17f1b3fa5f01c289998c108f8c37cf7",
@@ -306,12 +306,12 @@
       },
       "lock": {
         "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/laravel/framework/zipball/1449bf241017087fbd38c118ecaabef3f6797fdc",
+        "download": "https://api.github.com/repos/laravel/framework/zipball/8a8c4a84852869e13190d89f9da873cd9a70f14c",
         "license": "MIT",
-        "pin": "1449bf241017087fbd38c118ecaabef3f6797fdc",
+        "pin": "8a8c4a84852869e13190d89f9da873cd9a70f14c",
         "source": "https://github.com/laravel/framework.git",
-        "source_revision": "1449bf241017087fbd38c118ecaabef3f6797fdc",
-        "version": "v13.40.0"
+        "source_revision": "8a8c4a84852869e13190d89f9da873cd9a70f14c",
+        "version": "v13.44.1"
       }
     },
     "composer:laravel/pint": {
