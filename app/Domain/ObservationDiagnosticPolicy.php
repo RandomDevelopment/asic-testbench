@@ -28,6 +28,8 @@ final class ObservationDiagnosticPolicy
         'settings_acknowledgement_invalid', 'miner_unavailable', 'miner_request_rejected', 'miner_response_invalid', 'agent_network_unconfigured',
     ];
 
+    private const FAULT_SEVERITIES = ['error', 'errored', 'critical', 'fatal', 'failure', 'failed', 'fault'];
+
     private int $omittedFields = 0;
 
     private readonly string $key;
@@ -149,14 +151,23 @@ final class ObservationDiagnosticPolicy
     public function faults(?stdClass $data): array
     {
         $faults = [];
-        foreach ([$data->errors ?? [], $data->faults ?? [], $data->messages ?? []] as $messages) {
+        foreach (['errors' => $data->errors ?? [], 'faults' => $data->faults ?? [], 'messages' => $data->messages ?? []] as $source => $messages) {
             if (! is_array($messages) || count($messages) > 32) {
                 $this->omittedFields++;
 
                 continue;
             }
             foreach ($messages as $message) {
-                $rawMessage = $message instanceof stdClass ? ($message->message ?? null) : $message;
+                if ($message instanceof stdClass) {
+                    $severity = $message->severity ?? $message->level ?? null;
+                    if (($source === 'messages' || property_exists($message, 'severity') || property_exists($message, 'level'))
+                        && (! is_string($severity) || ! in_array(strtolower(trim($severity)), self::FAULT_SEVERITIES, true))) {
+                        continue;
+                    }
+                    $rawMessage = $message->message ?? $message->text ?? $message->description ?? null;
+                } else {
+                    $rawMessage = $message;
+                }
                 $faults[] = $this->fault($rawMessage) ?? 'unrecognized_fault';
             }
         }
