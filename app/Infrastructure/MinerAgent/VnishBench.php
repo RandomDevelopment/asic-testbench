@@ -3,6 +3,7 @@
 namespace App\Infrastructure\MinerAgent;
 
 use App\Domain\CanonicalJson;
+use App\Domain\DestinationAdmission;
 use App\Domain\DestinationPurpose;
 use Closure;
 use RuntimeException;
@@ -11,12 +12,7 @@ final class VnishBench
 {
     private const WRITES = ['pools', 'sensors', 'restart', 'reboot', 'resume', 'pause'];
 
-    private MinerHttpClient $http;
-
-    public function __construct(private Closure $log, private ?Closure $transport = null)
-    {
-        $this->http = new MinerHttpClient($log, $transport);
-    }
+    public function __construct(private Closure $log, private ?Closure $transport = null, private ?AsicRsClient $asicRs = null) {}
 
     /** @param array<string,mixed> $command
      * @return array<string,mixed>
@@ -32,59 +28,40 @@ final class VnishBench
             ! in_array($operation, ['identify', 'sample', 'prepared', ...self::WRITES], true)) {
             throw new RuntimeException('invalid_command');
         }
-        $deadline = MinerHttpClient::clock() + ($deadline - $wallClock);
-        $identification = new MinerIdentification($this->http);
-        if ($operation === 'identify') {
-            return ['identity' => $identification->identify($address, $deadline, $password)];
+        $deadline = self::clock() + ($deadline - $wallClock);
+        $read = fn (string $endpoint, ?string $token = null) => $this->request($address, $deadline, $endpoint, token: $token);
+        if ($operation === 'identify' && $this->transport === null) {
+            return ['identity' => $this->identifyViaAsicRs($address, $deadline, $read)];
         }
-
-        $expected = $command['identity'] ?? null;
-        if (! is_array($expected) || ($expected['address'] ?? null) !== $address) {
-            throw new RuntimeException('identity_changed');
-        }
-        if ($operation !== 'sample' && (! is_int($command['mac_fence'] ?? null) || $command['mac_fence'] < 1 || ! is_int($command['slot_fence'] ?? null) ||
-            $command['slot_fence'] < 1 || ! is_string($command['slot'] ?? null) || ! preg_match('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D', $command['slot']) ||
-            ! is_int($command['actor'] ?? null) || $command['actor'] < 1)) {
-            throw new RuntimeException('invalid_fences');
-        }
-        $token = null;
-        $unlock = function () use (&$token, $identification, $address, $deadline, $password): string {
-            return $token ??= $identification->unlock($address, $deadline, $password);
-        };
-        $protected = [];
-        $read = function (string $endpoint, ?string $bearer = null) use ($address, $deadline, $expected, &$protected, $unlock): array {
-            $bearer ??= isset($protected[$endpoint]) ? $unlock() : null;
-            try {
-                return $this->http->request($address, $deadline, $endpoint, token: $bearer);
-            } catch (RuntimeException $failure) {
-                if ($bearer !== null || $failure->getMessage() !== 'auth_failed') {
-                    throw $failure;
-                }
-                if ($endpoint === 'info') {
-                    if (! MinerIdentification::isVnishChallenge($this->http->request($address, $deadline, 'auth-check'))) {
-                        throw $failure;
-                    }
-                    $model = $this->http->request($address, $deadline, 'model');
-                    if (! VnishReadback::matchesPublicModel($model, $expected)) {
-                        throw new RuntimeException('identity_unverified');
-                    }
-                }
-
-                $protected[$endpoint] = true;
-
-                return $this->http->request($address, $deadline, $endpoint, token: $unlock());
-            }
-        };
         $info = $read('info');
-        if (! MinerIdentification::benchVnish($info) || ! VnishReadback::matchesInfo($address, $info, $expected)) {
-            throw new RuntimeException('identity_changed');
+        // Public /info can establish an unsupported model without an unlock.
+        if (! $this->isCandidate($info)) {
+            if ($operation !== 'identify') {
+                throw new RuntimeException('identity_changed');
+            }
+
+            return ['identity' => VnishReadback::identity($address, $info, [])];
         }
         $identity = VnishReadback::identity($address, $info, $read('model'));
-        if (CanonicalJson::encode($expected) !== CanonicalJson::encode($identity)) {
+        if ($operation === 'identify') {
+            return ['identity' => $identity];
+        }
+        if (CanonicalJson::encode($command['identity'] ?? null) !== CanonicalJson::encode($identity)) {
             throw new RuntimeException('identity_changed');
         }
 
         $pools = $this->pools($command['pools'] ?? [], $identity['mac'], $operation === 'pools' || $operation === 'prepared');
+        $unlock = function () use ($address, $deadline, $password): string {
+            if ($password === '') {
+                throw new RuntimeException('agent_unconfigured');
+            }
+            $token = $this->request($address, $deadline, 'unlock', ['pw' => $password])['token'] ?? null;
+            if (! is_string($token) || ! preg_match('~^[A-Za-z0-9._\~+/-]{1,2048}={0,2}$~D', $token)) {
+                throw new RuntimeException('authentication_failed');
+            }
+
+            return $token;
+        };
         $summary = function (bool $chips = false, ?string $token = null) use ($read, $info, $identity, $pools, $address, $deadline): array {
             $data = $read('summary', $token);
             $status = $read('status');
@@ -99,9 +76,9 @@ final class VnishBench
             $sample = VnishReadback::sample($data, $status, $info, $identity, $pools);
             if (($data['miner'] ?? null) === null && $sample['reported_state'] === 'stopped' && $this->transport === null) {
                 try {
-                    $fallback = (new S21Observation)->readHashrate($address, min($deadline, MinerHttpClient::clock() + 3000),
+                    $fallback = (new S21Observation($this->asicRs))->readHashrate($address, min($deadline, self::clock() + 3000),
                         fn ($action, $fields) => ($this->log)($action === 'error' ? 'response' : $action,
-                            ['method' => 'TCP', 'endpoint' => 'cgminer:4028/summary'] + array_intersect_key($fields, array_flip(['bytes', 'elapsed_ms', 'error_type', 'error_code']))));
+                            ['method' => 'POST', 'endpoint' => 'asic-rs:/telemetry'] + array_intersect_key($fields, array_flip(['bytes', 'elapsed_ms', 'error_type', 'error_code']))));
                     $sample['hashrate_ths'] = $fallback;
                     $sample['summary_state'] = $fallback === 0.0 ? 'stopped' : null;
                 } catch (\Throwable) {
@@ -126,12 +103,17 @@ final class VnishBench
 
             return ['sample' => $sample];
         }
+        if (! is_int($command['mac_fence'] ?? null) || $command['mac_fence'] < 1 || ! is_int($command['slot_fence'] ?? null) ||
+            $command['slot_fence'] < 1 || ! is_string($command['slot'] ?? null) || ! preg_match('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D', $command['slot']) ||
+            ! is_int($command['actor'] ?? null) || $command['actor'] < 1) {
+            throw new RuntimeException('invalid_fences');
+        }
         $token = $unlock();
-        $settings = fn () => $this->http->request($address, $deadline, 'settings', token: $token);
+        $settings = fn () => $this->request($address, $deadline, 'settings', token: $token);
         $write = function (string $endpoint, array $body = []) use ($address, $deadline, $token, $requireSame): array {
             $requireSame();
 
-            return $this->http->request($address, $deadline, $endpoint, $body, $token, true);
+            return $this->request($address, $deadline, $endpoint, $body, $token, true);
         };
         $verifyPools = function (array $saved) use ($pools): void {
             if (! array_is_list($saved) || count($saved) !== 3) {
@@ -212,6 +194,52 @@ final class VnishBench
         return ['acknowledged' => true];
     }
 
+    /** @param Closure(string, ?string=): array<string, mixed> $read
+     * @return array<string, mixed>
+     */
+    private function identifyViaAsicRs(string $address, int $deadline, Closure $read): array
+    {
+        $remaining = $deadline - self::clock();
+        if ($remaining <= 0) {
+            throw new RuntimeException('timeout');
+        }
+        $started = self::clock();
+        ($this->log)('request', ['method' => 'POST', 'endpoint' => 'asic-rs:/identify']);
+        $status = 0;
+        try {
+            $identified = ($this->asicRs ?? new AsicRsClient)->identify($address, max(500, min(30000, $remaining)));
+            $status = 200;
+        } finally {
+            ($this->log)('response', ['method' => 'POST', 'endpoint' => 'asic-rs:/identify', 'http_status' => $status, 'elapsed_ms' => self::clock() - $started]);
+        }
+        if (($identified['firmware_family'] ?? null) === 'vnish' && ($identified['evidence_format'] ?? null) === 'vnish-info'
+            && is_string($identified['raw_evidence'] ?? null)) {
+            $info = CanonicalJson::decode($identified['raw_evidence']);
+            if (is_array($info)) {
+                if (! $this->isCandidate($info)) {
+                    return VnishReadback::identity($address, $info, []);
+                }
+
+                return VnishReadback::identity($address, $info, $read('model'));
+            }
+        }
+
+        return [
+            'address' => $address,
+            'supported' => false,
+            'label' => VnishReadback::identifier($identified['model'] ?? null),
+            'model' => VnishReadback::model($identified['model'] ?? null),
+            'family' => VnishReadback::identifier($identified['firmware'] ?? $identified['firmware_family'] ?? null),
+            'brand' => VnishReadback::identifier($identified['distributor'] ?? null),
+            'version' => VnishReadback::identifier($identified['version'] ?? null),
+            'make' => VnishReadback::identifier($identified['make'] ?? null),
+            'mac' => is_string($identified['mac'] ?? null) ? $identified['mac'] : null,
+            'serial' => VnishReadback::identifier($identified['serial'] ?? null),
+            'board' => VnishReadback::identifier($identified['control_board'] ?? null),
+            'supports_pools_config' => (bool) ($identified['supports_pools_config'] ?? false),
+        ];
+    }
+
     /** @param array<string,mixed> $sample */
     public static function stopped(array $sample): bool
     {
@@ -219,6 +247,14 @@ final class VnishBench
             $sample['hashrate_ths'] !== null && (float) $sample['hashrate_ths'] === 0.0 &&
             ($sample['power_w'] === null || (float) $sample['power_w'] === 0.0) &&
             array_all($sample['boards'], fn (array $board) => ! $board['active'] && ($board['hashrate_ths'] === null || (float) $board['hashrate_ths'] === 0.0));
+    }
+
+    /** @param array<string,mixed> $info */
+    private function isCandidate(array $info): bool
+    {
+        return strtolower((string) ($info['fw_name'] ?? '')) === 'vnish' &&
+            strtolower((string) ($info['build_name'] ?? '')) === 'megaminer' &&
+            VnishReadback::model($info['model'] ?? null) !== null;
     }
 
     /** @return list<array{url:string,user:string,pass:string}> */
@@ -258,17 +294,63 @@ final class VnishBench
         return $response['reboot_required'] ? 'reboot' : ($response['restart_required'] ? 'restart' : null);
     }
 
+    /** @param array<string,mixed>|null $body
+     * @return array<string,mixed>
+     */
+    private function request(string $address, int $deadline, string $endpoint, ?array $body = null, ?string $token = null, bool $write = false, int $port = 80): array
+    {
+        $method = $body === null ? 'GET' : 'POST';
+        $started = self::clock();
+        $path = str_starts_with($endpoint, '/') ? $endpoint : '/api/v1/'.$endpoint;
+        $operation = ['method' => $method, 'endpoint' => $path];
+        ($this->log)('request', $operation);
+        $status = 0;
+        $bytes = 0;
+        try {
+            $purpose = $write ? DestinationPurpose::MinerMutation : DestinationPurpose::MinerRead;
+            $admission = $this->admission($address, $path, $purpose, $started, $deadline, $port);
+            if ($this->transport !== null) {
+                return ($this->transport)($endpoint, $body, $token, $admission);
+            }
+            $headers = $token === null ? [] : ['Authorization: Bearer '.$token];
+            if ($body !== null) {
+                $headers[] = 'Content-Type: application/json';
+            }
+            ['status' => $status, 'body' => $response] = VnishHttp::exchange(
+                $admission, $path, self::clock(...), 1000, $body === null ? null : json_encode((object) $body, JSON_THROW_ON_ERROR), $headers,
+            );
+            $bytes = strlen($response);
+            if ($status === 0) {
+                throw new RuntimeException('miner_unavailable');
+            }
+            if ($status < 200 || $status >= 300) {
+                throw new RuntimeException($endpoint === 'unlock' ? 'authentication_failed' : 'miner_request_rejected');
+            }
+            if ($write && $response === '') {
+                return [];
+            }
+            $result = CanonicalJson::decode($response);
+            if (! is_array($result)) {
+                throw new RuntimeException('miner_response_invalid');
+            }
+
+            return $result;
+        } finally {
+            ($this->log)('response', $operation + ['http_status' => $status, 'bytes' => $bytes, 'elapsed_ms' => self::clock() - $started]);
+        }
+    }
+
     /** @return list<string> */
     private function minerLogFaults(string $address, int $deadline, int $resumeAt): array
     {
         $path = '/api/v1/logs-ws/miner';
-        $started = MinerHttpClient::clock();
+        $started = self::clock();
         ($this->log)('request', ['method' => 'GET', 'endpoint' => $path]);
         $body = '';
         $status = 0;
         try {
-            $admission = MinerHttpClient::admission($address, $path, DestinationPurpose::MinerRead, $started, min($deadline, $started + 1900), scheme: 'ws');
-            ['status' => $status, 'body' => $body] = VnishHttp::exchange($admission, $path, MinerHttpClient::clock(...), 700, sampleMs: 1800);
+            $admission = $this->admission($address, $path, DestinationPurpose::MinerRead, $started, min($deadline, $started + 1900), scheme: 'ws');
+            ['status' => $status, 'body' => $body] = VnishHttp::exchange($admission, $path, self::clock(...), 700, sampleMs: 1800);
             if ($status !== 101 || $body === '') {
                 return [];
             }
@@ -277,7 +359,18 @@ final class VnishBench
         } catch (\Throwable) {
             return [];
         } finally {
-            ($this->log)('response', ['method' => 'GET', 'endpoint' => $path, 'http_status' => $status, 'bytes' => strlen($body), 'elapsed_ms' => MinerHttpClient::clock() - $started]);
+            ($this->log)('response', ['method' => 'GET', 'endpoint' => $path, 'http_status' => $status, 'bytes' => strlen($body), 'elapsed_ms' => self::clock() - $started]);
         }
+    }
+
+    private function admission(string $address, string $path, DestinationPurpose $purpose, int $now, int $deadline, int $port = 80, string $scheme = 'http'): DestinationAdmission
+    {
+        return VnishBenchConfig::admit($address, $scheme.'://'.$address.':'.$port.$path, $purpose, $scheme, $port,
+            $now, $deadline, 3500, $scheme === 'ws' ? 131072 : 262144);
+    }
+
+    private static function clock(): int
+    {
+        return intdiv(hrtime(true), 1000000);
     }
 }

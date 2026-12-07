@@ -92,7 +92,14 @@ class BenchTests
         $this->admit($address);
         $id = (string) Str::ulid();
         $this->agent->event('Read saved details clicked', $id, ['operator_id' => $actor->getKey(), 'address' => $address]);
-        $identity = $this->agent->exchange($id, ['operation' => 'identify', 'address' => $address])['identity'];
+        try {
+            $identity = $this->agent->exchange($id, ['operation' => 'identify', 'address' => $address])['identity'];
+        } catch (Throwable $failure) {
+            if ($failure->getMessage() === 'auth_failed') {
+                throw ValidationException::withMessages(['address' => 'Miner authentication failed. Check the configured firmware credentials.']);
+            }
+            throw $failure;
+        }
         if (! ($identity['supported'] ?? false)) {
             return ['identity' => $identity, 'owner' => null, 'rating' => null];
         }
@@ -266,7 +273,7 @@ class BenchTests
 
             return;
         }
-        $stockCandidate = ($identity['family'] ?? null) === 'Bitmain stock' && in_array($identity['model'] ?? null, ['s21', 's19jpro'], true);
+        $stockCandidate = ($identity['family'] ?? null) === 'AntMiner Stock' && in_array($identity['model'] ?? null, ['s21', 's19jpro'], true);
         if ($identity !== null && ! ($identity['supported'] ?? false) && ! $stockCandidate) {
             $p['installed'] = $identity;
             $p['error_code'] = isset($identity['label']) && ! isset($identity['model']) ? 'unsupported_model' : 'unsupported_firmware';

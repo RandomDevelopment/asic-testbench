@@ -1,6 +1,6 @@
 # MegaMiner bench testing
 
-Bench identifies stock Bitmain firmware through HTTP Digest and VNish through its unlock API. It displays the model, installed firmware, and serial when the miner supplies them. A VNish build that protects its public identity endpoint must expose a matching model and serial for Bench to revalidate the target before sending its password during the timed test. Timed testing supports plain Antminer S21 and S19j Pro miners already running MegaMiner VNish. A stock S21 or S19j Pro stops at firmware preflight because the appliance lacks an approved live installer. See the [firmware transition guide](../firmware-transitions.md).
+Bench uses the asic-rs sidecar to identify stock Bitmain firmware through HTTP Digest and VNish through its unlock API. It displays the model, installed firmware, and serial when the miner supplies them. The timed VNish workflow also requires the existing identity readbacks from the miner API. Timed testing supports plain Antminer S21 and S19j Pro miners already running MegaMiner VNish. A stock S21 or S19j Pro stops at firmware preflight because the appliance lacks an approved live installer. See the [firmware transition guide](../firmware-transitions.md).
 
 ## Set up the bench
 
@@ -15,8 +15,10 @@ Bench identifies stock Bitmain firmware through HTTP Digest and VNish through it
    | `TESTBENCH_BENCH_ENABLED` | `true` to enable timed bench controls |
    | `VNISH_BENCH_NETWORK` | One or more comma-separated dedicated private IPv4 CIDRs. The agent independently checks these networks on every request. |
    | `VNISH_BENCH_DENIED_NETWORKS` | Comma-separated CIDRs for the gateway, management, appliance and other excluded networks. |
-   | `VNISH_BENCH_PASSWORD` | The unlock password for the dedicated bench miners. Uses the factory `admin` password when unset and absent from the private config. |
-   | `BITMAIN_BENCH_USERNAME`, `BITMAIN_BENCH_PASSWORD` | The stock Bitmain Digest credentials. Unset values use private config or the factory `root` values. |
+   | `VNISH_BENCH_PASSWORD` | The unlock password for the dedicated bench miners. |
+   | `BITMAIN_BENCH_USERNAME` | Username for Bitmain stock firmware Digest auth (`root` when omitted). |
+   | `BITMAIN_BENCH_PASSWORD` | Password for Bitmain stock firmware Digest auth (`root` when omitted). |
+   | `ASIC_RS_AUTH_JSON` | Optional JSON map of firmware name (`"Braiins"`, `"LuxOS"`, etc.) to `{"username","password"}` or `{"token"}` entries. |
    | `VNISH_POOL_SECRETS` | A JSON object that maps configured `pool:name` references to their passwords. Omit when no references are used. |
 
    Non-empty environment variables take precedence over `/run/testbench-bench/config.json`. For appliances with custom stock credentials, a host administrator can set `stock_username` and `stock_password` in `/var/lib/testbench/instance/bench-config/config.json` while Bench is idle. Preserve the file permissions and keep credentials out of application tables and logs.
@@ -35,4 +37,4 @@ Start another run for a retest. It has its own identity, warm-up, measurements, 
 
 Bench indexes retained test sheets by MAC. The appliance debug export offers **Download run debug log** for the selected run. It streams the timestamped bench events and miner request/response metadata, independently of rolling service logs. The usual appliance archive remains available for system-wide diagnosis. The two exports omit unlock tokens, passwords, raw pool configuration and raw vendor log bodies. Review exports before sharing them.
 
-The adapter fields are based on the checked-in OpenClaw procedure and the [ASIC.rs VNish API contract](https://github.com/256foundation/asic-rs/blob/557eb5efee00f829bd86aca7da657831b7878200/meta/vnish/v1.3.4/api-doc.json). They do not establish compatibility on a physical S21 or S19j Pro or on any particular MegaMiner build. Follow the [hardware-in-the-loop procedure](hardware-in-the-loop.md) for a physical miner and CUPS verification. The canonical local runner writes durations, results and cleanup records alongside its reports under `artifacts/testing/`, or under `CI_ARTIFACT_ROOT` when set.
+The `observation-agent` integration delegates subnet discovery, authenticated identification, telemetry reads, and cross-firmware `/v1/pools` reads/writes to the bundled `asic-rs` `0.8.11` crate (upstream Apache-2.0 [api-doc.json](https://github.com/256foundation/asic-rs/blob/557eb5efee00f829bd86aca7da657831b7878200/meta/vnish/v1.3.4/api-doc.json)). MegaMiner VNish bench pool writes (`restart_required`/`reboot_required` apply flags), sensor settings, restart, reboot, resume, stop readback, and pause stay under the fenced bench agent (`asic-rs` assists `identify` and stopped-state hashrate fallback), while VNish firmware install remains outside `asic-rs`. This integration does not establish compatibility on a physical S21 or S19j Pro or on any particular MegaMiner build without running physical checks. Follow the [hardware-in-the-loop procedure](hardware-in-the-loop.md) for a physical miner and CUPS verification. The canonical local runner writes durations, results and cleanup records alongside its reports under `artifacts/testing/`, or under `CI_ARTIFACT_ROOT` when set.

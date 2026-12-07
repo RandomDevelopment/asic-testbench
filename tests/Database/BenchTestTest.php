@@ -186,7 +186,7 @@ class BenchTestTest extends TestCase
     {
         [$actor, $slot] = $this->setupBench();
         Http::preventStrayRequests();
-        $stock = array_replace($this->identity(), ['supported' => false, 'family' => 'Bitmain stock', 'brand' => null]);
+        $stock = array_replace($this->identity(), ['supported' => false, 'family' => 'AntMiner Stock', 'brand' => null]);
         Http::fake(['http://observation-agent:8082/v1/bench' => Http::response(['data' => ['identity' => $stock]])]);
         $service = app(BenchTests::class);
         $run = $service->start($actor, '192.168.20.10', $slot, [
