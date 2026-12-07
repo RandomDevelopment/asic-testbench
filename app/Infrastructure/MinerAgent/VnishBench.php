@@ -215,11 +215,7 @@ final class VnishBench
         if (($identified['firmware_family'] ?? null) === 'vnish' && ($identified['evidence_format'] ?? null) === 'vnish-info'
             && is_string($identified['raw_evidence'] ?? null)) {
             $info = CanonicalJson::decode($identified['raw_evidence']);
-            if (is_array($info)) {
-                if (! $this->isCandidate($info)) {
-                    return VnishReadback::identity($address, $info, []);
-                }
-
+            if (is_array($info) && $this->isCandidate($info)) {
                 return VnishReadback::identity($address, $info, $read('model'));
             }
         }
@@ -229,7 +225,7 @@ final class VnishBench
             'supported' => false,
             'label' => VnishReadback::identifier($identified['model'] ?? null),
             'model' => VnishReadback::model($identified['model'] ?? null),
-            'family' => VnishReadback::identifier($identified['firmware'] ?? $identified['firmware_family'] ?? null),
+            'family' => ($identified['firmware_family'] ?? null) === 'vnish' ? 'vnish' : VnishReadback::identifier($identified['firmware'] ?? $identified['firmware_family'] ?? null),
             'brand' => VnishReadback::identifier($identified['distributor'] ?? null),
             'version' => VnishReadback::identifier($identified['version'] ?? null),
             'make' => VnishReadback::identifier($identified['make'] ?? null),

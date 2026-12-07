@@ -141,7 +141,7 @@ class BenchTestTest extends TestCase
         Http::fake(['http://observation-agent:8082/v1/bench' => Http::sequence()
             ->push(['data' => ['identity' => $this->identity()]])
             ->push(['data' => ['identity' => array_replace($this->identity(), ['mac' => '02:d8:47:2b:0a:aa'])]])
-            ->push(['data' => ['identity' => array_replace($this->identity(), ['supported' => false, 'family' => 'Braiins OS'])]])]);
+            ->push(['data' => ['identity' => array_replace($this->identity(), ['supported' => false, 'brand' => 'other-vnish-build'])]])]);
         $service = app(BenchTests::class);
         $input = ['owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false, 'authorized' => true];
         $run = $service->start($actor, $address, $slot, $input, null);
@@ -150,12 +150,13 @@ class BenchTestTest extends TestCase
         $service->advance($run);
         self::assertSame('BLOCKED', CanonicalJson::decode($this->runRow($run)->bench_progress)['outcome']);
         self::assertNull($this->runRow($run)->bench_claim_id);
+        $this->actingAs($actor)->get('/bench')->assertOk()->assertSee('The live identity changed.')->assertDontSee('SERIAL123');
         $run = $service->start($actor, $address, $slot, $input, null);
         $service->advance($run);
         $progress = CanonicalJson::decode($this->runRow($run)->bench_progress);
         self::assertSame('UNSUPPORTED', $progress['outcome']);
-        self::assertSame('Braiins OS', $progress['installed']['family']);
-        self::assertStringContainsString('Braiins OS', $progress['reason']);
+        self::assertSame('unsupported_firmware', $progress['error_code']);
+        self::assertStringContainsString('other-vnish-build VNish', $progress['reason']);
         Http::assertSentCount(3);
     }
 
@@ -187,12 +188,18 @@ class BenchTestTest extends TestCase
         [$actor, $slot] = $this->setupBench();
         Http::preventStrayRequests();
         $stock = array_replace($this->identity(), ['supported' => false, 'family' => 'AntMiner Stock', 'brand' => null]);
-        Http::fake(['http://observation-agent:8082/v1/bench' => Http::response(['data' => ['identity' => $stock]])]);
+        Http::fake(['http://observation-agent:8082/v1/bench' => Http::sequence()
+            ->push(['data' => ['identity' => $stock]])
+            ->push(['data' => null, 'error' => 'miner_unavailable'], 422)
+            ->push(['data' => ['identity' => $stock]])]);
         $service = app(BenchTests::class);
         $run = $service->start($actor, '192.168.20.10', $slot, [
             'owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false, 'authorized' => true,
         ], null);
         $service->advance($run);
+        $this->travel(15)->seconds();
+        $service->advance($run);
+        self::assertSame('identify', $this->runRow($run)->stage);
         $this->travel(15)->seconds();
         $service->advance($run);
         self::assertSame('firmware_preflight', $this->runRow($run)->stage);
@@ -205,7 +212,7 @@ class BenchTestTest extends TestCase
         self::assertSame('no_effect', $progress['safety']);
         self::assertSame($stock['serial'], $progress['installed']['serial']);
         self::assertNull($row->bench_claim_id);
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
     }
 
     public function test_interrupted_pool_intent_requires_independent_pause_and_missing_metadata_refuses_print(): void

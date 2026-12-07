@@ -165,7 +165,7 @@ class Observation extends Component
             $latest[$run->id] = $sample === null ? null : ['at' => $sample->observed_at, 'mode' => $sample->mode, 'data' => $sample->mode === 'live' && $sample->data !== null ? json_decode($sample->data, true) : null];
             $run->test = $run->bench_progress === null ? null : CanonicalJson::decode($run->bench_progress);
             $run->unit = ($run->bench_context === null ? null : (CanonicalJson::decode($run->bench_context)['identity'] ?? null))
-                ?? $run->test['installed'] ?? $run->test['first_identity'] ?? null;
+                ?? $run->test['installed'] ?? null;
             $run->timeline = $run->test['timeline'] ?? [];
             if ($run->test !== null && $run->state === 'active' && $run->timeline === []) {
                 $run->timeline[] = ['stage' => $run->stage, 'status' => $run->step_token === null ? 'Pending' : 'In progress'];

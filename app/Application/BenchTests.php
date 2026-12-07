@@ -257,7 +257,7 @@ class BenchTests
     private function identify(stdClass $run, array $p, array $context, ?array $identity, ?string $error): void
     {
         $p['identity_reads']++;
-        if ($error !== null && ($identity !== null || $error !== 'unreachable' || $p['identity_reads'] >= 3)) {
+        if ($error !== null && ($identity !== null || ! in_array($error, ['unreachable', 'miner_unavailable'], true) || $p['identity_reads'] >= 3)) {
             $this->failure($run, $p, $context, $error);
 
             return;
