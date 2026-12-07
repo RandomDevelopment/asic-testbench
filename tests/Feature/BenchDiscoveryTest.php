@@ -32,11 +32,13 @@ class BenchDiscoveryTest extends TestCase
 
         config(['development.live_enabled' => true]);
         Http::fake(['http://observation-agent:8082/v1/discover' => Http::sequence()
-            ->push(['error' => null, 'miners' => [['address' => '192.0.2.8', 'model' => 'Antminer S21', 'firmware' => 'MegaMiner VNish',
-                'version' => '1.3.6', 'mac' => '02:00:00:00:AB:CD', 'hostname' => 'test-miner']]])
-            ->push(['error' => null, 'miners' => []])
-            ->push(['error' => 'network_unreachable', 'miners' => []], 422)
-            ->push(['error' => null, 'miners' => [['address' => '192.0.2.16', 'model' => 'Antminer S21', 'firmware' => 'Stock']]])]);
+            ->push(['mode' => 'live', 'truncated' => false, 'error' => null, 'miners' => [['address' => '192.0.2.8', 'reachable' => true, 'model' => 'Antminer S21', 'firmware' => 'MegaMiner VNish',
+                'version' => '1.3.6', 'mac' => '02:00:00:00:ab:cd', 'hostname' => 'test-miner'],
+                ['address' => '192.0.2.9', 'reachable' => true, 'model' => 'Antminer S19j Pro', 'firmware' => 'Bitmain Stock', 'firmware_family' => 'stock']]])
+            ->push(['mode' => 'live', 'truncated' => false, 'error' => null, 'miners' => []])
+            ->push(['error' => 'network_not_connected', 'miners' => []], 422)
+            ->push(['mode' => 'live', 'truncated' => false, 'error' => null, 'miners' => [['address' => '192.0.2.16', 'reachable' => true, 'model' => 'Antminer S21', 'firmware' => 'Stock']]])
+            ->push(['mode' => 'live', 'truncated' => true, 'error' => null, 'miners' => []])]);
         $finish = static function (): void {
             Queue::pushed(ScanBenchNetwork::class)->last()->handle(app(BenchDiscovery::class), app(OperatorSetup::class));
         };
@@ -46,7 +48,7 @@ class BenchDiscoveryTest extends TestCase
         Queue::assertPushed(ScanBenchNetwork::class, 1);
         Http::assertNothingSent();
         $finish();
-        $bench->call('$refresh')->assertSee('Last scanned')->assertSee('MegaMiner VNish 1.3.6')->assertSee('test-miner')->assertSee('Reachable')
+        $bench->call('$refresh')->assertSee('Last scanned')->assertSee('MegaMiner VNish 1.3.6')->assertSee('test-miner')->assertSee('02:00:00:00:AB:CD')->assertSeeText('Antminer S19j Pro · Stock')->assertSee('Reachable')
             ->call('selectDiscovered', '192.0.2.8')->assertSet('address', '192.0.2.8')->assertSet('authorized', false);
         Http::assertSent(fn (Request $request): bool => $request->data() === ['scope' => '192.0.2.0/28'] && $request->hasHeader('X-Testbench-Signature'));
 
@@ -61,10 +63,13 @@ class BenchDiscoveryTest extends TestCase
         $finish();
         $bench->call('$refresh')->assertSee('Scan failed.')->assertDontSee('Antminer S21 · Stock');
         $bench->call('discover', true);
+        $finish();
+        $bench->call('$refresh')->assertSee('Scan failed.')->assertSee('The scan timed out.');
+        $bench->call('discover', true);
         $this->travel(61)->seconds();
         $finish();
         $bench->call('$refresh')->assertSee('The discovery worker did not finish in time.');
         self::assertSame(0, DB::table('observation_runs')->count());
-        Http::assertSentCount(4);
+        Http::assertSentCount(5);
     }
 }

@@ -25,10 +25,11 @@ final class BenchDiscovery
 
     private const array ERRORS = [
         'network_unreachable' => 'The observation agent cannot reach the reviewed network. Check the bridged adapter or VLAN and the appliance routing.',
+        'destination_denied' => 'The agent denied the reviewed range. Check the configured bench networks and site exclusions in Settings → Miner network.',
+        'timeout' => 'The scan timed out. Try a smaller range or check the appliance network connection.',
         'network_not_connected' => 'The appliance has no connected IPv4 subnet covering the reviewed range. Check the bridged adapter or VLAN in the appliance network settings.',
         'network_status_unavailable' => 'The appliance network status is unavailable. Check the appliance console and its network connection.',
         'container_subnet_overlap' => 'The reviewed range overlaps an internal Docker network. Check the appliance network configuration.',
-        'admission_unconfigured' => 'Configure the agent network and exclusions in Settings → Miner network.',
         'no_admitted_addresses' => 'The range has no eligible addresses. Check the reviewed network and agent exclusions in Settings → Miner network.',
         'range_too_large' => 'Review a range of 1,024 IPv4 addresses or fewer in Settings → Miner network.',
         'scan_timeout' => 'The scan timed out. Try a smaller range or check the appliance network connection.',
@@ -140,7 +141,7 @@ final class BenchDiscovery
         $token = (string) config('development.observation_token');
         $stream = Utils::streamFor('');
         $sink = FnStream::decorate($stream, ['write' => static function (string $chunk) use ($stream): int {
-            if ($stream->tell() + strlen($chunk) > 524288) {
+            if ($stream->tell() + strlen($chunk) > 4194304) {
                 throw new RuntimeException;
             }
 
@@ -157,10 +158,16 @@ final class BenchDiscovery
             if (! $response->successful() || ! is_array($rows) || ! array_is_list($rows) || count($rows) > $scope->count || $error !== null) {
                 throw new RuntimeException(is_string($error) && isset(self::ERRORS[$error]) ? $error : 'invalid_agent_response');
             }
+            if (($result['mode'] ?? null) !== 'live' || ! is_bool($result['truncated'] ?? null)) {
+                throw new RuntimeException('invalid_agent_response');
+            }
+            if ($result['truncated']) {
+                throw new RuntimeException('scan_timeout');
+            }
             $miners = [];
             foreach ($rows as $row) {
                 $address = $row['address'] ?? null;
-                if (! is_string($address) || filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
+                if (($row['reachable'] ?? null) !== true || ! is_string($address) || filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
                     || ! $scope->overlaps(new DiscoveryScope($address, 1000))) {
                     throw new RuntimeException('invalid_agent_response');
                 }
@@ -169,7 +176,13 @@ final class BenchDiscovery
                     $value = $row[$field] ?? null;
                     $miner[$field] = is_string($value) && strlen($value) <= 80 ? $value : null;
                 }
-                if ($miner['model'] === null || ! in_array($miner['firmware'], ['VNish', 'MegaMiner VNish', 'Stock'], true)) {
+                if (($row['firmware_family'] ?? null) === 'stock') {
+                    $miner['firmware'] = 'Stock';
+                }
+                if ($miner['mac'] !== null) {
+                    $miner['mac'] = strtoupper($miner['mac']);
+                }
+                if ($miner['model'] === null || $miner['firmware'] === null || isset($miners[$address])) {
                     throw new RuntimeException('invalid_agent_response');
                 }
                 $miners[$address] = $miner;
