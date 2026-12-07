@@ -212,7 +212,8 @@ final class VnishBench
         } finally {
             ($this->log)('response', ['method' => 'POST', 'endpoint' => 'asic-rs:/identify', 'http_status' => $status, 'elapsed_ms' => self::clock() - $started]);
         }
-        if (($identified['firmware_family'] ?? null) === 'vnish' && ($identified['evidence_format'] ?? null) === 'vnish-info'
+        $vnish = ($identified['firmware_family'] ?? null) === 'vnish';
+        if ($vnish && ($identified['evidence_format'] ?? null) === 'vnish-info'
             && is_string($identified['raw_evidence'] ?? null)) {
             $info = CanonicalJson::decode($identified['raw_evidence']);
             if (is_array($info) && $this->isCandidate($info)) {
@@ -225,12 +226,12 @@ final class VnishBench
             'supported' => false,
             'label' => VnishReadback::identifier($identified['model'] ?? null),
             'model' => VnishReadback::model($identified['model'] ?? null),
-            'family' => ($identified['firmware_family'] ?? null) === 'vnish' ? 'vnish' : VnishReadback::identifier($identified['firmware'] ?? $identified['firmware_family'] ?? null),
+            'family' => $vnish ? 'vnish' : VnishReadback::identifier($identified['firmware'] ?? $identified['firmware_family'] ?? null),
             'brand' => VnishReadback::identifier($identified['distributor'] ?? null),
             'version' => VnishReadback::identifier($identified['version'] ?? null),
             'make' => VnishReadback::identifier($identified['make'] ?? null),
             'mac' => is_string($identified['mac'] ?? null) ? $identified['mac'] : null,
-            'serial' => VnishReadback::identifier($identified['serial'] ?? null),
+            'serial' => $vnish ? VnishReadback::serial($identified['serial'] ?? null) : VnishReadback::identifier($identified['serial'] ?? null),
             'board' => VnishReadback::identifier($identified['control_board'] ?? null),
             'supports_pools_config' => (bool) ($identified['supports_pools_config'] ?? false),
         ];
