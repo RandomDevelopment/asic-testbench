@@ -7,6 +7,7 @@ use App\Application\DevelopmentUpdatePreferences;
 use App\Application\OperatorSetup;
 use App\Application\Profiles;
 use App\Domain\QrCode;
+use App\Infrastructure\Printing\PrinterDiscovery;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -28,6 +29,7 @@ class OperatorSetupTest extends TestCase
             Http::preventStrayRequests();
             $this->get('/bench')->assertRedirect('/onboarding');
             $this->get('/onboarding?step=review')->assertNotFound();
+            $this->postJson('/onboarding/printer/discover')->assertNotFound();
             $setup = app(OperatorSetup::class);
 
             $this->from('/onboarding')->post('/onboarding/access', [
@@ -52,6 +54,15 @@ class OperatorSetupTest extends TestCase
             $this->step('network', ['miner_scope' => '192.0.2.0/28', 'network_reviewed' => '1']);
             $this->step('slots', ['slot_names' => "Position 1\nPosition 2"]);
             $this->step('profile', ['profile_version' => 'preset:MegaMiner', 'target_firmware' => 'stock']);
+            $printer = ['name' => 'Bench printer', 'model' => 'IPP model', 'uri' => 'ipp://192.0.2.10:631/ipp/print'];
+            $this->mock(PrinterDiscovery::class)->shouldReceive('scan')->once()
+                ->andReturn(['printers' => [$printer], 'error' => null]);
+            $scanRevision = $this->revision();
+            $this->postJson('/onboarding/printer/discover', ['uri' => 'ignored'])
+                ->assertOk()->assertExactJson(['printers' => [$printer], 'error' => null]);
+            self::assertSame($scanRevision, $this->revision());
+            $this->postJson('/onboarding/printer', ['revision' => $scanRevision, 'printer_name' => $printer['name'], 'uri' => $printer['uri']])
+                ->assertUnprocessable()->assertJsonValidationErrors('printer_reviewed');
             $this->step('printer', ['printer_name' => 'Bench printer', 'uri' => 'ipp://192.0.2.10:631/ipp/print', 'printer_reviewed' => '1']);
             $this->from('/onboarding')->post('/onboarding/updates', ['revision' => $this->revision(), 'automatic' => '1'])
                 ->assertSessionHasErrors('update_reviewed');
@@ -108,6 +119,7 @@ class OperatorSetupTest extends TestCase
             Http::assertNothingSent();
             $this->post('/onboarding/reset', ['revision' => 'new'])->assertNotFound();
             $this->get('/onboarding')->assertNotFound();
+            $this->postJson('/onboarding/printer/discover')->assertNotFound();
             $this->get('/onboarding/update')->assertNotFound();
             $slot = DB::table('bench_slots')->where('name', 'Position 2')->sole();
             $this->post('/settings/slots', [

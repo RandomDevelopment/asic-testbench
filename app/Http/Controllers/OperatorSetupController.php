@@ -9,7 +9,9 @@ use App\Application\DevelopmentUpdatePreferences;
 use App\Application\OperatorSetup;
 use App\Domain\FirmwareTarget;
 use App\Infrastructure\Printing\DirectIpp;
+use App\Infrastructure\Printing\PrinterDiscovery;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -82,6 +84,15 @@ class OperatorSetupController
             'profiles' => DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')->select('profile_versions.id', 'profiles.name', 'profile_versions.version')->orderBy('profiles.name')->orderByDesc('profile_versions.version')->get()->keyBy('id'),
             'printers' => DB::table('printers')->where('backend', 'direct_ipp')->orderBy('name')->get()->keyBy('id'),
         ]);
+    }
+
+    public function discoverPrinters(OperatorSetup $setup, PrinterDiscovery $discovery): JsonResponse
+    {
+        abort_unless($setup->pending(), 404);
+        $steps = array_keys(OperatorSetup::STEPS);
+        abort_if(array_search($setup->draft($setup->control()->sole())['step'], $steps, true) < array_search('printer', $steps, true), 404);
+
+        return response()->json($discovery->scan())->header('Cache-Control', 'no-store');
     }
 
     public function saveBenchCredentials(Request $request, OperatorSetup $setup, ApplianceBenchConfig $benchConfig): RedirectResponse

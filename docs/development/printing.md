@@ -10,6 +10,27 @@ IPP-Everywhere queue on `172.30.88.1:631` (enforcing `PRINT_LIVE_ENABLED`, `PRIN
 only with the updater kit lack host CUPS and firewall admission and do not advertise the bridge. A standalone
 external CUPS queue that exposes the same IPP contract can also be configured as a direct IPP endpoint.
 
+## Discovering printers in first-run setup
+
+The Printer step browses `_ipp._tcp` and `_ipps._tcp` in the mDNS `local` domain and
+lists queues from the appliance CUPS Unix socket. The appliance host resolves
+service records locally and keeps advertised IPs on the wired interface's
+subnets. Selecting an entry fills its name and URI. Use manual entry for
+printers that do not advertise a compatible address and resource path, or
+when discovery is unavailable. IPPS still requires a certificate valid for
+the selected address. The scan does not test printer capabilities or submit jobs.
+
+Discovery requires an OVA built with Avahi and the host discovery socket.
+Applying a web-image update to an older appliance leaves manual entry available.
+The scanner writes result counts and failure reasons to the host journal, included
+in the appliance debug log archive. The existing authorization and network
+admission requirements apply to subsequent printer requests.
+
+The stock OVA reaches printers through the local CUPS bridge. For a LAN printer
+with no bridge queue, use **Printers > Local CUPS printer bridge** after setup
+to configure one once live printing is enabled. Direct network URIs require
+reviewed external printer egress.
+
 ## Operator use
 
 1. Open **Settings > Printers** as an administrator. Enter a name and URI with a

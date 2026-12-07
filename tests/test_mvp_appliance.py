@@ -379,12 +379,19 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertIn('Allow 172.30.88.0/24', cupsd)
             self.assertIn('DefaultEncryption Never', cupsd)
             self.assertIn('<Location /jobs>', cupsd)
+            self.assertIn('  <Limit CUPS-Get-Printers>\n    Order allow,deny\n    Allow localhost\n    Allow 127.0.0.1\n  </Limit>', cupsd)
+            discovery_socket = root / 'etc/systemd/system/sockets.target.wants/testbench-printer-discovery.socket'
+            self.assertTrue(discovery_socket.is_symlink())
+            self.assertIn('SocketMode=0660', discovery_socket.read_text())
+            self.assertIn('disable-publishing=yes', (root / 'etc/avahi/avahi-daemon.conf').read_text())
             self.assertNotIn('Order deny,allow', cupsd)
             policy_section = cupsd.split('<Policy default>', 1)[1].split('</Policy>', 1)[0]
             self.assertIn('JobPrivateAccess all', policy_section)
             limits = re.findall(r'<Limit ([^>]+)>(.*?)</Limit>', policy_section, flags=re.DOTALL)
-            self.assertEqual(len(limits), 3)
-            bridge_ops, admin_ops, fallback_ops = limits
+            self.assertEqual(len(limits), 4)
+            bridge_ops, discovery_ops, admin_ops, fallback_ops = limits
+            self.assertEqual(discovery_ops[0], 'CUPS-Get-Printers')
+            self.assertNotIn('172.30.88.0/24', discovery_ops[1])
             self.assertEqual(bridge_ops[0].split(), ['Print-Job', 'Get-Printer-Attributes', 'Get-Job-Attributes', 'Cancel-Job'])
             self.assertIn('Allow 172.30.88.0/24', bridge_ops[1])
             self.assertEqual(admin_ops[0].split(), ['Validate-Job', 'Cancel-Jobs', 'Cancel-My-Jobs', 'Close-Job', 'CUPS-Get-Document'])
