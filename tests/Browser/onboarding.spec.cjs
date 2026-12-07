@@ -182,6 +182,11 @@ test('protected first-run setup validates and locks after launch', async ({ page
   const authorize = page.getByRole('checkbox', { name: /authorize operator print requests/ });
   await expect(authorize).not.toBeChecked();
   await authorize.check();
+  await discovered.selectOption('');
+  await expect(page.getByLabel('Printer URI')).toHaveValue('');
+  await expect(authorize).not.toBeChecked();
+  await discovered.selectOption('0');
+  await authorize.check();
   await continueSetup();
   await expect(page.getByRole('heading', { name: 'Update policy' })).toBeVisible();
   await continueSetup();

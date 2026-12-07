@@ -7,7 +7,19 @@
     const rescan = discovery.querySelector('button');
     const status = discovery.querySelector('[role="status"]');
     const savedPrinter = form.elements.namedItem('printer_id');
+    const nameField = form.elements.namedItem('printer_name');
+    const uriField = form.elements.namedItem('uri');
+    const credential = form.elements.namedItem('credential_ref');
+    const reviewed = form.elements.namedItem('printer_reviewed');
     let printers = [];
+    let selected;
+
+    function setPrinter(name, uri) {
+        nameField.value = name;
+        uriField.value = uri;
+        credential.value = '';
+        reviewed.checked = false;
+    }
 
     async function scan() {
         rescan.disabled = true;
@@ -30,6 +42,7 @@
             printers = result.printers;
             printers.forEach(({ name, model, uri }, index) => {
                 choices.add(new Option(`${name} · ${model || 'Model unavailable'} · ${uri}`, index));
+                if (uri === selected?.uri) choices.value = String(index);
             });
             choices.disabled = printers.length === 0;
             if (result.error) {
@@ -45,22 +58,23 @@
     }
 
     choices.addEventListener('change', () => {
-        if (choices.value === '') return;
-        const { name, uri } = printers[choices.value];
+        if (choices.value === '') {
+            if (selected && nameField.value === selected.name && uriField.value === selected.uri) {
+                setPrinter('', '');
+            }
+            selected = undefined;
+            return;
+        }
+        selected = printers[choices.value];
         if (savedPrinter) savedPrinter.value = '';
-        form.elements.namedItem('printer_name').value = name;
-        form.elements.namedItem('uri').value = uri;
-        form.elements.namedItem('credential_ref').value = '';
-        form.elements.namedItem('printer_reviewed').checked = false;
+        setPrinter(selected.name, selected.uri);
         document.querySelector('#manual-printer').open = true;
     });
     savedPrinter?.addEventListener('change', () => {
         if (!savedPrinter.value) return;
         choices.value = '';
-        form.elements.namedItem('printer_name').value = '';
-        form.elements.namedItem('uri').value = '';
-        form.elements.namedItem('credential_ref').value = '';
-        form.elements.namedItem('printer_reviewed').checked = false;
+        selected = undefined;
+        setPrinter('', '');
     });
     rescan.addEventListener('click', scan);
     discovery.hidden = false;

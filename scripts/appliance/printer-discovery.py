@@ -98,8 +98,12 @@ def scan():
                 results.update(parse_advertisements(response.stdout, service, networks))
                 if response.stderr:
                     errors.append(f'Some {SERVICES[service].upper()} advertisements could not be resolved.')
+            except subprocess.TimeoutExpired as failure:
+                complete_lines = (failure.stdout or b'').rpartition(b'\n')[0]
+                results.update(parse_advertisements(complete_lines, service, networks))
+                errors.append(f'{SERVICES[service].upper()} discovery timed out.')
             except (OSError, subprocess.SubprocessError):
-                errors.append(f'{SERVICES[service].upper()} discovery failed or timed out.')
+                errors.append(f'{SERVICES[service].upper()} discovery failed.')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
         errors.append('Could not read the appliance LAN interfaces.')
     try:

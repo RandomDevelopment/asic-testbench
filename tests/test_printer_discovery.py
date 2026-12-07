@@ -40,13 +40,19 @@ class PrinterDiscoveryTest(unittest.TestCase):
         browse.return_value = subprocess.CompletedProcess([], 0, b'', b'')
         self.assertEqual(discovery.scan(), {'printers': [], 'error': None})
         self.assertEqual([call.args[0][-1] for call in browse.call_args_list], ['_ipp._tcp', '_ipps._tcp'])
-        browse.side_effect = subprocess.TimeoutExpired('avahi-browse', 4)
+        advertisement = b'=;eth0;IPv4;Printer;_ipp._tcp;local;printer.local;192.168.1.20;631;"rp=ipp/print"\n'
+        browse.side_effect = [
+            subprocess.TimeoutExpired('avahi-browse', 4, output=advertisement + b'=;eth0;partial'),
+            subprocess.TimeoutExpired('avahi-browse', 4),
+        ]
         queue = {'name': 'queue', 'model': '', 'uri': 'ipp://172.30.88.1:631/printers/queue'}
         cups.return_value = {queue['uri']: queue}
         outcome = discovery.scan()
-        self.assertEqual(outcome['printers'], [queue])
-        self.assertIn('IPP discovery failed or timed out.', outcome['error'])
-        self.assertIn('IPPS discovery failed or timed out.', outcome['error'])
+        self.assertEqual(outcome['printers'], [
+            queue, {'name': 'Printer', 'model': '', 'uri': 'ipp://192.168.1.20:631/ipp/print'},
+        ])
+        self.assertIn('IPP discovery timed out.', outcome['error'])
+        self.assertIn('IPPS discovery timed out.', outcome['error'])
 
 
 if __name__ == '__main__':
