@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application\ApplianceAddress;
 use App\Application\ApplianceBenchConfig;
 use App\Application\AppliancePrinterBridge;
+use App\Application\BenchTests;
 use App\Application\DevelopmentUpdatePreferences;
 use App\Application\OperatorSetup;
 use App\Domain\FirmwareTarget;
@@ -61,11 +62,14 @@ class OperatorSetupController
             ? $sites->get($draft['site']['site_id'] ?? '')
             : ($sites->get($control->bench_site_id ?? '') ?? ($settings ? null : $sites->first()));
         $slots = $site === null ? collect() : DB::table('bench_slots')->where('site_id', $site->id)->orderBy('name')->get();
+        $placements = $settings && $step === 'slots'
+            ? $slots->mapWithKeys(fn ($slot) => [$slot->id => app(BenchTests::class)->latestVerifiedRun($slot->id)])
+            : collect();
         $defaults = match ($step) {
             'site' => ['site_id' => $site->id ?? '', 'site_name' => $site->name ?? '', 'timezone' => $site->timezone ?? ($settings ? 'UTC' : null)],
             'network' => ['miner_scope' => $control->miner_scope ?? ''],
             'slots' => ['slot_names' => ! $settings && ($draft['site']['site_id'] ?? null) === null ? 'Slot 1' : ''],
-            'profile' => ['profile_version' => $site->profile_version_id ?? '', 'target_firmware' => $control->target_firmware ?? FirmwareTarget::DEFAULT->value],
+            'profile' => ['keep_mining_default' => (int) ($site->keep_mining_default ?? false), 'profile_version' => $site->profile_version_id ?? '', 'target_firmware' => $control->target_firmware ?? FirmwareTarget::DEFAULT->value],
             'printer' => ['printer_id' => $control->bench_printer_id],
             'updates' => ['automatic' => $updates->automatic()],
             default => [],
@@ -77,8 +81,10 @@ class OperatorSetupController
             'editing' => ! $settings && $step !== $draft['step'],
             'returnToReview' => ! $settings && $step !== 'review' && $draft['step'] === 'review' && $request->query('return') === 'review',
             'newSlotNames' => $step === 'review' ? $setup->slotNames($draft['slots']['slot_names'] ?? '') : [], 'currentProfileId' => $site->profile_version_id ?? null,
-            'draft' => $draft, 'values' => ($draft[$step] ?? []) + $defaults, 'sites' => $sites, 'slots' => $slots,
-            'dhcp' => $setup->dhcpScope(), 'applianceAddress' => $applianceAddress->resolve($request), 'printerAvailable' => DirectIpp::enabled(), 'updatePreferencesAvailable' => $updates->available(),
+            'draft' => $draft, 'values' => ($draft[$step] ?? []) + $defaults, 'sites' => $sites, 'slots' => $slots, 'placements' => $placements,
+            'dhcp' => $setup->dhcpScope(), 'connectedScope' => $setup->connectedScope(),
+            'applianceAddress' => $applianceAddress->resolve($request),
+            'printerAvailable' => DirectIpp::enabled(), 'updatePreferencesAvailable' => $updates->available(),
             'benchConfigAvailable' => $benchConfig->available(), 'benchConfig' => $benchConfig->status(),
             'printerBridgeAvailable' => $printerBridge->available(),
             'profiles' => DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')->select('profile_versions.id', 'profiles.name', 'profile_versions.version')->orderBy('profiles.name')->orderByDesc('profile_versions.version')->get()->keyBy('id'),

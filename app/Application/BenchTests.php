@@ -2,6 +2,7 @@
 
 namespace App\Application;
 
+use App\Domain\BenchTimeline;
 use App\Domain\BenchTiming;
 use App\Domain\CanonicalJson;
 use App\Domain\LeaseFailure;
@@ -11,6 +12,7 @@ use App\Infrastructure\MinerAgent\VnishBench;
 use App\Infrastructure\MinerAgent\VnishReadback;
 use App\Jobs\AdvanceBenchTest;
 use App\Models\User;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -26,10 +28,11 @@ class BenchTests
 
     public function __construct(private VnishBenchAgent $agent, private WorkflowLeases $leases) {}
 
-    /** @param array{owner:string,rating:string,minutes:int,keep_running:bool,authorized:bool} $input
+    /** @param array{owner:string,rating:string,minutes:int,keep_running:?bool,authorized:bool} $input
      * @param  array<string,mixed>|null  $preview
+     * @param  array{address:string,mac:?string,serial:?string}|null  $selection
      */
-    public function start(User $actor, string $address, string $slot, array $input, ?array $preview): string
+    public function start(User $actor, string $address, string $slot, array $input, ?array $preview, ?array $selection = null, ?string $expectedSite = null): string
     {
         Gate::forUser($actor)->authorize('workflow-approval');
         $id = (string) Str::ulid();
@@ -37,18 +40,28 @@ class BenchTests
         try {
             Validator::make($input + ['address' => $address, 'slot' => $slot], [
                 'address' => 'required|ipv4', 'slot' => 'required|ulid', 'minutes' => 'required|integer|min:30|max:1440',
-                'rating' => 'nullable|numeric|min:0.01|max:10000', 'keep_running' => 'boolean', 'authorized' => 'accepted',
+                'rating' => 'nullable|numeric|min:0.01|max:10000', 'keep_running' => 'nullable|boolean',
                 'owner' => ['nullable', 'string', 'max:80', 'regex:/^[\pL\pN ._()-]+$/uD'],
             ])->validate();
 
-            DB::transaction(function () use ($actor, $id, $address, $slot, $input, $preview): void {
+            DB::transaction(function () use ($actor, $id, $address, $slot, $input, $preview, $selection, $expectedSite): void {
                 $this->lockRegistry();
                 app(Maintenance::class)->assertAvailable();
                 $this->admit($address);
                 $control = app(OperatorSetup::class)->control()->first();
                 $site = app(OperatorSetup::class)->site($control);
+                if ($expectedSite !== null && $expectedSite !== $site?->id) {
+                    throw ValidationException::withMessages(['slot' => 'The active site changed. Reload Bench before starting.']);
+                }
                 if ($site === null || ! DB::table('bench_slots')->where(['site_id' => $site->id, 'id' => $slot])->exists()) {
                     throw ValidationException::withMessages(['slot' => 'Choose a configured physical bench slot.']);
+                }
+                $discovered = app(BenchDiscovery::class)->currentSelection($control, $address, $selection);
+                if ($selection !== null && $discovered === null) {
+                    throw ValidationException::withMessages(['address' => 'Discovery results changed. Choose the miner again or enter its address manually.']);
+                }
+                if (! $input['authorized'] && ! $this->matchesSlot($discovered, $slot)) {
+                    throw ValidationException::withMessages(['authorized' => 'Confirm you have identified the miner in the selected slot.']);
                 }
                 if ($this->leases->liveConflicts([$slot], [])->exists() || $this->leases->incompleteRuns([], [$slot])->exists() ||
                     DB::table('observation_runs')->where('address', $address)->whereIn('state', ['active', 'safety_attention'])->exists()) {
@@ -64,9 +77,10 @@ class BenchTests
                     'bench_slot_id' => $slot, 'bench_profile_id' => $profile, 'state' => 'active', 'stage' => 'identify',
                     'started_at' => now(), 'due_at' => now(), 'duration_seconds' => $input['minutes'] * 60,
                     'bench_context' => CanonicalJson::encode(['owner' => $input['owner'] === '' ? null : trim($input['owner']),
-                        'rating' => $input['rating'] === '' ? null : (float) $input['rating'], 'keep_running' => $input['keep_running'],
-                        'timezone' => $site->timezone, 'protocol' => BenchTiming::VERSION, 'preview' => $preview]),
-                    'bench_progress' => CanonicalJson::encode(['identity_reads' => 0])]);
+                        'rating' => $input['rating'] === '' ? null : (float) $input['rating'], 'keep_running' => $input['keep_running'] ?? (bool) $site->keep_mining_default,
+                        'timezone' => $site->timezone, 'protocol' => BenchTiming::VERSION, 'preview' => $preview,
+                        'discovered_identity' => $discovered === null ? null : ['mac' => $discovered['mac'] ?? null, 'serial' => $discovered['serial'] ?? null]]),
+                    'bench_progress' => CanonicalJson::encode(BenchTimeline::advance(['identity_reads' => 0], 'identify', now()->getTimestampMs()))]);
             });
         } catch (Throwable $failure) {
             $this->agent->event('Start refused', $id, ['error_type' => $failure::class]);
@@ -81,8 +95,129 @@ class BenchTests
         return $id;
     }
 
-    /** @return array<string,mixed> */
-    public function recall(User $actor, string $address, bool $authorized): array
+    /** @param array<string,mixed>|null $discovered */
+    public function matchesSlot(?array $discovered, string $slot): bool
+    {
+        if ($discovered === null || (! isset($discovered['mac']) && ! isset($discovered['serial']))) {
+            return false;
+        }
+
+        $slotRecord = DB::table('bench_slots')->where('id', $slot)->first();
+        if ($slotRecord === null || $slotRecord->bench_placement_run_id === null) {
+            return false;
+        }
+
+        $atSlot = $this->verifiedRuns()->where(['id' => $slotRecord->bench_placement_run_id, 'bench_slot_id' => $slot])->first();
+        $latest = $this->latestPlacementEvidence($slot);
+        if ($atSlot === null || $latest === null || $latest->verified_mac !== $atSlot->mac || $latest->verified_serial !== $atSlot->serial
+            || ! $this->matchesDiscovered(['mac' => $atSlot->mac, 'serial' => $atSlot->serial], $discovered)) {
+            return false;
+        }
+        try {
+            $this->verifyRegistry($atSlot, $slotRecord);
+        } catch (LeaseFailure) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** @param array<string,mixed> $identity */
+    private function recordVerifiedPlacement(stdClass $run, array $identity): void
+    {
+        // The caller holds the registry lock across the read and update.
+        $runs = DB::table('observation_runs');
+        $sequence = (int) (clone $runs)->max('bench_verification_sequence') + 1;
+        $runs->where('id', $run->id)->update([
+            'bench_verification_sequence' => $sequence, 'verified_mac' => $identity['mac'], 'verified_serial' => $identity['serial'],
+        ]);
+        $previous = DB::table('observation_runs')->select('id')->where(function ($query) use ($run, $identity): void {
+            $query->where(function ($sameSlot) use ($run, $identity): void {
+                $sameSlot->where('bench_slot_id', $run->bench_slot_id)
+                    ->whereRaw('NOT (mac <=> ? AND serial <=> ?)', [$identity['mac'], $identity['serial']]);
+            })->orWhere(function ($otherSlot) use ($run, $identity): void {
+                $otherSlot->where('bench_slot_id', '!=', $run->bench_slot_id)->where(function ($target) use ($identity): void {
+                    $target->whereRaw('mac = ?', [$identity['mac']]);
+                    if ($identity['serial'] !== null) {
+                        $target->orWhere('serial', $identity['serial']);
+                    }
+                });
+            });
+        });
+        $cleared = DB::table('bench_slots')->whereIn('bench_placement_run_id', $previous)
+            ->update(['bench_placement_run_id' => null, 'updated_at' => now()]);
+        if ($cleared !== 0) {
+            DB::afterCommit(fn () => $this->agent->event('conflicting slot placements cleared', $run->id, ['count' => $cleared]));
+        }
+    }
+
+    public function latestVerifiedRun(string $slot): ?stdClass
+    {
+        $latest = $this->latestPlacementEvidence($slot);
+
+        return $latest?->mac === null ? null : $latest;
+    }
+
+    private function latestPlacementEvidence(string $slot): ?stdClass
+    {
+        $runs = $this->verifiedRuns();
+        $latest = (clone $runs)->where('bench_slot_id', $slot)->first(['id', 'mac', 'serial', 'verified_mac', 'verified_serial']);
+        if ($latest === null) {
+            return null;
+        }
+        $latestSlot = $runs->where(function ($target) use ($latest): void {
+            $target->whereRaw('verified_mac = ?', [$latest->verified_mac]);
+            if ($latest->verified_serial !== null) {
+                $target->orWhere('verified_serial', $latest->verified_serial);
+            }
+        })->value('bench_slot_id');
+
+        return $latestSlot === $slot ? $latest : null;
+    }
+
+    private function verifiedRuns(): Builder
+    {
+        return DB::table('observation_runs')->where('mode', 'live')->whereNotNull('bench_verification_sequence')
+            ->latest('bench_verification_sequence');
+    }
+
+    /** @param array<string,mixed> $discovered */
+    public function discoveredRating(array $discovered): ?float
+    {
+        if (! isset($discovered['mac'], $discovered['serial'])) {
+            return null;
+        }
+
+        foreach (DB::table('observation_runs')->where([
+            'mode' => 'live', 'state' => 'complete', 'mac' => strtolower($discovered['mac']), 'serial' => strtoupper($discovered['serial']),
+        ])->whereNotNull('report')->orderByDesc('id')->limit(20)->pluck('bench_context') as $retained) {
+            $rating = CanonicalJson::decode($retained)['rating'] ?? null;
+            if ($rating !== null) {
+                return round((float) $rating, 2);
+            }
+        }
+
+        return null;
+    }
+
+    /** @param array<string,mixed> $identity
+     * @param  array<string,mixed>  $discovered
+     */
+    private function matchesDiscovered(array $identity, array $discovered): bool
+    {
+        foreach (['mac', 'serial'] as $field) {
+            if (isset($discovered[$field]) && (! isset($identity[$field]) || strcasecmp($discovered[$field], $identity[$field]) !== 0)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @param array<string,mixed>|null $discovered
+     * @return array<string,mixed>
+     */
+    public function recall(User $actor, string $address, bool $authorized, ?array $discovered = null): array
     {
         Gate::forUser($actor)->authorize('workflow-approval');
         if (! $authorized) {
@@ -99,8 +234,12 @@ class BenchTests
             }
             throw $failure;
         }
+        if ($discovered !== null && ! $this->matchesDiscovered($identity, $discovered)) {
+            $this->agent->event('saved details refused', $id, ['error_code' => 'identity_changed']);
+            throw ValidationException::withMessages(['address' => 'The miner identity changed. Choose the miner again before reading saved details.']);
+        }
         if (! ($identity['supported'] ?? false)) {
-            throw ValidationException::withMessages(['address' => 'This miner is not supported yet. Start can record the installed model and firmware.']);
+            return ['identity' => $identity, 'owner' => null, 'rating' => null];
         }
 
         return ['identity' => $identity, ...$this->history($identity)];
@@ -172,6 +311,11 @@ class BenchTests
             }
             if ($due && ($p['abort'] ?? false) && ! isset($p['outcome'])) {
                 $this->terminal($run, $p, $context, 'ABORTED', 'Operator stopped the test.');
+
+                return null;
+            }
+            if ($due && $run->stage === 'firmware_preflight') {
+                $this->failure($run, BenchTimeline::advance($p, $run->stage, now()->getTimestampMs(), true), $context, 'firmware_install_unavailable');
 
                 return null;
             }
@@ -251,24 +395,50 @@ class BenchTests
     private function identify(stdClass $run, array $p, array $context, ?array $identity, ?string $error): void
     {
         $p['identity_reads']++;
-        if ($error === 'auth_failed') {
-            $this->terminal($run, $p, $context, 'BLOCKED', 'Miner authentication failed. Check the configured firmware credentials.');
+        if ($error !== null && ($identity !== null || ! in_array($error, ['unreachable', 'miner_unavailable'], true) || $p['identity_reads'] >= 3)) {
+            $this->failure($run, $p, $context, $error);
 
             return;
         }
-        if ($identity !== null && ((isset($context['preview']) && CanonicalJson::encode($identity) !== CanonicalJson::encode($context['preview'])) ||
+        if ($identity !== null && empty($identity['family'])) {
+            $this->failure($run, $p, $context, 'unknown_firmware');
+
+            return;
+        }
+        if ($identity !== null && (! $this->matchesDiscovered($identity, $context['discovered_identity'] ?? []) ||
+            (isset($context['preview']) && CanonicalJson::encode($identity) !== CanonicalJson::encode($context['preview'])) ||
             (isset($p['first_identity']) && CanonicalJson::encode($p['first_identity']) !== CanonicalJson::encode($identity)))) {
-            $this->terminal($run, $p, $context, 'BLOCKED', 'The live identity changed. Check the physical miner and address.');
+            $this->failure($run, $p, $context, 'identity_changed');
 
             return;
         }
-        if ($identity !== null && ! ($identity['supported'] ?? false)) {
+        $stockCandidate = ($identity['family'] ?? null) === 'AntMiner Stock' && in_array($identity['model'] ?? null, ['s21', 's19jpro'], true);
+        if ($identity !== null && ! ($identity['supported'] ?? false) && ! $stockCandidate) {
             $p['installed'] = $identity;
-            $this->terminal($run, $p, $context, 'UNSUPPORTED', 'Not supported yet.');
+            $p['error_code'] = isset($identity['label']) && ! isset($identity['model']) ? 'unsupported_model' : 'unsupported_firmware';
+            $p['identity_confirmations'] = 1;
+            $p['identity_required'] = 1;
+            $this->terminal($run, $p, $context, 'UNSUPPORTED', 'Detected '.BenchTimeline::detected($identity).'. Use a supported Antminer S21 or S19j Pro with MegaMiner VNish.');
 
             return;
         }
         if ($identity !== null && isset($p['first_identity'])) {
+            $p['identity_confirmations'] = 2;
+            if ($stockCandidate) {
+                $this->recordVerifiedPlacement($run, [
+                    'mac' => VnishReadback::mac($identity['mac'] ?? null),
+                    'serial' => VnishReadback::serial($identity['serial'] ?? null),
+                ]);
+                $p['installed'] = $identity;
+                unset($p['first_identity']);
+                if ($p['abort'] ?? false) {
+                    $this->terminal($run, $p, $context, 'ABORTED', 'Operator stopped the test.');
+                } else {
+                    $this->save($run, 'firmware_preflight', $p);
+                }
+
+                return;
+            }
             $pools = $this->profilePools($run, $identity['mac']);
             $context['identity'] = $identity;
             $context['pools'] = $pools;
@@ -283,6 +453,7 @@ class BenchTests
                     $actor = User::query()->findOrFail($run->user_id);
                     $lease = $this->leases->acquire($actor, null, $run->bench_slot_id, $identity['mac'], $run->id, 120);
                     DB::table('observation_runs')->where('id', $run->id)->update(['bench_claim_id' => $lease['id']]);
+                    $this->recordVerifiedPlacement($run, $identity);
                     $run->bench_claim_id = $lease['id'];
                 });
                 $run->mac = $identity['mac'];
@@ -303,13 +474,14 @@ class BenchTests
 
             return;
         }
-        if ($p['identity_reads'] >= 3 || in_array($error, ['identity_changed', 'identity_unverified'], true)) {
-            $this->terminal($run, $p, $context, 'BLOCKED', 'The exact miner identity could not be verified.');
+        if ($p['identity_reads'] >= 3) {
+            $this->failure($run, $p, $context, 'identity_unverified');
 
             return;
         }
         if ($identity !== null) {
             $p['first_identity'] = $identity;
+            $p['identity_confirmations'] = 1;
         }
         $this->save($run, 'identify', $p, now()->addSeconds(15)->toDateTimeString());
     }
@@ -342,6 +514,7 @@ class BenchTests
             case 'resume':
                 $p['startup_deadline'] = now()->timestamp + BenchTiming::STARTUP_LIMIT;
                 if (($result['sample']['faults'] ?? []) !== []) {
+                    $p = BenchTimeline::advance($p, 'warm_up', now()->getTimestampMs(), true);
                     $this->observe((object) array_replace((array) $run, ['stage' => 'warm_up']), $p, $context, $result['sample']);
                 } else {
                     $this->save($run, 'warm_up', $p);
@@ -359,6 +532,7 @@ class BenchTests
                     $this->complete($run, $p, $context, 'verified_stopped');
                 } elseif ($run->stage === 'verify_stop' && ($p['confirm_pause_effect'] ?? false) && ! ($p['stop_verification_only'] ?? false) &&
                     BenchTiming::hashing($sample) && now()->timestamp < $p['stop_deadline']) {
+                    $p = BenchTimeline::finish($p, 'Failed', now()->getTimestampMs());
                     unset($p['confirm_pause_effect']);
                     $p['pause_reconciled'] = true;
                     $this->save($run, 'pause', $p);
@@ -396,13 +570,15 @@ class BenchTests
             }
             if (! BenchTiming::hashing($sample)) {
                 unset($p['warm_start'], $p['ready_at']);
+                $p['warm_seconds'] = 0;
             } else {
                 if ($previous === null || ! BenchTiming::continuous($previous, $clock, 75)) {
                     $p['warm_start'] = $clock;
                     unset($p['ready_at']);
                 }
                 $p['warm_start'] ??= $clock;
-                if (BenchTiming::elapsed($p['warm_start'], $clock) >= BenchTiming::WARMUP && BenchTiming::ready($sample)) {
+                $p['warm_seconds'] = min(BenchTiming::elapsed($p['warm_start'], $clock), BenchTiming::WARMUP);
+                if ($p['warm_seconds'] >= BenchTiming::WARMUP && BenchTiming::ready($sample)) {
                     $p['ready_at'] ??= $at;
                     $run->stage = $at - $p['ready_at'] >= BenchTiming::READY_CADENCE ? 'measuring' : 'warm_up';
                 } else {
@@ -415,6 +591,7 @@ class BenchTests
                 return;
             }
             $p['measured_start'] = $clock;
+            $p = BenchTimeline::advance($p, 'measuring', now()->getTimestampMs(), true);
             $previous = null;
         }
         $failures = BenchTiming::failures($sample, isset($context['rating']) ? (float) $context['rating'] : null);
@@ -429,7 +606,12 @@ class BenchTests
         $p['elapsed'] = BenchTiming::elapsed($p['measured_start'], $clock);
         if ($p['elapsed'] >= $run->duration_seconds) {
             $outcome = $p['errors'] !== [] ? 'FAIL' : ($context['rating'] === null ? 'UNRATED' : 'PASS');
-            $this->terminal($run, $p, $context, $outcome, implode('; ', $p['errors']));
+            $reason = match ($outcome) {
+                'PASS' => 'The miner completed the full interval and met its sticker rating threshold.',
+                'UNRATED' => 'The miner completed the full interval. Enter a sticker rating to test against it.',
+                default => implode('; ', $p['errors']),
+            };
+            $this->terminal($run, $p, $context, $outcome, $reason);
 
             return;
         }
@@ -462,11 +644,15 @@ class BenchTests
     {
         $this->agent->event('step failed', $run->id, ['stage' => $run->stage, 'error_code' => $code]);
         if (in_array($run->stage, ['pause', 'verify_stop'], true)) {
+            $p['safety_error_code'] = $code;
             if (in_array($code, ['identity_changed', 'lease_or_identity_lost'], true)) {
                 $this->complete($run, $p, $context, 'attention');
             } else {
-                if ($run->stage === 'pause' && ! ($p['pause_reconciled'] ?? false)) {
-                    $p['confirm_pause_effect'] = true;
+                if ($run->stage === 'pause') {
+                    $p = BenchTimeline::finish($p, 'Failed', now()->getTimestampMs());
+                    if (! ($p['pause_reconciled'] ?? false)) {
+                        $p['confirm_pause_effect'] = true;
+                    }
                 }
                 $this->awaitCloseout($run, $p, $context);
             }
@@ -474,22 +660,25 @@ class BenchTests
             return;
         }
         if ($run->stage === 'verify_preparation' && ($p['verify_until'] ?? 0) > now()->timestamp &&
-            in_array($code, ['miner_unavailable', 'miner_request_rejected', 'authentication_failed'], true)) {
+            in_array($code, ['miner_unavailable', 'miner_request_rejected', 'auth_failed', 'authentication_failed'], true)) {
             $this->save($run, 'verify_preparation', $p, now()->addSeconds(10)->toDateTimeString());
 
             return;
         }
         if ($run->stage === 'warm_up' && ($p['startup_deadline'] ?? 0) > now()->timestamp && $code === 'miner_unavailable') {
             unset($p['warm_start'], $p['ready_at'], $p['last_clock']);
+            $p['warm_seconds'] = 0;
             $this->save($run, 'warm_up', $p, now()->addSeconds(15)->toDateTimeString());
 
             return;
         }
 
+        $p['error_code'] = $code;
         $this->terminal($run, $p, $context, 'BLOCKED', match ($code) {
-            'identity_changed', 'lease_or_identity_lost' => 'The target or its bench ownership could no longer be verified.',
+            'firmware_install_unavailable' => 'Detected '.BenchTimeline::detected($p['installed']).'. This appliance has no approved live installer. Have a technician install the approved MegaMiner VNish build before starting another test.',
             'interrupted_step' => 'The worker stopped during a bench step. The test was interrupted.',
-            default => 'Could not verify the '.str_replace('_', ' ', $run->stage).' step.',
+            'lease_or_identity_lost' => 'The target or its bench ownership could no longer be verified. Check the slot and physical miner.',
+            default => BenchTimeline::failureReason($code) ?? 'Could not verify the '.str_replace('_', ' ', $run->stage).' step. Review the run debug log.',
         });
     }
 
@@ -500,6 +689,13 @@ class BenchTests
     {
         $p['outcome'] = $outcome;
         $p['reason'] = $reason;
+        $status = match ($outcome) {
+            'BLOCKED' => 'Failed',
+            'ABORTED' => 'Stopped',
+            'FAIL' => ($p['critical_fault'] ?? false) ? 'Failed' : 'Complete',
+            default => 'Complete',
+        };
+        $p = BenchTimeline::finish($p, $status, now()->getTimestampMs());
         $this->agent->event('outcome determined', $run->id, ['outcome' => $outcome, 'reason' => $reason,
             'measured_seconds' => $p['elapsed'] ?? 0, 'below_target_samples' => $p['low_samples'] ?? 0]);
 
@@ -530,7 +726,11 @@ class BenchTests
      */
     private function complete(stdClass $run, array $p, array $context, string $safety): void
     {
+        $p = BenchTimeline::finish($p, $safety === 'attention' ? 'Failed' : 'Complete', now()->getTimestampMs());
         $p['safety'] = $safety;
+        if ($safety !== 'attention') {
+            unset($p['safety_error_code']);
+        }
         $updates = ['state' => $safety === 'attention' ? 'safety_attention' : 'complete', 'stage' => 'complete', 'ended_at' => now(),
             'bench_progress' => CanonicalJson::encode($p), 'step_token' => null, 'due_at' => null];
         if ($run->bench_claim_id !== null && $safety !== 'attention') {
@@ -560,6 +760,7 @@ class BenchTests
     /** @param array<string,mixed> $p */
     private function save(stdClass $run, string $stage, array $p, ?string $due = null, ?string $token = null): void
     {
+        $p = BenchTimeline::advance($p, $stage, now()->getTimestampMs(), $token !== null);
         DB::table('observation_runs')->where('id', $run->id)->update(['stage' => $stage,
             'bench_progress' => CanonicalJson::encode($p), 'due_at' => $due ?? now(), 'step_token' => $token]);
     }
@@ -637,7 +838,7 @@ class BenchTests
     private function history(array $identity): array
     {
         if ($identity['serial'] !== null) {
-            foreach (DB::table('observation_runs')->where('mac', $identity['mac'])->where('state', 'complete')->whereNotNull('report')
+            foreach (DB::table('observation_runs')->where(['mode' => 'live', 'mac' => $identity['mac'], 'state' => 'complete'])->whereNotNull('report')
                 ->orderByDesc('id')->limit(20)->pluck('bench_context') as $retained) {
                 $previous = CanonicalJson::decode($retained);
                 if ($this->sameUnit($identity, $previous['identity'])) {

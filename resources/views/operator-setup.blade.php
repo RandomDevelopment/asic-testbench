@@ -53,7 +53,7 @@
                     <dl>
                         <dt>Appliance address</dt><dd>{{ $applianceAddress['display'] }}</dd>
                         <dt>Service status</dt><dd>Web and database available</dd>
-                        <dt>Miner network</dt><dd>{{ $dhcp === '' ? 'No supported DHCP subnet detected.' : 'DHCP subnet available to review.' }}</dd>
+                        <dt>Miner network</dt><dd>{{ $dhcp !== '' ? "DHCP subnet $dhcp available to review." : ($connectedScope !== '' ? "Connected subnet $connectedScope available to review." : 'No single subnet detected. You can enter a range in Miner network.') }}</dd>
                     </dl>
                     @if($applianceAddress['url'] !== null)
                         <x-appliance-address-qr :url="$applianceAddress['url']" />
@@ -101,6 +101,8 @@
                     <x-field name="miner_scope" label="Miner address or range" :value="old('miner_scope', $values['miner_scope'])" maxlength="64" x-ref="scope" />
                     @if($dhcp !== '')
                         <button type="button" @class(['setup-secondary' => ! $settings]) x-on:click="$refs.scope.value = @js($dhcp)">Use DHCP subnet {{ $dhcp }}</button>
+                    @elseif($connectedScope !== '')
+                        <button type="button" @class(['setup-secondary' => ! $settings]) x-on:click="$refs.scope.value = @js($connectedScope)">Use connected subnet {{ $connectedScope }}</button>
                     @endif
                 </div>
                 <label><input type="checkbox" name="network_reviewed" value="1" @checked(old('network_reviewed'))> I have reviewed this miner network.</label>
@@ -110,6 +112,19 @@
                     @foreach($slots as $slot)
                         <label for="slot-{{ $slot->id }}">{{ $slot->name }}</label>
                         <input id="slot-{{ $slot->id }}" name="slot_renames[{{ $slot->id }}]" value="{{ old('slot_renames.'.$slot->id, $slot->name) }}" maxlength="255" required>
+                        @php($verified = $placements[$slot->id])
+                        @if($verified || $slot->bench_placement_run_id)
+                            <label for="placement-{{ $slot->id }}">Miner placement for {{ $slot->name }}</label>
+                            <select id="placement-{{ $slot->id }}" name="slot_placements[{{ $slot->id }}]">
+                                <option value="">{{ $slot->bench_placement_run_id ? 'Leave saved placement' : 'No saved placement' }}</option>
+                                @if($verified && $verified->id !== $slot->bench_placement_run_id)
+                                    <option value="{{ $verified->id }}">Confirm {{ $verified->mac }}{{ $verified->serial ? ' · '.$verified->serial : '' }} in this slot</option>
+                                @endif
+                                @if($slot->bench_placement_run_id)
+                                    <option value="clear">Clear saved placement</option>
+                                @endif
+                            </select>
+                        @endif
                     @endforeach
                 @elseif($slots->isNotEmpty())
                     <ul>@foreach($slots as $slot)<li>{{ $slot->name }}</li>@endforeach</ul>
@@ -119,6 +134,14 @@
                 <p>Enter one physical slot per line.</p>
                 @break
             @case('profile')
+                @if($settings && $expectedSite)
+                    @php($keepMiningDefault = (string) old('keep_mining_default', $values['keep_mining_default']))
+                    <label for="keep_mining_default">After a completed test</label>
+                    <select id="keep_mining_default" name="keep_mining_default">
+                        <option value="0" @selected($keepMiningDefault === '0')>Stop mining</option>
+                        <option value="1" @selected($keepMiningDefault === '1')>Keep mining</option>
+                    </select>
+                @endif
                 @php($selectedProfile = old('profile_version', $values['profile_version']))
                 <label for="profile_version">Default test profile</label>
                 <select id="profile_version" name="profile_version">
@@ -255,7 +278,7 @@
                 </div>
                 <aside class="setup-callout" aria-labelledby="setup-authorization">
                     <h4 id="setup-authorization">Miner authorization</h4>
-                    <p>Starting an observation requires separate authorization for the exact miner. Setup leaves discovery, firmware changes and miner controls disabled.</p>
+                    <p>Bench can look for miners using read-only probes on the reviewed network. Starting a test requires separate authorization for the exact miner.</p>
                 </aside>
                 <label><input type="checkbox" name="reviewed" value="1" required> I have reviewed these settings.</label>
                 @break
