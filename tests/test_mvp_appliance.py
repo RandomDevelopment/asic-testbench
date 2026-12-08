@@ -463,6 +463,25 @@ class AppliancePackageTest(unittest.TestCase):
             self.assertEqual(queues['Offline']['error'], 'cups_sync_failed')
             self.assertEqual(queues['Ready']['state'], 'ready')
 
+    def test_staged_cups_queue_waits_for_policy_then_activates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config, status, env_file = (root / name for name in ('queue.json', 'status.json', 'instance.env'))
+            target = 'ipp://192.0.2.20:631/ipp/print'
+            config.write_text(json.dumps({'queues': {'Office': target}}))
+            with patch.object(cups_sync, 'run_command') as command:
+                for live, reviewed in (('false', 'true'), ('true', 'false')):
+                    env_file.write_text(f'PRINT_LIVE_ENABLED={live}\nPRINT_TOPOLOGY_REVIEWED={reviewed}\n')
+                    self.assertEqual(cups_sync.sync(config, status, env_file), 0)
+                    self.assertEqual(json.loads(status.read_text())['state'], 'pending_policy')
+                    self.assertIsNone(json.loads(status.read_text())['error'])
+                    self.assertEqual(cups_sync.GRANTS.read_bytes(), b'')
+                command.assert_not_called()
+                env_file.write_text('PRINT_LIVE_ENABLED=true\nPRINT_TOPOLOGY_REVIEWED=true\nPRINT_DENIED_NETWORKS=127.0.0.0/8\n')
+                self.assertEqual(cups_sync.sync(config, status, env_file), 0)
+                command.assert_any_call(['lpadmin', '-p', 'Office', '-v', target, '-m', 'everywhere'])
+                self.assertEqual(json.loads(status.read_text())['queues']['Office']['state'], 'ready')
+
     def test_cups_boot_with_disabled_policy_requires_revocation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -477,6 +496,11 @@ class AppliancePackageTest(unittest.TestCase):
                 with patch.object(cups_sync, 'run_command', side_effect=OSError), self.assertRaises(SystemExit) as blocked:
                     cups_sync.main()
                 self.assertEqual(blocked.exception.code, 1)
+                self.assertEqual(json.loads(status.read_text())['error'], 'cups_revoke_failed')
+                self.assertEqual(cups_sync.GRANTS.read_bytes(), b'')
+                with patch.object(cups_sync, 'run_command', side_effect=OSError):
+                    self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+                self.assertEqual(cups_sync.read_managed(managed)['active_queues'], {'office': 'Office'})
                 with patch.object(cups_sync, 'run_command') as command, self.assertRaises(SystemExit) as released:
                     cups_sync.main()
                 command.assert_any_call(['lpadmin', '-x', 'Office'])
@@ -720,7 +744,8 @@ class AppliancePackageTest(unittest.TestCase):
             ):
                 env_file.write_text(bad_env)
                 with patch.object(cups_sync, 'run_command') as run_cmd:
-                    self.assertEqual(cups_sync.sync(config, status, env_file), 1)
+                    pending = '=false' in bad_env
+                    self.assertEqual(cups_sync.sync(config, status, env_file), int(not pending))
                     if bad_env.startswith('PRINT_LIVE_ENABLED=false'):
                         self.assertEqual(
                             [call.args[0] for call in run_cmd.call_args_list],
@@ -728,7 +753,7 @@ class AppliancePackageTest(unittest.TestCase):
                         )
                     else:
                         run_cmd.assert_not_called()
-                self.assertEqual(json.loads(status.read_text())['state'], 'error')
+                self.assertEqual(json.loads(status.read_text())['state'], 'pending_policy' if pending else 'error')
 
             config.write_text('{"queues":{"Q":"ipp://192.0.2.20:631/ipp","Q":"ipp://192.0.2.21:631/ipp"}}')
             with patch.object(cups_sync, 'run_command') as run_cmd:

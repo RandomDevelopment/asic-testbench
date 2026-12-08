@@ -86,13 +86,24 @@ class OperatorSetupController
         ]);
     }
 
-    public function discoverPrinters(OperatorSetup $setup, PrinterDiscovery $discovery): JsonResponse
+    public function discoverPrinters(Request $request, OperatorSetup $setup, PrinterDiscovery $discovery): JsonResponse
     {
         abort_unless($setup->pending(), 404);
         $steps = array_keys(OperatorSetup::STEPS);
         abort_if(array_search($setup->draft($setup->control()->sole())['step'], $steps, true) < array_search('printer', $steps, true), 404);
 
-        return response()->json($discovery->scan())->header('Cache-Control', 'no-store');
+        $result = $discovery->scan();
+        foreach ($result['printers'] as &$printer) {
+            $printer['proof'] = $this->printerDiscoveryProof($request, $printer['uri']);
+        }
+        unset($printer);
+
+        return response()->json($result)->header('Cache-Control', 'no-store');
+    }
+
+    private function printerDiscoveryProof(Request $request, string $uri): string
+    {
+        return hash_hmac('sha256', $request->session()->token()."\n".$uri, (string) config('app.key'));
     }
 
     public function saveBenchCredentials(Request $request, OperatorSetup $setup, ApplianceBenchConfig $benchConfig): RedirectResponse
@@ -120,7 +131,15 @@ class OperatorSetupController
         $actor = $request->user();
         abort_unless($actor instanceof User, 403);
         $editing = ! $settings && $request->query('edit') === '1';
-        $protect = $setup->save($actor, $step, $request->all(), $settings, $editing);
+        $input = $request->all();
+        $discovered = ! $settings && $step === 'printer' && is_string($input['discovered_uri'] ?? null)
+            && $input['discovered_uri'] === ($input['uri'] ?? null);
+        $verifiedDiscovery = $discovered && is_string($input['discovery_proof'] ?? null)
+            && hash_equals($this->printerDiscoveryProof($request, $input['discovered_uri']), $input['discovery_proof']);
+        if ($discovered && ! $verifiedDiscovery && app(AppliancePrinterBridge::class)->available()) {
+            throw ValidationException::withMessages(['uri' => 'Rescan and choose the discovered printer again.']);
+        }
+        $protect = $setup->save($actor, $step, $input, $settings, $editing, $verifiedDiscovery);
         if ($protect) {
             Auth::logout();
             $request->session()->invalidate();

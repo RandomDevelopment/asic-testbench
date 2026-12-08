@@ -143,7 +143,12 @@
                     @endif
                 @else
                     <p>Optional. Choose a printer or enter its address manually. Setup sends no print jobs.</p>
-                    <div data-printer-discovery="{{ route('operator-setup.discover-printers') }}" hidden>
+                    <input type="hidden" name="discovered_uri" value="{{ old('discovered_uri') }}">
+                    <input type="hidden" name="discovery_proof" value="{{ old('discovery_proof') }}">
+                    @if($printerBridgeAvailable)
+                        <p>Discovered IPv4 printers use the local CUPS bridge. Queues wait for the appliance printing policy before activation.</p>
+                    @endif
+                    <div data-printer-discovery="{{ route('operator-setup.discover-printers') }}" @if($printerBridgeAvailable) data-printer-bridge @endif hidden>
                         <label for="discovered-printer">Discovered printers</label>
                         <select id="discovered-printer" disabled></select>
                         <p role="status"></p>

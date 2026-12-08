@@ -156,6 +156,9 @@ test('protected first-run setup validates and locks after launch', async ({ page
   const scans = [
     { printers: [], error: null },
     { printers: [], error: 'Could not list local CUPS queues.' },
+    { printers: [{ ...printer, proof: 'initial-proof' }], error: null },
+    { printers: [{ ...printer, proof: 'refreshed-proof' }], error: null },
+    { printers: [], error: null },
     { printers: [printer], error: null },
   ];
   await page.route('**/onboarding/printer/discover', async route => {
@@ -182,9 +185,20 @@ test('protected first-run setup validates and locks after launch', async ({ page
   const authorize = page.getByRole('checkbox', { name: /authorize operator print requests/ });
   await expect(authorize).not.toBeChecked();
   await authorize.check();
+  await page.getByLabel('New printer name').fill('Renamed printer');
+  await page.getByRole('button', { name: 'Rescan' }).click();
+  await expect(page.locator('input[name="discovery_proof"]')).toHaveValue('refreshed-proof');
+  await expect(page.getByLabel('New printer name')).toHaveValue('Renamed printer');
+  await expect(authorize).toBeChecked();
+  await page.getByRole('button', { name: 'Rescan' }).click();
+  await expect(discovered.locator('option:checked')).toHaveText(/Renamed printer .* Selected earlier/);
+  await expect(authorize).toBeChecked();
   await discovered.selectOption('');
   await expect(page.getByLabel('Printer URI')).toHaveValue('');
+  await expect(page.getByLabel('New printer name')).toHaveValue('');
   await expect(authorize).not.toBeChecked();
+  await page.getByRole('button', { name: 'Rescan' }).click();
+  await expect(discovered.locator('option').last()).toHaveText(`${printer.name} · ${printer.model} · ${printer.uri}`);
   await discovered.selectOption('0');
   await authorize.check();
   await continueSetup();
