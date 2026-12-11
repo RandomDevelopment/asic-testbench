@@ -1597,7 +1597,9 @@
     "cargo:icu_properties@2.4.0": {
       "archive_sha256": "2ea83d991c56158f7cf898bf86436c1dfe7c07ee82fe88951f2695c9f37a379f",
       "files": {
-        "LICENSE": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+        "LICENSE": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2",
+        "data/PropertyValueAliases.txt (copyright and license header)": "1378431ab41bb36d742a51e5084a94ad4a92f694091afb6e8f5b603b1bd7fa47",
+        "data/prop_numbers.txt (copyright and license header)": "a402a8f46136eeb77b36b03a6d0872f03b61b9f087dcf7fdc532600a760ee4d9"
       },
       "lock": {
         "distribution": "bundled in the observation-agent binary when selected for the build",
@@ -2027,8 +2029,8 @@
         "version": "0.11.1"
       },
       "supplemental_files": {
-        "https://raw.githubusercontent.com/rust-embedded-community/rust-measurements/657e5c461ae2d9036a12e6101acff627440f282a/Cargo.toml": "6a6e3c2b550dd6cbd01c23bbe8a8f45c3f8242224a4bd7c2595b435797f8d0c9",
-        "https://raw.githubusercontent.com/spdx/license-list-data/8a04f0303d95c4f932210b118588c662665bd383/text/MIT.txt": "6d7c9e9d7d12c8d3753bdb24417b84819ba4d6c2f025c37948113d86dc81eef9"
+        "MIT terms with measurements contributor attribution": "a0a93bfd970409396b6f074748a7f157036f9f11c3969fa7fed1498766ef6d79",
+        "https://raw.githubusercontent.com/rust-embedded-community/rust-measurements/657e5c461ae2d9036a12e6101acff627440f282a/Cargo.toml": "6a6e3c2b550dd6cbd01c23bbe8a8f45c3f8242224a4bd7c2595b435797f8d0c9"
       }
     },
     "cargo:memchr@2.8.3": {

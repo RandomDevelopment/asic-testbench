@@ -83,7 +83,7 @@ After updating the observation agent's Cargo.lock, run this command from the rep
 python3 -B scripts/release/refresh-cargo-notices.py
 ```
 
-The command verifies each downloaded crate against its Cargo.lock SHA-256, reads the packaged license declaration and notice files, and refreshes the catalog and release build lock. Review the diff before committing. For SPDX expressions, one allowed branch satisfies `OR` and every branch must satisfy `AND`. Treat a license with `WITH` as a single term. The command reports crates that need supplemental text or a reviewed exception and exits with a failure while either is missing. Record supplemental text under its immutable source URL in the crate's `supplemental_files` map. Bind a license exception and its reason to the crate's exact lock record. Run the offline notice command again to validate the edited catalog.
+The command verifies each downloaded crate against its Cargo.lock SHA-256, reads the packaged license declaration and notice files, and refreshes the catalog and release build lock. Review the diff before committing. For SPDX expressions, one allowed branch satisfies `OR` and every branch must satisfy `AND`. Treat a license with `WITH` as a single term. The command reports crates that need supplemental text or a reviewed exception and exits with a failure while either is missing. Record supplemental upstream text under its immutable source URL in the crate's `supplemental_files` map. For derived attribution, label the text in that map and cite the pinned sources in the component records. Bind a license exception and its reason to the crate's exact lock record. Run the offline notice command again to validate the edited catalog.
 
 Render an unsigned candidate Compose document:
 

@@ -55,6 +55,19 @@ class RustNoticeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Cargo notice archive checksum mismatch'):
             notices.render(self.root)
 
+    def test_rust_notices_include_reviewed_attribution_missing_from_license_files(self):
+        rendered = notices.render(self.root).decode('utf-8')
+        cases = {
+            'measurements@0.11.1': ("Copyright (c) the measurements contributors", "James O'Cull"),
+            'icu_properties@2.4.0': ('© 2026 Unicode®, Inc.', 'Copyright (C) 2026 and later: Unicode, Inc. and others.'),
+        }
+        for crate, attributions in cases.items():
+            with self.subTest(crate=crate):
+                section = rendered.split(f'==== cargo:{crate} ', 1)[1].split('\n==== ', 1)[0]
+                for attribution in attributions:
+                    self.assertIn(attribution, section)
+                self.assertNotIn('<copyright holders>', section)
+
     def test_rust_notice_text_missing_changed_or_unused_fails(self):
         data = self.read(CATALOG)
         sha = next(iter(data['dependencies'][ASIC_RS]['files'].values()))

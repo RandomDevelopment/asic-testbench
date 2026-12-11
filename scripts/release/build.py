@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 import uuid
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
 
 from contract import canonical, decode, digest, exact, require, verify_signature
@@ -145,7 +145,9 @@ def normalized_oci(path):
 
 def inspect_payload(oci, notices=None):
     forbidden = {'vendor/bin/phpunit', 'vendor/bin/phpstan', '.env', 'usr/local/bin/composer', 'usr/bin/gcc'}
-    notice_count = 0
+    notice_path = PurePosixPath(IMAGE_PATH)
+    notice_dirs = set(notice_path.parents)
+    notice_entries = {}
     with tarfile.open(oci) as archive:
         index = json.load(archive.extractfile('index.json'))
         selected = next(m for m in index['manifests'] if m.get('annotations', {}).get('vnd.docker.reference.type') != 'attestation-manifest')
@@ -154,19 +156,40 @@ def inspect_payload(oci, notices=None):
         require(config['config'].get('User') not in (None, '', 'root', '0', '0:0'))
         for layer in manifest['layers']:
             content = archive.extractfile('blobs/sha256/' + layer['digest'].split(':')[1]).read()
+            whiteouts = []
+            entries = []
             with tarfile.open(fileobj=io.BytesIO(content), mode='r:*') as files:
                 for item in files:
                     name = item.name.lstrip('./')
                     require(not any(name.endswith('/' + suffix) or name == suffix for suffix in forbidden))
-                    if name == IMAGE_PATH and notices is not None:
-                        require(item.isfile() and item.size == len(notices) and files.extractfile(item).read() == notices)
-                        notice_count += 1
+                    if notices is not None:
+                        path = PurePosixPath(item.name.lstrip('/'))
+                        if path.name == '.wh..wh..opq' and path.parent in notice_dirs:
+                            whiteouts.append((path.parent, False))
+                        elif path.name.startswith('.wh.'):
+                            removed = path.parent / path.name.removeprefix('.wh.')
+                            if removed == notice_path or removed in notice_dirs:
+                                whiteouts.append((removed, True))
+                        elif path == notice_path:
+                            matches = (item.isfile() and item.size == len(notices)
+                                       and files.extractfile(item).read() == notices)
+                            entries.append((path, matches))
+                        elif path in notice_dirs:
+                            entries.append((path, item.isdir()))
                     if name.startswith('workspace/'):
                         relative = name[len('workspace/'):]
                         require(not relative.startswith(('previous-work/', '.git/', 'node_modules/', 'firmware-private/', 'vendor-tools/')))
                         require(not relative.startswith('tests/') or relative == 'tests/fixtures/s21/healthy-pass.json'
                                 or relative in ('tests', 'tests/fixtures', 'tests/fixtures/s21'))
-    require(notices is None or notice_count == 1)
+            # Whiteouts affect lower layers even when they follow a replacement in this tar.
+            for removed, include_path in whiteouts:
+                notice_entries = {path: valid for path, valid in notice_entries.items()
+                                  if removed not in path.parents and (path != removed or not include_path)}
+            for path, valid in entries:
+                if path in notice_dirs and not valid:
+                    notice_entries = {child: value for child, value in notice_entries.items() if path not in child.parents}
+                notice_entries[path] = valid
+    require(notices is None or (notice_entries.get(notice_path) and all(notice_entries.values())))
 
 
 def scan(lock, oci, output):

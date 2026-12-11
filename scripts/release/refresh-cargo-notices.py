@@ -21,6 +21,12 @@ NOTICE_NAME = re.compile(
 )
 NOTICE_SUFFIX = re.compile(r'(?:\.(?:[0-9].*|html|md|rst|text|txt))?', re.IGNORECASE)
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
+NOTICE_HEADERS = {
+    'cargo:icu_properties@2.4.0': {
+        'data/PropertyValueAliases.txt': 5,
+        'data/prop_numbers.txt': 2,
+    },
+}
 
 
 def crate_notices(key, locked):
@@ -54,6 +60,10 @@ def crate_notices(key, locked):
                 files[relative] = archive.extractfile(member).read().decode('utf-8')
         if license_file and license_file not in files:
             raise ValueError(f'{key}: archive is missing its declared license file')
+        for path, lines in NOTICE_HEADERS.get(key, {}).items():
+            with archive.extractfile(prefix + path) as source:
+                header = b''.join(source.readline() for _ in range(lines))
+                files[f'{path} (copyright and license header)'] = header.decode('utf-8')
     return expression, files
 
 
