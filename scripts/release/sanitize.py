@@ -32,7 +32,7 @@ MAC = re.compile(
 )
 COMPACT_MAC = re.compile(r'\bmac(?:[_-]?address)?["\x27]?[ \t]*[:=][ \t]*["\x27]?([0-9a-f]{12})\b', re.I)
 HOST = re.compile(
-    r'(?<![\w@.-])(?:[a-z0-9][a-z0-9-]*\.)+(?:internal|local(?:domain)?|lan|corp|home\.arpa)(?![\w-]|\.[\w-])',
+    r'(?<![\w.-])(?:[a-z0-9][a-z0-9-]*\.)+(?:internal|local(?:domain)?|lan|corp|home\.arpa)(?![\w-]|\.[\w-])',
     re.I,
 )
 USER_PATH = re.compile(
@@ -48,13 +48,17 @@ TOKEN_KEYS = frozenset({
     'token', 'download_token', 'firmware_token', 'access_token', 'signature', 'sig',
     'x-amz-signature', 'x-goog-signature', 'x-amz-credential', 'x-goog-credential',
 })
-PAYLOAD = re.compile(
-    r'(?<![\w@])(?:"|\x27)?(?P<key>pool[_-]?(?:[123][_-]?)?(?:user(?:name)?|worker(?:[_-]?name)?)|'
+FIELD_KEY = (
+    r'pool[_-]?(?:[123][_-]?)?(?:user(?:name)?|worker(?:[_-]?name)?)|user(?:name)?|'
     r'worker(?:[_-]?name)?|(?:payout|wallet)[_-]?address|'
     r'(?:miner[_-]?)?serial(?:[_-]?number)?|'
     r'(?:firmware[_-]?)?download[_-]?token|firmware[_-]?token|'
-    r'customer(?:[_-]?(?:id|name|email|phone|address|record|data))?)(?:"|\x27)?'
-    r'[ \t]*[:=][ \t]*(?:"(?P<double>[^"\r\n]+)"|\x27(?P<single>[^\x27\r\n]+)\x27|'
+    r'customer(?:[_-]?(?:id|name|email|phone|address|record|data))?'
+)
+FIELD_LABEL = re.compile(FIELD_KEY, re.I)
+PAYLOAD = re.compile(
+    rf'(?<![\w@])(?:"|\x27)?(?P<key>{FIELD_KEY})(?:"|\x27)?'
+    r'[ \t]*(?P<separator>=>|[:=])[ \t]*(?:"(?P<double>[^"\r\n]+)"|\x27(?P<single>[^\x27\r\n]+)\x27|'
     r'(?P<bare>[\w][\w.@-]+))', re.I,
 )
 PAYOUT_ADDRESS = re.compile(
@@ -161,6 +165,24 @@ def url_matches(value):
                 yield 'firmware_download_token', token
 
 
+def field_finding(key, value, pool_record):
+    value = value.strip()
+    if not value or is_placeholder(value):
+        return None
+    key = re.sub(r'[_-]', '', key.lower())
+    if key in {'user', 'username'} and not pool_record:
+        return None
+    if key.startswith('customer'):
+        return 'customer_data', value
+    if key.endswith('address'):
+        return 'payout_address', value
+    if key.endswith('token'):
+        return 'firmware_download_token', value
+    if 'serial' in key:
+        return 'serial_number', value
+    return 'pool_worker', value
+
+
 def text_matches(line):
     for match in IPV4.finditer(line):
         value = match[0]
@@ -180,24 +202,16 @@ def text_matches(line):
         if valid_payout(match[0]):
             yield 'payout_address', match[0]
     for match in PAYLOAD.finditer(line):
-        value = next(value for value in match.groups()[1:] if value is not None).strip()
-        if not value or is_placeholder(value) or (match['bare'] and (
+        value = match['double'] or match['single'] or match['bare']
+        if match['bare'] and (
             value in {'if', 'Option', 'self', 'str', 'string', 'match'}
             or line[match.end():].startswith(('::', '\\', '(', '<', '[', ')'))
-        )):
+        ):
             continue
-        key = re.sub(r'[_-]', '', match['key'].lower())
-        if key.startswith('customer'):
-            category = 'customer_data'
-        elif key.endswith('address'):
-            category = 'payout_address'
-        elif key.endswith('token'):
-            category = 'firmware_download_token'
-        elif 'serial' in key:
-            category = 'serial_number'
-        else:
-            category = 'pool_worker'
-        yield category, value
+        pool_record = (match['separator'] == '=>' and not match['bare']
+                       and re.search(r'\bstratum(?:\+[a-z0-9]+)?://', line, re.I))
+        if finding := field_finding(match['key'], value, pool_record):
+            yield finding
 
 
 def relative_name(path):
@@ -217,7 +231,7 @@ def read_allowlist(path):
         return set()
     try:
         rows = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_fields)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         raise ScanError('Unable to read allowlist.') from None
     if not isinstance(rows, list):
         raise ScanError('Allowlist must be an array.')
@@ -244,7 +258,7 @@ def unique_fields(pairs):
     return fields
 
 
-def native_pool_workers(text):
+def json_matches(text):
     try:
         # Only strings matter here. Avoid converting unrelated integers.
         root = json.loads(text, object_pairs_hook=JsonObject, parse_int=lambda _: None)
@@ -261,9 +275,9 @@ def native_pool_workers(text):
                     pending.extend((pool, True) for pool in value)
                 else:
                     pending.append((value, False))
-                if (pool_record and key == 'user' and isinstance(value, str)
-                        and value.strip() and not is_placeholder(value)):
-                    yield value
+                if isinstance(value, str) and FIELD_LABEL.fullmatch(key):
+                    if finding := field_finding(key, value, pool_record):
+                        yield finding
         elif isinstance(node, list):
             pending.extend((item, False) for item in node)
 
@@ -282,16 +296,21 @@ def file_matches(path, stream, size):
     else:
         return
     with io.TextIOWrapper(stream, encoding=encoding, errors='replace') as text:
+        structured = Counter()
         if path.lower().endswith('.json') or prefix.decode(encoding, errors='replace').lstrip().startswith(('{', '[')):
             body = text.read()
-            for worker in native_pool_workers(body):
-                yield 'pool-user', 'pool_worker', fingerprint(worker)
+            structured.update((category, fingerprint(value)) for category, value in json_matches(body))
             lines = io.StringIO(body)
         else:
             lines = text
         for line_number, line in enumerate(lines, 1):
             for category, value in text_matches(line):
-                yield line_number, category, fingerprint(value)
+                digest = fingerprint(value)
+                if structured[category, digest]:
+                    structured[category, digest] -= 1
+                yield line_number, category, digest
+        for category, digest in structured.elements():
+            yield 'json-field', category, digest
 
 
 def path_entries(root, paths, *, directories=False):
@@ -307,12 +326,12 @@ def path_entries(root, paths, *, directories=False):
         if stat.S_ISLNK(info.st_mode):
             target = os.readlink(path).encode('utf-8', 'surrogateescape')
             with io.BufferedReader(io.BytesIO(target)) as stream:
-                yield name, stream, len(target)
+                yield name, stream, len(target), ()
         elif stat.S_ISREG(info.st_mode):
             with path.open('rb') as stream:
-                yield name, stream, info.st_size
+                yield name, stream, info.st_size, ()
         elif directories and stat.S_ISDIR(info.st_mode):
-            yield name, None, 0
+            yield name, None, 0, ()
         else:
             raise ScanError('Unsupported filesystem entry.')
 
@@ -341,21 +360,22 @@ def artifact_entries(artifact):
     with gzip.open(artifact, 'rb') as compressed, tarfile.open(fileobj=compressed, mode='r:') as archive:
         names = set()
         for member in archive:
-            if member.isdir() and member.name in {'.', './'}:
-                continue
-            name = relative_name(member.name)
+            name = '.' if member.isdir() and member.name in {'.', './'} else relative_name(member.name)
             if name in names:
                 raise ScanError('Duplicate archive path.')
             names.add(name)
+            metadata = [member.uname, member.gname]
+            metadata.extend(f'{key}: {value}' for key, value in member.pax_headers.items()
+                            if key not in {'path', 'linkpath', 'uname', 'gname'})
             if member.isdir():
-                yield name, None, 0
+                yield name, None, 0, metadata
             elif member.issym() or member.islnk():
                 target = member.linkname.encode('utf-8', 'surrogateescape')
                 with io.BufferedReader(io.BytesIO(target)) as stream:
-                    yield name, stream, len(target)
+                    yield name, stream, len(target), metadata
             elif member.isfile():
                 with archive.extractfile(member) as stream:
-                    yield name, stream, member.size
+                    yield name, stream, member.size, metadata
             else:
                 raise ScanError('Unsupported archive entry.')
         # TarFile.next() also returns None after some invalid headers.
@@ -371,9 +391,11 @@ def scan(entries, location, allowed):
     seen = set()
     counts = Counter()
     blocked = Counter()
-    for path, stream, size in entries:
+    for path, stream, size, metadata in entries:
         path_findings = (('path', category, fingerprint(value)) for category, value in text_matches(path))
-        for location_id, category, digest in chain(path_findings, file_matches(path, stream, size)):
+        metadata_findings = (('tar-metadata', category, fingerprint(value))
+                             for field in metadata for category, value in text_matches(field))
+        for location_id, category, digest in chain(path_findings, metadata_findings, file_matches(path, stream, size)):
             counts[category] += 1
             entry = (path, category, digest)
             if entry in allowed:

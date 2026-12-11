@@ -58,7 +58,7 @@ class ReleaseSanitizeTest(unittest.TestCase):
             'mac_address': (mac, 'mac = '),
             'serial_number': ('FAKE' + '0042', 'serial_number: '),
             'ipv4_address': (ip, ''),
-            'internal_hostname': ('fixture' + '.internal', ''),
+            'internal_hostname': ('fixture' + '.internal', 'ssh test-user' + '@'),
             'absolute_user_path': ('/home/' + 'fake-user' + '/capture', ''),
             'private_firmware_url': ('https://' + 'fw.release.test' + '/private/firmware.tgz', ''),
             'firmware_download_token': ('FAKE' + '-DOWNLOAD', 'firmware_download_token = '),
@@ -113,6 +113,10 @@ class ReleaseSanitizeTest(unittest.TestCase):
         self.assertIn('stale', result.stderr)
         allowed.write_text(json.dumps([dict(entry, path='*.txt')]))
         self.assertEqual(run_scan(self.root, '--artifact', self.root, '--allowlist', allowed).returncode, 2)
+        allowed.write_text('[' * 25000 + ']' * 25000)
+        result = run_scan(self.root, '--artifact', self.root, '--allowlist', allowed)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, 'Unable to read allowlist.\n')
 
     def test_artifact_firmware_and_unsafe_member_name(self):
         ip = '.'.join(('10', '5', '13', '37'))
@@ -178,6 +182,47 @@ class ReleaseSanitizeTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertTrue(sample_worker not in result.stdout + result.stderr, 'finding exposed a worker')
                 self.assertEqual([row['category'] for row in finding_rows(result)], ['pool_worker'])
+
+    def test_scans_labeled_data_in_json_and_php(self):
+        value = 'FAKE' + '-ID'
+        key = 'customer' + '_id'
+        document = json.dumps({key: value})
+        fixture = self.root / 'report.json'
+        for layout in (document, document.replace(': ', ':\n  ')):
+            with self.subTest(multiline='\n' in layout):
+                fixture.write_text(layout)
+                result = run_scan(self.root, '--artifact', self.root)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
+                                 [('customer_data', hashlib.sha256(value.encode()).hexdigest()[:16])])
+        fixture.unlink()
+
+        pool = 'stratum+tcp://' + 'pool.example.invalid:3333'
+        php = self.root / 'profile.php'
+        php.write_text(f"<?php ['user' => '{value}'];")
+        self.assertEqual(run_scan(self.root, '--artifact', self.root).returncode, 0)
+        identity_key = 'serial' + '_number'
+        php.write_text(f"<?php ['url' => '{pool}', 'user' => '{value}', '{identity_key}' => '{value}'];")
+        result = run_scan(self.root, '--artifact', self.root)
+        self.assertEqual(result.returncode, 1)
+        self.assertCountEqual([row['category'] for row in finding_rows(result)], ['pool_worker', 'serial_number'])
+        self.assertTrue(value not in result.stdout + result.stderr, 'finding exposed a PHP field')
+
+    def test_scans_tar_owner_and_pax_metadata(self):
+        hostname = 'fake-owner' + '.internal'
+        value = 'FAKE' + '-PAX'
+        archive = self.root / 'bundle.tar.gz'
+        with tarfile.open(archive, 'w:gz') as bundle:
+            member = tarfile.TarInfo('./')
+            member.type = tarfile.DIRTYPE
+            member.uname = hostname
+            member.pax_headers = {'comment': 'customer_id = ' + value}
+            bundle.addfile(member)
+        result = run_scan(self.root, '--artifact', archive)
+        self.assertEqual(result.returncode, 1)
+        self.assertCountEqual([row['category'] for row in finding_rows(result)], ['internal_hostname', 'customer_data'])
+        self.assertTrue(all(sample not in result.stdout + result.stderr for sample in (hostname, value)),
+                        'finding exposed metadata')
 
     def test_rejects_an_invalid_tar_terminator(self):
         raw = io.BytesIO()

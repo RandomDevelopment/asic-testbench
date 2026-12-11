@@ -45,15 +45,23 @@ release evidence.
 
    Run the tarball command for the actual candidate. The directory command
    applies when you also have a staging directory. The scanner reads tar
-   members and their directory names without extracting them. It reads link
-   targets as text without following them.
+   members, directory names, owner names, and PAX metadata without extracting
+   them. It reads link targets as text without following them.
 
 4. Verify the candidate's GitHub Secrets Scan check and use the same Gitleaks
    version to scan the bundle separately for general credentials. Preserve the
    command status and keep the scanner's evidence out of shared logs.
 
    ```sh
-   gitleaks dir --no-banner --redact=100 --max-archive-depth=1 development-update.tar.gz >/dev/null 2>&1
+   (
+     work=$(mktemp -d)
+     trap 'rm -r -- "$work"' EXIT
+     printf '[extend]\nuseDefault = true\n' > "$work/rules.toml"
+     : > "$work/ignore"
+     gitleaks dir --config="$work/rules.toml" --gitleaks-ignore-path="$work/ignore" \
+       --ignore-gitleaks-allow --no-banner --redact=100 --max-archive-depth=1 \
+       development-update.tar.gz >/dev/null 2>&1
+   )
    ```
 
 5. Record the project scanner's exit code and counts by category and location.
@@ -71,7 +79,7 @@ release evidence.
 
 | Category | What the scanner looks for |
 |---|---|
-| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, and pool workers including JSON `pools[].user` |
+| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, JSON `pools[].user`, and PHP worker fields next to a Stratum URL |
 | `payout_address` | Labeled payout or wallet addresses, common Base58Check and Bech32 addresses, and Ethereum-style addresses |
 | `mac_address`, `serial_number` | Separated MACs, labeled compact MACs, and assigned device serials |
 | `ipv4_address` | IPv4 literals outside the RFC 5737 and loopback ranges |

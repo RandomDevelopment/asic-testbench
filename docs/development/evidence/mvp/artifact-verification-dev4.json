@@ -219,6 +219,7 @@
     "node_from_operator": "pve",
     "mac_from_operator": "00:00:5e:00:53:43",
     "last_browser_url_from_operator": "http://192.0.2.43/",
+    "redacted_operator_fields": ["mac_from_operator", "last_browser_url_from_operator"],
     "scope": "Existing ASIC assignment. No new VM, host/router/network setting or physical miner operation.",
     "access_audit": {
       "t3_linked_environment_tool_available": false,
