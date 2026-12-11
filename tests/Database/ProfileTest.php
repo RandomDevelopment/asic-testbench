@@ -286,7 +286,7 @@ class ProfileTest extends TestCase
             ['pools' => [['url' => 'stratum+tcp://pool.example.invalid:99999', 'worker_template' => '{{miner}}']]],
             ['worker_template' => "{{miner}}\n"],
             ['pools' => [['url' => 'stratum+tcp://pool..example:3333', 'worker_template' => '{{miner}}']]],
-            ['pools' => [['url' => 'stratum+tcp://pool.example.invalid:3333', 'worker_template' => '{{miner}}']]],
+            ['pools' => [['url' => 'stratum+tcp://-:3333', 'worker_template' => '{{miner}}']]],
             ['print_default' => '0'],
             ['test_policy' => ['duration_seconds' => '1800']],
             ['firmware_catalog' => ['preferred' => 'manifest-id']],

@@ -207,6 +207,7 @@
   {"path": "tests/Database/OperatorSetupTest.php", "category": "ipv4_address", "fingerprint": "f9e2c70401f315fe", "reason": "Generated address used by an offline network or workflow test."},
   {"path": "tests/Database/PrintingTest.php", "category": "internal_hostname", "fingerprint": "4187eeddeb9b9b7f", "reason": "Test hostname used to exercise local discovery or destination filtering."},
   {"path": "tests/Database/PrintingTest.php", "category": "ipv4_address", "fingerprint": "b7680b7194108685", "reason": "Test printer address used by printing integration assertions."},
+  {"path": "tests/Database/ProfileTest.php", "category": "pool_endpoint", "fingerprint": "8e986c92387e9877", "reason": "Intentionally invalid hostname in the profile validation boundary test."},
   {"path": "tests/Database/TimedTestTest.php", "category": "mac_address", "fingerprint": "1396e860887bbdde", "reason": "Generated MAC used by an offline identity, network, or workflow test."},
   {"path": "tests/Database/WorkflowLeaseTest.php", "category": "mac_address", "fingerprint": "c27c02f297b7a634", "reason": "Generated MAC used by an offline identity, network, or workflow test."},
   {"path": "tests/Database/WorkflowTest.php", "category": "mac_address", "fingerprint": "c27c02f297b7a634", "reason": "Generated MAC used by an offline identity, network, or workflow test."},
