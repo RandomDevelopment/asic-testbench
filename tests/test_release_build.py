@@ -152,6 +152,10 @@ class ReleaseBuildTest(unittest.TestCase):
                 ('usr/share/doc/asic-testbench/.wh.notices.txt', b''), (build.IMAGE_PATH, expected_notices),
             ))
             build.inspect_payload(overlay, expected_notices)
+            write_oci(overlay, base_layer, layer_bytes(
+                (build.IMAGE_PATH, expected_notices), ('usr/share/doc/asic-testbench/.wh..wh..opq', b''),
+            ))
+            build.inspect_payload(overlay, expected_notices)
             revision = 'a' * 40
             bundle = package.release(oci, root / 'output', revision, 3, source=source)
             self.assertEqual(bundle.name, f'testbench-update-3-{revision}.tar.gz')

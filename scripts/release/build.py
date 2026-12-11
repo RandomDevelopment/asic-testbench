@@ -154,7 +154,7 @@ def inspect_payload(oci, notices=None):
         manifest = json.load(archive.extractfile('blobs/sha256/' + selected['digest'].split(':')[1]))
         config = json.load(archive.extractfile('blobs/sha256/' + manifest['config']['digest'].split(':')[1]))
         require(config['config'].get('User') not in (None, '', 'root', '0', '0:0'))
-        for layer in manifest['layers']:
+        for layer_index, layer in enumerate(manifest['layers']):
             content = archive.extractfile('blobs/sha256/' + layer['digest'].split(':')[1]).read()
             with tarfile.open(fileobj=io.BytesIO(content), mode='r:*') as files:
                 for item in files:
@@ -163,28 +163,34 @@ def inspect_payload(oci, notices=None):
                     if notices is not None:
                         path = PurePosixPath(item.name.lstrip('/'))
                         require('..' not in path.parts)
-                        if path.name.startswith('.wh.'):
-                            # Docker applies deletions before subsequent entries in tar order.
-                            opaque = path.name == '.wh..wh..opq'
-                            removed = path.parent if opaque else path.parent / path.name.removeprefix('.wh.')
+                        if path.name == '.wh..wh..opq':
+                            # Opaque directories hide lower-layer entries only.
                             notice_entries = {
-                                entry: valid for entry, valid in notice_entries.items()
-                                if removed not in entry.parents and (opaque or entry != removed)
+                                entry: state for entry, state in notice_entries.items()
+                                if path.parent not in entry.parents or state[1] == layer_index
+                            }
+                        elif path.name.startswith('.wh.'):
+                            # Docker applies ordinary whiteouts in tar order.
+                            removed = path.parent / path.name.removeprefix('.wh.')
+                            notice_entries = {
+                                entry: state for entry, state in notice_entries.items()
+                                if removed not in entry.parents and entry != removed
                             }
                         elif path == notice_path:
-                            notice_entries[path] = (item.isfile() and item.size == len(notices)
-                                                    and files.extractfile(item).read() == notices)
+                            matches = (item.isfile() and item.size == len(notices)
+                                       and files.extractfile(item).read() == notices)
+                            notice_entries[path] = (matches, layer_index)
                         elif path in notice_dirs:
                             if not item.isdir():
-                                notice_entries = {entry: valid for entry, valid in notice_entries.items()
+                                notice_entries = {entry: state for entry, state in notice_entries.items()
                                                   if path not in entry.parents}
-                            notice_entries[path] = item.isdir()
+                            notice_entries[path] = (item.isdir(), layer_index)
                     if name.startswith('workspace/'):
                         relative = name[len('workspace/'):]
                         require(not relative.startswith(('previous-work/', '.git/', 'node_modules/', 'firmware-private/', 'vendor-tools/')))
                         require(not relative.startswith('tests/') or relative == 'tests/fixtures/s21/healthy-pass.json'
                                 or relative in ('tests', 'tests/fixtures', 'tests/fixtures/s21'))
-    require(notices is None or (notice_entries.get(notice_path) and all(notice_entries.values())))
+    require(notices is None or (notice_path in notice_entries and all(valid for valid, _ in notice_entries.values())))
 
 
 def scan(lock, oci, output):
