@@ -188,13 +188,16 @@ class ReleaseSanitizeTest(unittest.TestCase):
         value = 'FAKE' + '-ID'
         key = 'customer' + '_id'
         mac = ''.join(('02', '59', '7f', '00', '00', '09'))
-        json_cases = ((key, value, 'customer_data'),
-                      (key, value + chr(233) + '"', 'customer_data'),
-                      (key, 8331, 'customer_data'),
-                      ('mac', mac, 'mac_address'))
+        escaped = value + chr(233) + '"'
+        json_cases = (({key: value}, value, 'customer_data'),
+                      ({key: escaped}, escaped, 'customer_data'),
+                      ({key: 8331}, 8331, 'customer_data'),
+                      ({'mac': mac}, mac, 'mac_address'),
+                      ({'device-mac': mac}, mac, 'mac_address'),
+                      ({'message': key + ' = ' + value}, value, 'customer_data'))
         fixture = self.root / 'report.json'
-        for field, sample, category in json_cases:
-            document = json.dumps({field: sample})
+        for fields, sample, category in json_cases:
+            document = json.dumps(fields)
             for layout in (document, document.replace(': ', ':\n  ')):
                 with self.subTest(category=category, multiline='\n' in layout):
                     fixture.write_text(layout)
@@ -215,10 +218,14 @@ class ReleaseSanitizeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertCountEqual([row['category'] for row in finding_rows(result)], ['pool_worker', 'serial_number'])
         self.assertTrue(value not in result.stdout + result.stderr, 'finding exposed a PHP field')
+        worker_key = 'pool' + '-user'
+        php.write_text(f"<?php ['url' => '{pool}', '{worker_key}' => '{value}'];")
+        result = run_scan(self.root, '--artifact', self.root)
+        self.assertEqual([row['category'] for row in finding_rows(result)], ['pool_worker'])
         php.unlink()
 
         record = self.root / 'record.log'
-        pool_record = json.dumps({'url': pool, 'username': value})
+        pool_record = json.dumps({'pool_url': pool, 'username': value})
         for prefix in ('', 'capture '):
             record.write_text(prefix + pool_record)
             result = run_scan(self.root, '--artifact', self.root)

@@ -30,7 +30,9 @@ MAC = re.compile(
     r'(?<![\w:-])(?:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}|'
     r'[0-9a-f]{4}(?:\.[0-9a-f]{4}){2})(?![\w:-])', re.I,
 )
-COMPACT_MAC = re.compile(r'\bmac(?:[_-]?address)?["\x27]?[ \t]*[:=][ \t]*["\x27]?([0-9a-f]{12})\b', re.I)
+COMPACT_MAC_KEY = r'\bmac(?:[_-]?address)?'
+COMPACT_MAC_LABEL = re.compile(rf'{COMPACT_MAC_KEY}\Z', re.I)
+COMPACT_MAC = re.compile(rf'{COMPACT_MAC_KEY}["\x27]?[ \t]*[:=][ \t]*["\x27]?([0-9a-f]{{12}})\b', re.I)
 HOST = re.compile(
     r'(?<![\w.-])(?:[a-z0-9][a-z0-9-]*\.)+(?:internal|local(?:domain)?|lan|corp|home\.arpa)(?![\w-]|\.[\w-])',
     re.I,
@@ -63,7 +65,7 @@ PAYLOAD = re.compile(
     r'(?P<bare>[\w][\w.@-]+))', re.I,
 )
 POOL_USER = re.compile(
-    r'(?<![\w@])["\x27]?user(?:name)?["\x27]?[ \t]*(?:=>|[:=])[ \t]*'
+    r'(?<![\w@-])["\x27]?user(?:name)?["\x27]?[ \t]*(?:=>|[:=])[ \t]*'
     r'(?:"([^"\r\n]+)"|\x27([^\x27\r\n]+)\x27)', re.I,
 )
 PAYOUT_ADDRESS = re.compile(
@@ -203,10 +205,8 @@ def text_matches(line, *, assignments=True):
         value = match[0]
         if ipv4_finding(value):
             yield 'ipv4_address', value
-    macs = [match[0] for match in MAC.finditer(line)]
-    if assignments:
-        macs.extend(COMPACT_MAC.findall(line))
-    for value in macs:
+    for match in MAC.finditer(line):
+        value = match[0]
         if reportable_mac(value):
             yield 'mac_address', value
     for category, pattern in (('internal_hostname', HOST), ('absolute_user_path', USER_PATH)):
@@ -217,8 +217,14 @@ def text_matches(line, *, assignments=True):
     for match in PAYOUT_ADDRESS.finditer(line):
         if valid_payout(match[0]):
             yield 'payout_address', match[0]
-    if not assignments:
-        return
+    if assignments:
+        yield from assignment_matches(line)
+
+
+def assignment_matches(line):
+    for value in COMPACT_MAC.findall(line):
+        if reportable_mac(value):
+            yield 'mac_address', value
     if STRATUM_URL.search(line):
         for match in POOL_USER.finditer(line):
             if finding := field_finding('user', match[1] or match[2]):
@@ -293,8 +299,8 @@ def json_matches(root):
     while pending:
         node, pool_record = pending.pop()
         if isinstance(node, JsonObject):
-            pool_record = pool_record or any(key.lower() == 'url' and isinstance(value, str)
-                                             and STRATUM_URL.match(value) for key, value in node)
+            pool_record = pool_record or any(isinstance(value, str) and STRATUM_URL.match(value)
+                                             for _, value in node)
             for key, value in node:
                 if key == 'pools' and isinstance(value, list):
                     pending.extend((pool, True) for pool in value)
@@ -305,11 +311,14 @@ def json_matches(root):
                 if FIELD_LABEL.fullmatch(key) or (pool_record and key.lower() in {'user', 'username'}):
                     if finding := field_finding(key, value):
                         yield finding
-                elif (re.fullmatch(r'mac(?:[_-]?address)?', key, re.I)
+                elif (COMPACT_MAC_LABEL.search(key)
                       and re.fullmatch(r'[0-9a-f]{12}', value, re.I) and reportable_mac(value)):
                     yield 'mac_address', value
         elif isinstance(node, list):
             pending.extend((item, False) for item in node)
+        elif isinstance(node, str):
+            for line in node.splitlines():
+                yield from assignment_matches(line)
 
 
 def file_matches(path, stream, size):
