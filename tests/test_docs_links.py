@@ -37,8 +37,13 @@ NON_SOURCE_PATHS = {
 CONTACTS = ".github/ISSUE_TEMPLATE/config.yml"
 REPOSITORY_URL = re.compile(r"/(?i:RandomDevelopment/asic-testbench)/(blob|tree)/main(?:/(.*))?")
 DESTINATION = r"<([^<>\n]+)>|((?:\\.|[^\s()\\]|\([^\s()]*\))+)"
-MARKDOWN_LINK = re.compile(r"!?\[(?:\\.|[^\[\]\\]|\[[^\[\]]*\])*\]\(\s*(?:" + DESTINATION + r")")
-LINK_DEFINITION = re.compile(r"^ {0,3}\[(?!\^)[^\[\]]+\]:\s*(?:" + DESTINATION + r")", re.M)
+LINK_TEXT = r"(?:\\.|[^\[\]\\]|\[[^\[\]]*\])*"
+REFERENCE_LABEL = r"(?:\\.|[^\[\]\\])"
+MARKDOWN_LINK = re.compile(r"!?\[" + LINK_TEXT + r"\]\(\s*(?:" + DESTINATION + r")")
+LINK_DEFINITION = re.compile(
+    r"^ {0,3}\[(?!\^)(" + REFERENCE_LABEL + r"+)\]:\s*(?:" + DESTINATION + r")", re.M,
+)
+REFERENCE_LINK = re.compile(r"(?<!\\)(?:\\\\)*!?\[(" + LINK_TEXT + r")\]\[(" + REFERENCE_LABEL + r"*)\]")
 GITHUB_URL = re.compile(r"""<((?:https?://)[^<>\s]+)>|(?<![\w/])(https?://github\.com/[^\s<>"')\]|]+)""", re.I)
 HTML_LINK = re.compile(r"""<(?:a|img)\b[^>]*?\b(?:href|src)=["']([^"']+)["']""", re.I)
 FENCE = re.compile(r"^ {0,3}([`]{3,}|~{3,})(.*)$")
@@ -132,11 +137,23 @@ def heading_anchors(text):
 def markdown_references(lines):
     prose = "\n".join(line if language is None else "" for _, line, language in lines)
     prose = CODE_SPAN.sub(blank, prose)
-    for pattern in (LINK_DEFINITION, MARKDOWN_LINK, HTML_LINK, GITHUB_URL):
+    defined = set()
+    for match in LINK_DEFINITION.finditer(prose):
+        defined.add(" ".join(match[1].split()).casefold())
+        yield prose.count("\n", 0, match.start()) + 1, match[2] or match[3], None
+    prose = LINK_DEFINITION.sub(blank, prose)
+    for pattern in (MARKDOWN_LINK, HTML_LINK, GITHUB_URL):
         for match in pattern.finditer(prose):
             target = next(group for group in match.groups() if group is not None)
-            yield prose.count("\n", 0, match.start()) + 1, target.rstrip(".,") if pattern == GITHUB_URL else target
+            yield prose.count("\n", 0, match.start()) + 1, target.rstrip(".,") if pattern == GITHUB_URL else target, None
         prose = pattern.sub(blank, prose)
+    for match in REFERENCE_LINK.finditer(prose):
+        number = prose.count("\n", 0, match.start()) + 1
+        if lines[number - 1][1].startswith(("    ", "\t")):
+            continue
+        label = match[2] or match[1]
+        if " ".join(label.split()).casefold() not in defined:
+            yield number, None, label
 
 
 def command_errors(code, known_paths, roots, scripts, ci_tasks):
@@ -218,8 +235,11 @@ def documentation_errors(root, tracked):
             include_comments=name.startswith(".github/ISSUE_TEMPLATE/"),
         ))
         known_paths = paths | NON_SOURCE_PATHS.get(name, set())
-        for number, target in markdown_references(lines):
-            check_link(name, number, target)
+        for number, target, missing_label in markdown_references(lines):
+            if missing_label is None:
+                check_link(name, number, target)
+            else:
+                errors.append(f"{name}:{number}: missing link reference definition: {missing_label}")
         for number, line, language in lines:
             if language is None:
                 spans = [match[2] for match in CODE_SPAN.finditer(line)]
@@ -284,6 +304,9 @@ class TestDocumentationReferences(unittest.TestCase):
         self.write("docs/folder/readme.md", "# Folder")
         self.assert_error("[Folder](folder/)", "local link target is a directory", "folder/")
 
+    def test_explicit_markdown_reference_requires_a_definition(self):
+        self.assert_error("[Guide][setup]", "missing link reference definition", "setup")
+
     def test_issue_template_editor_comment_links_require_tracked_files(self):
         self.assert_error(
             "<!--\n[Fixture guide](../../docs/missing.md)\n-->",
@@ -334,11 +357,16 @@ class TestDocumentationReferences(unittest.TestCase):
         self.write("docs/heading (guide).md", "## Caffè & `CLI`\n## Caffè & `CLI`\n\nNext steps\n----------\n")
         self.write("compose.dev.yaml", "services: {}")
         self.write(CONTACTS, 'contact_links:\n  - name: Help\n    url: "https://github.com/example/project/discussions"\n')
-        self.write("docs/example.md", """[Duplicate heading](<heading (guide).md#caff%C3%A8--cli-1> "Title")
-[Setext heading][guide]
+        self.write("docs/example.md", r"""[Duplicate heading](<heading (guide).md#caff%C3%A8--cli-1> "Title")
+[Setext heading][GUIDE   label]
+[Guide label][]
 [Source folder](https://github.com/RandomDevelopment/asic-testbench/tree/main/scripts/ci)
 
-[guide]: heading%20%28guide%29.md#next-steps
+[guide label]: heading%20%28guide%29.md#next-steps
+
+Literal syntax: \[Guide][escaped], `[Guide][inline]`, and a [single bracket label].
+
+    [Guide][indented]
 
 `composer install`, `composer check:docs`, and `composer run-script --list`.
 
@@ -351,6 +379,7 @@ docker compose -f compose.dev.yaml config
 
 ~~~markdown
 [Example markup](missing.md)
+[Guide][fenced]
 ~~~
 """)
         self.assertEqual([], documentation_errors(self.root, self.tracked))
