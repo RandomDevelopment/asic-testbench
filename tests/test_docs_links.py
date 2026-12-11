@@ -48,9 +48,12 @@ SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
 SHELL_FENCES = {"", "bash", "sh", "shell", "zsh", "console", "shell-session"}
 PATH = re.compile(r"(?<![\w./:@%$-])(?:\./)?[.\w-]+(?:/[.\w-]+)*/?")
 ROOT_PATH = re.compile(r"(?:compose(?:\.[\w-]+)*\.ya?ml|Dockerfile(?:\.[\w-]+)?|[\w.-]+\.md)")
-COMMAND = re.compile(
-    r"(?<![\w./-])(?:\./)?(scripts/ci/run\.sh|composer|npm)[ \t]+"
-    r"""['"]?([\w:-]+)(?:[ \t]+['"]?([\w:-]+))?"""
+CI_COMMAND = re.compile(r"""(?<![\w./-])(?:\./)?scripts/ci/run\.sh[ \t]+['"]?([\w][\w-]*)""")
+COMMAND_OPTIONS = r"(?:--?[\w-]*(?:=[^\s]+)?[ \t]+)*"
+COMMAND_WORD = r"""['"]?([\w][\w:-]*)['"]?"""
+PACKAGE_COMMAND = re.compile(
+    r"(?<![\w./-])(composer|npm)[ \t]+" + COMMAND_OPTIONS + COMMAND_WORD
+    + r"(?:[ \t]+" + COMMAND_OPTIONS + COMMAND_WORD + r")?"
 )
 CI_CASE = re.compile(r"^  ([a-z][a-z-]*(?:\|[a-z][a-z-]*)*)\)", re.M)
 # Composer also exposes built-in commands as direct invocations.
@@ -66,10 +69,15 @@ def blank(match):
     return re.sub(r"[^\n]", " ", match[0])
 
 
-def markdown_lines(text):
+def markdown_lines(text, *, include_comments=False):
+    # GitHub exposes issue-template comments as instructions in the issue editor.
+    if include_comments:
+        text = re.sub(r"<!--([\s\S]*?)-->", r"    \1   ", text)
+    else:
+        text = re.sub(r"<!--[\s\S]*?-->", blank, text)
     fence = None
     language = None
-    for number, line in enumerate(re.sub(r"<!--[\s\S]*?-->", blank, text).splitlines(), 1):
+    for number, line in enumerate(text.splitlines(), 1):
         line = re.sub(r"^(?: {0,3}> ?)+", "", line)
         marker = FENCE.match(line)
         if fence:
@@ -143,17 +151,17 @@ def command_errors(code, known_paths, roots, scripts, ci_tasks):
             if path not in known_paths:
                 yield f"missing repository path: {token}"
 
-    for tool, action, argument in COMMAND.findall(code):
-        if tool == "scripts/ci/run.sh":
-            if not action.startswith("-") and action not in ci_tasks:
-                yield f"unknown CI subcommand: {action}"
-        elif tool == "composer":
+    for action in CI_COMMAND.findall(code):
+        if action not in ci_tasks:
+            yield f"unknown CI subcommand: {action}"
+    for tool, action, argument in PACKAGE_COMMAND.findall(code):
+        if tool == "composer":
             script = argument if action in ("run", "run-script") else action
-            if action not in COMPOSER_BUILTINS and not script.startswith("-") and script not in scripts[tool]:
+            if script and action not in COMPOSER_BUILTINS and script not in scripts[tool]:
                 yield f"unknown composer script: {script}"
         elif action in ("run", "run-script", "start", "stop", "restart", "test"):
             script = argument if action in ("run", "run-script") else action
-            if script and not script.startswith("-") and script not in scripts[tool]:
+            if script and script not in scripts[tool]:
                 yield f"unknown npm script: {script}"
 
 
@@ -183,8 +191,6 @@ def documentation_errors(root, tracked):
         if url.scheme or url.netloc:
             repo = REPOSITORY_URL.fullmatch(url.path) if url.hostname == "github.com" else None
             if not repo:
-                if contact:
-                    errors.append(f"{location}: contact link needs a repository file: {target}")
                 return
             path = unquote(repo[2] or "").rstrip("/")
             if repo[1] == "tree" and not contact:
@@ -207,7 +213,10 @@ def documentation_errors(root, tracked):
                 errors.append(f"{location}: missing heading anchor: {target}")
 
     for name in documents:
-        lines = list(markdown_lines((root / name).read_text(encoding="utf-8")))
+        lines = list(markdown_lines(
+            (root / name).read_text(encoding="utf-8"),
+            include_comments=name.startswith(".github/ISSUE_TEMPLATE/"),
+        ))
         known_paths = paths | NON_SOURCE_PATHS.get(name, set())
         for number, target in markdown_references(lines):
             check_link(name, number, target)
@@ -272,6 +281,14 @@ class TestDocumentationReferences(unittest.TestCase):
     def test_relative_link_requires_a_tracked_file(self):
         self.write("docs/untracked.md", "# Exists on disk", tracked=False)
         self.assert_error("[Untracked][target]\n\n[target]: untracked.md", "untracked link target", "untracked.md")
+        self.write("docs/folder/readme.md", "# Folder")
+        self.assert_error("[Folder](folder/)", "local link target is a directory", "folder/")
+
+    def test_issue_template_editor_comment_links_require_tracked_files(self):
+        self.assert_error(
+            "<!--\n[Fixture guide](../../docs/missing.md)\n-->",
+            "untracked link target", "../../docs/missing.md", ".github/ISSUE_TEMPLATE/compatibility_request.md",
+        )
 
     def test_fragment_requires_a_github_heading(self):
         self.assert_error(
@@ -297,12 +314,12 @@ class TestDocumentationReferences(unittest.TestCase):
         )
 
     def test_composer_script_requires_a_manifest_entry(self):
-        for command in ("composer run-script absent:script", "composer absent:script"):
+        for command in ("composer run-script --no-interaction absent:script", "composer absent:script"):
             with self.subTest(command=command):
                 self.assert_error(f"`{command}`", "unknown composer script", "absent:script")
 
     def test_npm_script_requires_a_manifest_entry(self):
-        self.assert_error("```sh\nnpm run absent:script\n```", "unknown npm script", "absent:script")
+        self.assert_error("```sh\nnpm --silent run absent:script\n```", "unknown npm script", "absent:script")
 
     def test_ci_subcommand_requires_a_runner_case(self):
         self.assert_error("`./scripts/ci/run.sh absent-task`", "unknown CI subcommand", "absent-task")
@@ -316,13 +333,14 @@ class TestDocumentationReferences(unittest.TestCase):
     def test_existing_references_pass(self):
         self.write("docs/heading (guide).md", "## Caffè & `CLI`\n## Caffè & `CLI`\n\nNext steps\n----------\n")
         self.write("compose.dev.yaml", "services: {}")
+        self.write(CONTACTS, 'contact_links:\n  - name: Help\n    url: "https://github.com/example/project/discussions"\n')
         self.write("docs/example.md", """[Duplicate heading](<heading (guide).md#caff%C3%A8--cli-1> "Title")
 [Setext heading][guide]
 [Source folder](https://github.com/RandomDevelopment/asic-testbench/tree/main/scripts/ci)
 
 [guide]: heading%20%28guide%29.md#next-steps
 
-`composer install` and `composer check:docs`.
+`composer install`, `composer check:docs`, and `composer run-script --list`.
 
 ~~~bash
 npm run check:docs
