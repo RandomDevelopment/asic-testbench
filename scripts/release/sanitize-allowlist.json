@@ -88,6 +88,8 @@
   {"path": "miner-agent/asic-rs/src/server.rs", "category": "mac_address", "fingerprint": "401dfdd445038f61", "reason": "Generated MAC used by an offline identity, network, or workflow test."},
   {"path": "miner-agent/asic-rs/src/server.rs", "category": "mac_address", "fingerprint": "92fb56a62e02c129", "reason": "Generated MAC used by an offline identity, network, or workflow test."},
   {"path": "miner-agent/asic-rs/src/server.rs", "category": "mac_address", "fingerprint": "ce8f76d9d421b120", "reason": "Generated MAC used by an offline identity, network, or workflow test."},
+  {"path": "miner-agent/asic-rs/src/server.rs", "category": "pool_worker", "fingerprint": "45fd5520f9126bf5", "reason": "Generated pool worker used by offline miner agent server tests."},
+  {"path": "miner-agent/asic-rs/src/server.rs", "category": "pool_worker", "fingerprint": "87ed0e90ddb14096", "reason": "Generated pool worker used by offline miner agent server tests."},
   {"path": "miner-agent/asic-rs/src/server.rs", "category": "serial_number", "fingerprint": "7d9ca1e7e2355cf3", "reason": "Generated serial, serial label, or source expression in an offline identity or report test."},
   {"path": "previous-work/scripts/full-sanitized/openclaw-vm111/current-skills/miner-testing/scripts/build_miner_report_params.py", "category": "serial_number", "fingerprint": "24d1f3ee37f3fda9", "reason": "Error message text in the historical report parameter builder."},
   {"path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-e7ba56e30c/scripts/build_miner_report_params.py", "category": "serial_number", "fingerprint": "24d1f3ee37f3fda9", "reason": "Error message text in the historical report parameter builder."},

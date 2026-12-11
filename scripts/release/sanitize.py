@@ -40,6 +40,7 @@ USER_PATH = re.compile(
     r'[\w.-]+(?:(?:/+|\\+)[\w.-]+)*', re.I,
 )
 URL = re.compile(r"""\b(?:stratum(?:\+[a-z0-9]+)?|https?)://[^\s"'\x60<>),;\\]+""", re.I)
+STRATUM_URL = re.compile(r'\bstratum(?:\+[a-z0-9]+)?://', re.I)
 FIRMWARE_WORD = re.compile(r'firmware|(?:^|/)(?:fw|vnish|braiins|bitmain|whatsminer)(?:[/.?_-]|$)', re.I)
 FIRMWARE_NAME = re.compile(r'(?:\.(?:fw|bin|img|itb|ubi|ubifs|nand|trx)|'
                            r'firmware[^/]*\.(?:tar(?:\.gz)?|tgz|zip|gz))$', re.I)
@@ -49,7 +50,7 @@ TOKEN_KEYS = frozenset({
     'x-amz-signature', 'x-goog-signature', 'x-amz-credential', 'x-goog-credential',
 })
 FIELD_KEY = (
-    r'pool[_-]?(?:[123][_-]?)?(?:user(?:name)?|worker(?:[_-]?name)?)|user(?:name)?|'
+    r'pool[_-]?(?:[123][_-]?)?(?:user(?:name)?|worker(?:[_-]?name)?)|'
     r'worker(?:[_-]?name)?|(?:payout|wallet)[_-]?address|'
     r'(?:miner[_-]?)?serial(?:[_-]?number)?|'
     r'(?:firmware[_-]?)?download[_-]?token|firmware[_-]?token|'
@@ -58,8 +59,12 @@ FIELD_KEY = (
 FIELD_LABEL = re.compile(FIELD_KEY, re.I)
 PAYLOAD = re.compile(
     rf'(?<![\w@])(?:"|\x27)?(?P<key>{FIELD_KEY})(?:"|\x27)?'
-    r'[ \t]*(?P<separator>=>|[:=])[ \t]*(?:"(?P<double>[^"\r\n]+)"|\x27(?P<single>[^\x27\r\n]+)\x27|'
+    r'[ \t]*(?:=>|[:=])[ \t]*(?:"(?P<double>[^"\r\n]+)"|\x27(?P<single>[^\x27\r\n]+)\x27|'
     r'(?P<bare>[\w][\w.@-]+))', re.I,
+)
+POOL_USER = re.compile(
+    r'(?<![\w@])["\x27]?user(?:name)?["\x27]?[ \t]*(?:=>|[:=])[ \t]*'
+    r'(?:"([^"\r\n]+)"|\x27([^\x27\r\n]+)\x27)', re.I,
 )
 PAYOUT_ADDRESS = re.compile(
     r'(?<![\w-])(?:[13LMD][1-9A-HJ-NP-Za-km-z]{25,34}|(?:bc|ltc)1[02-9ac-hj-np-z]{14,71}|'
@@ -83,6 +88,13 @@ class ScanError(Exception):
 
 class JsonObject(tuple):
     """Keep duplicate object members available for scanning."""
+
+
+class ScanTarInfo(tarfile.TarInfo):
+    def _proc_member(self, archive):
+        # PAX can replace owner names before iteration returns the member.
+        self.header_owners = (self.uname, self.gname)
+        return super()._proc_member(archive)
 
 
 def fingerprint(value):
@@ -165,13 +177,11 @@ def url_matches(value):
                 yield 'firmware_download_token', token
 
 
-def field_finding(key, value, pool_record):
+def field_finding(key, value):
     value = value.strip()
     if not value or is_placeholder(value):
         return None
     key = re.sub(r'[_-]', '', key.lower())
-    if key in {'user', 'username'} and not pool_record:
-        return None
     if key.startswith('customer'):
         return 'customer_data', value
     if key.endswith('address'):
@@ -183,15 +193,21 @@ def field_finding(key, value, pool_record):
     return 'pool_worker', value
 
 
-def text_matches(line):
+def reportable_mac(value):
+    compact = re.sub(r'[:.-]', '', value).lower()
+    return not compact.startswith('00005e0053') and compact not in {'0' * 12, 'f' * 12}
+
+
+def text_matches(line, *, assignments=True):
     for match in IPV4.finditer(line):
         value = match[0]
         if ipv4_finding(value):
             yield 'ipv4_address', value
-    macs = [match[0] for match in MAC.finditer(line)] + COMPACT_MAC.findall(line)
+    macs = [match[0] for match in MAC.finditer(line)]
+    if assignments:
+        macs.extend(COMPACT_MAC.findall(line))
     for value in macs:
-        compact = re.sub(r'[:.-]', '', value).lower()
-        if not compact.startswith('00005e0053') and compact not in {'0' * 12, 'f' * 12}:
+        if reportable_mac(value):
             yield 'mac_address', value
     for category, pattern in (('internal_hostname', HOST), ('absolute_user_path', USER_PATH)):
         for match in pattern.finditer(line):
@@ -201,6 +217,12 @@ def text_matches(line):
     for match in PAYOUT_ADDRESS.finditer(line):
         if valid_payout(match[0]):
             yield 'payout_address', match[0]
+    if not assignments:
+        return
+    if STRATUM_URL.search(line):
+        for match in POOL_USER.finditer(line):
+            if finding := field_finding('user', match[1] or match[2]):
+                yield finding
     for match in PAYLOAD.finditer(line):
         value = match['double'] or match['single'] or match['bare']
         if match['bare'] and (
@@ -208,9 +230,7 @@ def text_matches(line):
             or line[match.end():].startswith(('::', '\\', '(', '<', '[', ')'))
         ):
             continue
-        pool_record = (match['separator'] == '=>' and not match['bare']
-                       and re.search(r'\bstratum(?:\+[a-z0-9]+)?://', line, re.I))
-        if finding := field_finding(match['key'], value, pool_record):
+        if finding := field_finding(match['key'], value):
             yield finding
 
 
@@ -258,26 +278,36 @@ def unique_fields(pairs):
     return fields
 
 
-def json_matches(text):
+def decode_json(text):
     try:
-        # Only strings matter here. Avoid converting unrelated integers.
-        root = json.loads(text, object_pairs_hook=JsonObject, parse_int=lambda _: None)
+        # Keep the spelling of numeric IDs and avoid converting huge integers.
+        return json.loads(text, object_pairs_hook=JsonObject, parse_int=str, parse_float=str)
     except json.JSONDecodeError:
-        return
+        return None
     except RecursionError:
         raise ScanError('JSON nesting exceeds the scanner limit.') from None
+
+
+def json_matches(root):
     pending = [(root, False)]
     while pending:
         node, pool_record = pending.pop()
         if isinstance(node, JsonObject):
+            pool_record = pool_record or any(key.lower() == 'url' and isinstance(value, str)
+                                             and STRATUM_URL.match(value) for key, value in node)
             for key, value in node:
                 if key == 'pools' and isinstance(value, list):
                     pending.extend((pool, True) for pool in value)
                 else:
                     pending.append((value, False))
-                if isinstance(value, str) and FIELD_LABEL.fullmatch(key):
-                    if finding := field_finding(key, value, pool_record):
+                if not isinstance(value, str):
+                    continue
+                if FIELD_LABEL.fullmatch(key) or (pool_record and key.lower() in {'user', 'username'}):
+                    if finding := field_finding(key, value):
                         yield finding
+                elif (re.fullmatch(r'mac(?:[_-]?address)?', key, re.I)
+                      and re.fullmatch(r'[0-9a-f]{12}', value, re.I) and reportable_mac(value)):
+                    yield 'mac_address', value
         elif isinstance(node, list):
             pending.extend((item, False) for item in node)
 
@@ -296,21 +326,19 @@ def file_matches(path, stream, size):
     else:
         return
     with io.TextIOWrapper(stream, encoding=encoding, errors='replace') as text:
-        structured = Counter()
+        decoded = None
         if path.lower().endswith('.json') or prefix.decode(encoding, errors='replace').lstrip().startswith(('{', '[')):
             body = text.read()
-            structured.update((category, fingerprint(value)) for category, value in json_matches(body))
+            decoded = decode_json(body)
             lines = io.StringIO(body)
         else:
             lines = text
         for line_number, line in enumerate(lines, 1):
-            for category, value in text_matches(line):
-                digest = fingerprint(value)
-                if structured[category, digest]:
-                    structured[category, digest] -= 1
-                yield line_number, category, digest
-        for category, digest in structured.elements():
-            yield 'json-field', category, digest
+            for category, value in text_matches(line, assignments=decoded is None):
+                yield line_number, category, fingerprint(value)
+        if decoded is not None:
+            for category, value in json_matches(decoded):
+                yield 'json-field', category, fingerprint(value)
 
 
 def path_entries(root, paths, *, directories=False):
@@ -357,14 +385,16 @@ def artifact_entries(artifact):
                  for name in sorted(files + dirs))
         yield from path_entries(root, (relative_name(name) for name in paths), directories=True)
         return
-    with gzip.open(artifact, 'rb') as compressed, tarfile.open(fileobj=compressed, mode='r:') as archive:
+    with gzip.open(artifact, 'rb') as compressed, tarfile.open(
+        fileobj=compressed, mode='r:', tarinfo=ScanTarInfo,
+    ) as archive:
         names = set()
         for member in archive:
             name = '.' if member.isdir() and member.name in {'.', './'} else relative_name(member.name)
             if name in names:
                 raise ScanError('Duplicate archive path.')
             names.add(name)
-            metadata = [member.uname, member.gname]
+            metadata = list(dict.fromkeys((*member.header_owners, member.uname, member.gname)))
             metadata.extend(f'{key}: {value}' for key, value in member.pax_headers.items()
                             if key not in {'path', 'linkpath', 'uname', 'gname'})
             if member.isdir():

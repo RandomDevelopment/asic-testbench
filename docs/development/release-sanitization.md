@@ -79,7 +79,7 @@ release evidence.
 
 | Category | What the scanner looks for |
 |---|---|
-| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, JSON `pools[].user`, and PHP worker fields next to a Stratum URL |
+| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, JSON `pools[].user`, and quoted users on the same line as a Stratum URL |
 | `payout_address` | Labeled payout or wallet addresses, common Base58Check and Bech32 addresses, and Ethereum-style addresses |
 | `mac_address`, `serial_number` | Separated MACs, labeled compact MACs, and assigned device serials |
 | `ipv4_address` | IPv4 literals outside the RFC 5737 and loopback ranges |
