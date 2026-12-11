@@ -46,6 +46,8 @@ LINK_DEFINITION = re.compile(
 REFERENCE_LINK = re.compile(r"(?<!\\)(?:\\\\)*!?\[(" + LINK_TEXT + r")\]\[(" + REFERENCE_LABEL + r"*)\]")
 GITHUB_URL = re.compile(r"""<((?:https?://)[^<>\s]+)>|(?<![\w/])(https?://github\.com/[^\s<>"')\]|]+)""", re.I)
 HTML_LINK = re.compile(r"""<(?:a|img)\b[^>]*?\b(?:href|src)=["']([^"']+)["']""", re.I)
+HTML_TAG = re.compile(r"""</?[a-zA-Z][\w:-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>""")
+LIST_MARKER = re.compile(r"^ *(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=\S)")
 FENCE = re.compile(r"^ {0,3}([`]{3,}|~{3,})(.*)$")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)")
 ATX = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)")
@@ -134,24 +136,42 @@ def heading_anchors(text):
     return anchors
 
 
+def indented_code_lines(lines):
+    list_indent = 0
+    for number, line, language in lines:
+        if language is not None or not line.strip():
+            continue
+        line = line.expandtabs(4)
+        indent = len(line) - len(line.lstrip(" "))
+        if indent < list_indent:
+            list_indent = 0
+        if indent >= list_indent + 4:
+            yield number
+        elif marker := LIST_MARKER.match(line):
+            list_indent = marker.end()
+
+
 def markdown_references(lines):
-    prose = "\n".join(line if language is None else "" for _, line, language in lines)
-    prose = CODE_SPAN.sub(blank, prose)
+    source = "\n".join(line if language is None else "" for _, line, language in lines)
+    prose = CODE_SPAN.sub(blank, source)
     defined = set()
     for match in LINK_DEFINITION.finditer(prose):
-        defined.add(" ".join(match[1].split()).casefold())
+        label = source[match.start(1):match.end(1)]
+        defined.add(" ".join(label.split()).casefold())
         yield prose.count("\n", 0, match.start()) + 1, match[2] or match[3], None
     prose = LINK_DEFINITION.sub(blank, prose)
     for pattern in (MARKDOWN_LINK, HTML_LINK, GITHUB_URL):
         for match in pattern.finditer(prose):
             target = next(group for group in match.groups() if group is not None)
             yield prose.count("\n", 0, match.start()) + 1, target.rstrip(".,") if pattern == GITHUB_URL else target, None
-        prose = pattern.sub(blank, prose)
+        prose = (HTML_TAG if pattern == HTML_LINK else pattern).sub(blank, prose)
+    code_lines = set(indented_code_lines(lines))
     for match in REFERENCE_LINK.finditer(prose):
         number = prose.count("\n", 0, match.start()) + 1
-        if lines[number - 1][1].startswith(("    ", "\t")):
+        if number in code_lines:
             continue
-        label = match[2] or match[1]
+        group = 2 if match[2] else 1
+        label = source[match.start(group):match.end(group)]
         if " ".join(label.split()).casefold() not in defined:
             yield number, None, label
 
@@ -307,6 +327,23 @@ class TestDocumentationReferences(unittest.TestCase):
     def test_explicit_markdown_reference_requires_a_definition(self):
         self.assert_error("[Guide][setup]", "missing link reference definition", "setup")
 
+    def test_reference_on_an_indented_list_continuation_requires_a_definition(self):
+        self.assert_error("10. See this\n    [Guide][missing]", "missing link reference definition", "missing")
+
+    def test_reference_label_preserves_inline_code(self):
+        self.write("docs/guide.md", "# Guide")
+        self.assert_error(
+            "[Guide][Use `foo`]\n\n[Use `bar`]: guide.md",
+            "missing link reference definition", "Use `foo`",
+        )
+
+    def test_html_attributes_are_literal_except_link_targets(self):
+        self.write("docs/example.md", '<span title="[A][B]">Label</span>')
+        self.assertEqual([], documentation_errors(self.root, self.tracked))
+        for html_link in ('<a href="missing.md">Guide</a>', '<img src="missing.png">'):
+            with self.subTest(html=html_link):
+                self.assert_error(html_link, "untracked link target", "missing.")
+
     def test_issue_template_editor_comment_links_require_tracked_files(self):
         self.assert_error(
             "<!--\n[Fixture guide](../../docs/missing.md)\n-->",
@@ -360,13 +397,19 @@ class TestDocumentationReferences(unittest.TestCase):
         self.write("docs/example.md", r"""[Duplicate heading](<heading (guide).md#caff%C3%A8--cli-1> "Title")
 [Setext heading][GUIDE   label]
 [Guide label][]
+[Setext heading][Use `guide`]
 [Source folder](https://github.com/RandomDevelopment/asic-testbench/tree/main/scripts/ci)
 
 [guide label]: heading%20%28guide%29.md#next-steps
+[Use `guide`]: heading%20%28guide%29.md#next-steps
 
 Literal syntax: \[Guide][escaped], `[Guide][inline]`, and a [single bracket label].
 
     [Guide][indented]
+
+10. Code in a list
+
+        [Guide][indented-in-list]
 
 `composer install`, `composer check:docs`, and `composer run-script --list`.
 
