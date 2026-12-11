@@ -279,7 +279,7 @@ For a concrete proposal that changes a binding boundary, explain the problem, op
 
 ## Documentation changes
 
-Reuse repository vocabulary and exact commands. Keep planning, implemented behavior, and future support claims distinct. Manually open every repository-relative link you add, verify every linked heading anchor, and run every documented command against the same candidate tree. Do not add a link-check dependency for a documentation-only change. Record the exact candidate revision, checked commands and links, and any unverified paths in the pull request. Source-only checks do not satisfy application release-candidate acceptance; issue #62 remains incomplete until a release candidate exists and its commands and links are verified.
+Reuse repository vocabulary and exact commands. Keep planning, implemented behavior, and future support claims distinct. From a Git checkout, run `python3 -B -m unittest discover -s tests -p test_docs_links.py -v` to check repository links, heading anchors, and documented command references offline. Run every documented command against the same candidate tree. Do not add a link-check dependency for a documentation-only change. Record the exact candidate revision, checked commands and links, and any unverified paths in the pull request. Source-only checks do not satisfy application release-candidate acceptance; issue #62 remains incomplete until a release candidate exists and its commands and links are verified.
 
 ## Ordinary CI and hardware-in-the-loop
 

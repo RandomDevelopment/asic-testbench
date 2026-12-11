@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -77,11 +78,10 @@ def fail(errors: list[str], message: str) -> None:
 
 
 def local_link_target(link: str) -> str | None:
-    target = unquote(link.strip())
-    parsed = urlparse(target)
-    if parsed.scheme or parsed.netloc or target.startswith("#"):
+    parsed = urlparse(link.strip())
+    if parsed.scheme or parsed.netloc:
         return None
-    return parsed.path.split("?", 1)[0].split("#", 1)[0]
+    return unquote(parsed.path)
 
 
 def read_metadata(text: str, path: Path, errors: list[str]) -> tuple[str | None, str | None]:
@@ -99,21 +99,31 @@ def read_metadata(text: str, path: Path, errors: list[str]) -> tuple[str | None,
     return heading_id, status
 
 
-def validate_link(link: str, source: Path, root: Path, errors: list[str]) -> None:
+def validate_link(
+    link: str, source: Path, root: Path, errors: list[str], *, tracked: set[str] | None = None,
+) -> Path | None:
     target = local_link_target(link)
-    if not target:
-        return
-    destination = (source.parent / target).resolve()
+    if target is None or (not target and tracked is None):
+        return None
+    destination = (root / target.lstrip("/")) if target.startswith("/") and tracked is not None else (
+        source.parent / target if target else source
+    )
     try:
-        destination.relative_to(root.resolve())
+        destination.resolve().relative_to(root.resolve())
+        relative = Path(posixpath.normpath(destination)).relative_to(root)
     except ValueError:
         fail(errors, f"{source}: link escapes documentation root: {link}")
-        return
-    if not destination.exists():
-        fail(errors, f"{source}: missing local link target: {link}")
-        return
+        return None
     if destination.is_dir():
         fail(errors, f"{source}: local link target is a directory: {link}")
+        return None
+    if tracked is not None and relative.as_posix() not in tracked:
+        fail(errors, f"{source}: untracked link target: {link}")
+        return None
+    if not destination.is_file():
+        fail(errors, f"{source}: missing local link target: {link}")
+        return None
+    return relative
 
 
 def validate_adr_file(path: Path, root: Path, errors: list[str]) -> str | None:
