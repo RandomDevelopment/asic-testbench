@@ -77,6 +77,10 @@ class ScanError(Exception):
     pass
 
 
+class JsonObject(tuple):
+    """Keep duplicate object members available for scanning."""
+
+
 def fingerprint(value):
     return hashlib.sha256(value.encode('utf-8', 'surrogateescape')).hexdigest()[:16]
 
@@ -242,22 +246,26 @@ def unique_fields(pairs):
 
 def native_pool_workers(text):
     try:
-        pending = [json.loads(text)]
-    except (ValueError, RecursionError):
+        # Only strings matter here. Avoid converting unrelated integers.
+        root = json.loads(text, object_pairs_hook=JsonObject, parse_int=lambda _: None)
+    except json.JSONDecodeError:
         return
+    except RecursionError:
+        raise ScanError('JSON nesting exceeds the scanner limit.') from None
+    pending = [(root, False)]
     while pending:
-        node = pending.pop()
-        if isinstance(node, dict):
-            pools = node.get('pools')
-            if isinstance(pools, list):
-                for pool in pools:
-                    if isinstance(pool, dict):
-                        worker = pool.get('user')
-                        if isinstance(worker, str) and worker.strip() and not is_placeholder(worker):
-                            yield worker
-            pending.extend(node.values())
+        node, pool_record = pending.pop()
+        if isinstance(node, JsonObject):
+            for key, value in node:
+                if key == 'pools' and isinstance(value, list):
+                    pending.extend((pool, True) for pool in value)
+                else:
+                    pending.append((value, False))
+                if (pool_record and key == 'user' and isinstance(value, str)
+                        and value.strip() and not is_placeholder(value)):
+                    yield value
         elif isinstance(node, list):
-            pending.extend(node)
+            pending.extend((item, False) for item in node)
 
 
 def file_matches(path, stream, size):

@@ -162,13 +162,22 @@ class ReleaseSanitizeTest(unittest.TestCase):
 
     def test_scans_native_pool_worker(self):
         sample_worker = '.'.join(('account', 'fake-rig'))
-        (self.root / 'config').write_text('\n' + json.dumps({
+        config = '\n' + json.dumps({
             'pools': [{'url': 'stratum+tcp://pool.example.invalid:3333', 'user': sample_worker}],
-        }, indent=2))
-        result = run_scan(self.root, '--artifact', self.root)
-        self.assertEqual(result.returncode, 1)
-        self.assertTrue(sample_worker not in result.stdout + result.stderr, 'finding exposed a worker')
-        self.assertEqual([row['category'] for row in finding_rows(result)], ['pool_worker'])
+        }, indent=2)
+        documents = {
+            'native pool': config,
+            'duplicate user': config.replace('"user": ' + json.dumps(sample_worker),
+                                             '"user": ' + json.dumps(sample_worker) + ', "user": "example-worker"'),
+            'large integer': config.replace('{', '{"other": ' + '9' * 5000 + ',', 1),
+        }
+        for case, text in documents.items():
+            with self.subTest(case=case):
+                (self.root / 'config').write_text(text)
+                result = run_scan(self.root, '--artifact', self.root)
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue(sample_worker not in result.stdout + result.stderr, 'finding exposed a worker')
+                self.assertEqual([row['category'] for row in finding_rows(result)], ['pool_worker'])
 
     def test_rejects_an_invalid_tar_terminator(self):
         raw = io.BytesIO()
