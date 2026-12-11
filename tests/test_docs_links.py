@@ -36,19 +36,21 @@ NON_SOURCE_PATHS = {
 }
 CONTACTS = ".github/ISSUE_TEMPLATE/config.yml"
 REPOSITORY_URL = re.compile(r"/(?i:RandomDevelopment/asic-testbench)/(blob|tree)/main(?:/(.*))?")
-DESTINATION = r"<([^<>\n]+)>|((?:\\.|[^\s()\\]|\([^\s()]*\))+)"
+DESTINATION = r"<(?P<angle>[^<>\n]+)>|(?P<path>(?:\\.|[^\s()\\]|\([^\s()]*\))+)"
 LINK_TEXT = r"(?:\\.|[^\[\]\\]|\[[^\[\]]*\])*"
 REFERENCE_LABEL = r"(?:\\.|[^\[\]\\])"
-MARKDOWN_LINK = re.compile(r"!?\[" + LINK_TEXT + r"\]\(\s*(?:" + DESTINATION + r")")
-LINK_DEFINITION = re.compile(
-    r"^ {0,3}\[(?!\^)(" + REFERENCE_LABEL + r"+)\]:\s*(?:" + DESTINATION + r")", re.M,
-)
 REFERENCE_LINK = re.compile(r"(?<!\\)(?:\\\\)*!?\[(" + LINK_TEXT + r")\]\[(" + REFERENCE_LABEL + r"*)\]")
-GITHUB_URL = re.compile(r"""<((?:https?://)[^<>\s]+)>|(?<![\w/])(https?://github\.com/[^\s<>"')\]|]+)""", re.I)
-HTML_LINK = re.compile(r"""<(?:a|img)\b[^>]*?\b(?:href|src)=["']([^"']+)["']""", re.I)
-HTML_TAG = re.compile(r"""</?[a-zA-Z][\w:-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>""")
+PROSE_LINK = re.compile(
+    r"(?:^ {0,3}\[(?!\^)(?P<label>" + REFERENCE_LABEL + r"+)\]:|!?\[" + LINK_TEXT + r"\]\()"
+    r"\s*(?:" + DESTINATION + r")"
+    r"""|</?(?P<tag>[a-z][\w:-]*)(?P<attributes>\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>"""
+    r"""|<(?P<autolink>https?://[^<>\s]+)>|(?<![\w/])(?P<bare_url>https?://github\.com/[^\s<>"')\]|]+)""",
+    re.M | re.I,
+)
+HTML_ATTRIBUTE = re.compile(r"""\s+([^\s="'<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?""")
 LIST_MARKER = re.compile(r"^ *(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=\S)")
 FENCE = re.compile(r"^ {0,3}([`]{3,}|~{3,})(.*)$")
+FENCE_BOUNDARY = "fence boundary"
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)")
 ATX = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)")
 SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
@@ -90,13 +92,13 @@ def markdown_lines(text, *, include_comments=False):
         if fence:
             if marker and marker[1].startswith(fence) and not marker[2].strip():
                 fence = None
-                yield number, "", None
+                yield number, line, FENCE_BOUNDARY
             else:
                 yield number, line, language
         elif marker:
             fence = marker[1]
             language = next(iter(marker[2].lower().split()), "")
-            yield number, "", None
+            yield number, line, FENCE_BOUNDARY
         else:
             yield number, line, None
 
@@ -137,39 +139,47 @@ def heading_anchors(text):
 
 
 def indented_code_lines(lines):
-    list_indent = 0
+    list_indents = [0]
     for number, line, language in lines:
-        if language is not None or not line.strip():
+        if language not in (None, FENCE_BOUNDARY) or not line.strip():
             continue
         line = line.expandtabs(4)
         indent = len(line) - len(line.lstrip(" "))
-        if indent < list_indent:
-            list_indent = 0
-        if indent >= list_indent + 4:
+        while indent < list_indents[-1]:
+            list_indents.pop()
+        if language == FENCE_BOUNDARY:
+            continue
+        if indent >= list_indents[-1] + 4:
             yield number
         elif marker := LIST_MARKER.match(line):
-            list_indent = marker.end()
+            list_indents.append(marker.end())
 
 
 def markdown_references(lines):
-    source = "\n".join(line if language is None else "" for _, line, language in lines)
+    code_lines = set(indented_code_lines(lines))
+    source = "\n".join(
+        line if language is None and number not in code_lines else ""
+        for number, line, language in lines
+    )
     prose = CODE_SPAN.sub(blank, source)
     defined = set()
-    for match in LINK_DEFINITION.finditer(prose):
-        label = source[match.start(1):match.end(1)]
-        defined.add(" ".join(label.split()).casefold())
-        yield prose.count("\n", 0, match.start()) + 1, match[2] or match[3], None
-    prose = LINK_DEFINITION.sub(blank, prose)
-    for pattern in (MARKDOWN_LINK, HTML_LINK, GITHUB_URL):
-        for match in pattern.finditer(prose):
-            target = next(group for group in match.groups() if group is not None)
-            yield prose.count("\n", 0, match.start()) + 1, target.rstrip(".,") if pattern == GITHUB_URL else target, None
-        prose = (HTML_TAG if pattern == HTML_LINK else pattern).sub(blank, prose)
-    code_lines = set(indented_code_lines(lines))
+    # Scan in document order so a tag consumes its attributes before their contents match Markdown.
+    for match in PROSE_LINK.finditer(prose):
+        number = prose.count("\n", 0, match.start()) + 1
+        if match["tag"]:
+            tag = match["tag"].lower()
+            for attribute, double, single, bare in HTML_ATTRIBUTE.findall(match["attributes"] or ""):
+                if (tag, attribute.lower()) in {("a", "href"), ("img", "src")}:
+                    yield number, double or single or bare, None
+            continue
+        if match["label"]:
+            label = source[match.start("label"):match.end("label")]
+            defined.add(" ".join(label.split()).casefold())
+        target = match["angle"] or match["path"] or match["autolink"] or match["bare_url"].rstrip(".,")
+        yield number, target, None
+    prose = PROSE_LINK.sub(blank, prose)
     for match in REFERENCE_LINK.finditer(prose):
         number = prose.count("\n", 0, match.start()) + 1
-        if number in code_lines:
-            continue
         group = 2 if match[2] else 1
         label = source[match.start(group):match.end(group)]
         if " ".join(label.split()).casefold() not in defined:
@@ -328,7 +338,13 @@ class TestDocumentationReferences(unittest.TestCase):
         self.assert_error("[Guide][setup]", "missing link reference definition", "setup")
 
     def test_reference_on_an_indented_list_continuation_requires_a_definition(self):
-        self.assert_error("10. See this\n    [Guide][missing]", "missing link reference definition", "missing")
+        for text in (
+            "10. See this\n    [Guide][missing]",
+            "10. Outer\n    - Inner\n    [Guide][missing]",
+            "1. Outer\n   10. Middle\n       10. Inner\n       [Guide][missing]",
+        ):
+            with self.subTest(text=text):
+                self.assert_error(text, "missing link reference definition", "missing")
 
     def test_reference_label_preserves_inline_code(self):
         self.write("docs/guide.md", "# Guide")
@@ -338,11 +354,21 @@ class TestDocumentationReferences(unittest.TestCase):
         )
 
     def test_html_attributes_are_literal_except_link_targets(self):
-        self.write("docs/example.md", '<span title="[A][B]">Label</span>')
-        self.assertEqual([], documentation_errors(self.root, self.tracked))
-        for html_link in ('<a href="missing.md">Guide</a>', '<img src="missing.png">'):
+        for literal in (
+            '<span title="[A][B]">Label</span>',
+            '<span title="[Guide](missing.md)">Label</span>',
+            "<a title='href=\"missing.md\"'>Guide</a>",
+        ):
+            with self.subTest(html=literal):
+                self.write("docs/example.md", literal)
+                self.assertEqual([], documentation_errors(self.root, self.tracked))
+        for html_link, target in (
+            ('<a href="missing.md">Guide</a>', "missing.md"),
+            ('<a title="a > b" href="missing.md">Guide</a>', "missing.md"),
+            ('<img src="missing.png">', "missing.png"),
+        ):
             with self.subTest(html=html_link):
-                self.assert_error(html_link, "untracked link target", "missing.")
+                self.assert_error(html_link, "untracked link target", target)
 
     def test_issue_template_editor_comment_links_require_tracked_files(self):
         self.assert_error(
@@ -410,6 +436,12 @@ Literal syntax: \[Guide][escaped], `[Guide][inline]`, and a [single bracket labe
 10. Code in a list
 
         [Guide][indented-in-list]
+
+~~~markdown
+This fence ends the list.
+~~~
+
+    [Guide][indented-after-fence]
 
 `composer install`, `composer check:docs`, and `composer run-script --list`.
 
