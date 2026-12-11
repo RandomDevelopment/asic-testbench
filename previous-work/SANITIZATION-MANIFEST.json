@@ -14,13 +14,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/asic-rs-cleanup-artifact/scripts/asic_pool_update.py",
       "logical_source_path": "openclaw-vm111/asic-rs-cleanup-artifact/scripts/asic_pool_update.py",
       "source_sha256": "6dcf6af954374549d0a1f50ff1932fa0b183a869291a46682b17b95d19aa0daf",
-      "sanitized_sha256": "e2fda0f2b7287f0c34c7cd42f309b515dbf6c22d52c998179c9642782fa1a143",
+      "sanitized_sha256": "4c508d805be0ab777ef25b99afe95ed72682cf5d6127cf6a832aa6197613018d",
       "replacement_counts": {
         "pool_account": 3,
         "pool_url": 3,
         "private_ipv4": 1,
         "secret_assignment": 6,
-        "secret_list": 1
+        "secret_list": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -36,8 +37,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/asic-rs-cleanup-artifact/scripts/update-asic-rs-mcp.sh",
       "logical_source_path": "openclaw-vm111/asic-rs-cleanup-artifact/scripts/update-asic-rs-mcp.sh",
       "source_sha256": "3c2543615e2d78f5daae5808c4f21ca34aa9169aad8b96a264e6df88c24a2a8f",
-      "sanitized_sha256": "3c2543615e2d78f5daae5808c4f21ca34aa9169aad8b96a264e6df88c24a2a8f",
-      "replacement_counts": {}
+      "sanitized_sha256": "cf544eeea7690e691d88b74c287d37cba3661f09eca9fd8e2b486df9b17f9a2e",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "script",
@@ -60,8 +63,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/current-skills/asic-rs/scripts/update-asic-rs-mcp.sh",
       "logical_source_path": "openclaw-vm111/current-skills/asic-rs/scripts/update-asic-rs-mcp.sh",
       "source_sha256": "3c2543615e2d78f5daae5808c4f21ca34aa9169aad8b96a264e6df88c24a2a8f",
-      "sanitized_sha256": "3c2543615e2d78f5daae5808c4f21ca34aa9169aad8b96a264e6df88c24a2a8f",
-      "replacement_counts": {}
+      "sanitized_sha256": "cf544eeea7690e691d88b74c287d37cba3661f09eca9fd8e2b486df9b17f9a2e",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "script",
@@ -96,10 +101,11 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/current-skills/windows11games-game-control/scripts/windows11games_game_control.sh",
       "logical_source_path": "openclaw-vm111/current-skills/windows11games-game-control/scripts/windows11games_game_control.sh",
       "source_sha256": "a7775a25f42630bbdd8ac61cf38ae250377419667f06b006f1cce62c4c64ab58",
-      "sanitized_sha256": "ef0e54033111a18180b322660a6116dccdcfcb5f8f941969752bc4670b6706c7",
+      "sanitized_sha256": "5c3048a170fa8acbe2e0d9ad74e989348a78194147efb13509cf967f6624ea3c",
       "replacement_counts": {
         "email": 1,
-        "secret_assignment": 2
+        "secret_assignment": 2,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -107,8 +113,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/asic-rs-20260712-30e7a80751/scripts/update-asic-rs-mcp.sh",
       "logical_source_path": "openclaw-vm111/skill-workshop-proposals/asic-rs-20260712-30e7a80751/scripts/update-asic-rs-mcp.sh",
       "source_sha256": "3c2543615e2d78f5daae5808c4f21ca34aa9169aad8b96a264e6df88c24a2a8f",
-      "sanitized_sha256": "3c2543615e2d78f5daae5808c4f21ca34aa9169aad8b96a264e6df88c24a2a8f",
-      "replacement_counts": {}
+      "sanitized_sha256": "cf544eeea7690e691d88b74c287d37cba3661f09eca9fd8e2b486df9b17f9a2e",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "script",
@@ -159,7 +167,7 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/easy_miner_test.sh",
       "logical_source_path": "openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/easy_miner_test.sh",
       "source_sha256": "b58f452de40b2f7e654ff5c69bc0bc4e81cd16ed7e4f092bf43519a2703e43bf",
-      "sanitized_sha256": "0166371587a363f15beb66a08c918376843bfab37a5f41be9a66c63735540b54",
+      "sanitized_sha256": "0f3be72ccc8694065968bb5a801f787df97c12483e124e548cafcb6bd7b25540",
       "replacement_counts": {
         "email": 1,
         "identity_assignment": 2,
@@ -167,7 +175,8 @@
         "phone": 1,
         "printer": 2,
         "private_ipv4": 5,
-        "secret_assignment": 1
+        "secret_assignment": 1,
+        "release_scan_user_path": 5
       }
     },
     {
@@ -175,12 +184,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/enforce_megaminer_vnish.ps1",
       "logical_source_path": "openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/enforce_megaminer_vnish.ps1",
       "source_sha256": "273f7a11163acb084fabf171aaf8bf339ba03a1d016821c7c58f3d5ef2d2ef7d",
-      "sanitized_sha256": "a22cf6e7f849af95db2642b2d40202ef738dd1bfb7a8a501ad681682ae085de7",
+      "sanitized_sha256": "9673921c4473ae5a045adb9cb0539d73e00ebe952971852e0c82318138598b86",
       "replacement_counts": {
         "identity_assignment": 1,
         "mac": 1,
         "private_ipv4": 2,
-        "secret_assignment": 8
+        "secret_assignment": 8,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -188,9 +198,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/finalize_easy_miner_reports.py",
       "logical_source_path": "openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/finalize_easy_miner_reports.py",
       "source_sha256": "c8bc80d221f828f9119863f7aee769e90e2983ca888f56afe3b79ce5288272e8",
-      "sanitized_sha256": "6a10fce2725bb97b0d22aab802a83a85d3612737105963d9721a0d849699cb7f",
+      "sanitized_sha256": "802a2554cc4478641ea9ee07e8eebb85e0c263375880e9f8d0f6753f71f612e0",
       "replacement_counts": {
-        "printer": 1
+        "printer": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -198,9 +209,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/hashcore_vnish_install.ps1",
       "logical_source_path": "openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/hashcore_vnish_install.ps1",
       "source_sha256": "09a9d71e15afa21ba9c1a2bba61dd0d0c3c2616bfb4f5066fde39668ace68d30",
-      "sanitized_sha256": "7170bc9f9c54c10350218a5cbe2ca15838d033cdd5fe33436e2cc3aadfc5e84b",
+      "sanitized_sha256": "8ee94655fe2f4e215155979ecd7780102318604f054e7aee2a249f4d27f5fabf",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -208,13 +220,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/invoke_megaminer_test_preparation.ps1",
       "logical_source_path": "openclaw-vm111/skill-workshop-proposals/miner-testing-20260813-24702e48ec/scripts/invoke_megaminer_test_preparation.ps1",
       "source_sha256": "758138d27840725a8cebbeb889207f140b958003619a23e24cf906c0df923231",
-      "sanitized_sha256": "1d836ac76c1c0aeca7b54c45ca764fff9bd599c3e2870c8c2ce009c24755dec6",
+      "sanitized_sha256": "9596544c58619124140e8cdaaabe3628b00a9a698d983114f7e4a9c9b2a8e141",
       "replacement_counts": {
         "identity_assignment": 1,
         "mac_key": 1,
         "phone": 1,
         "private_ipv4": 1,
-        "secret_assignment": 3
+        "secret_assignment": 3,
+        "release_scan_user_path": 5
       }
     },
     {
@@ -274,10 +287,11 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/skill-workshop-proposals/windows11games-game-control-20260628-a6c522f314/scripts/windows11games_game_control.sh",
       "logical_source_path": "openclaw-vm111/skill-workshop-proposals/windows11games-game-control-20260628-a6c522f314/scripts/windows11games_game_control.sh",
       "source_sha256": "a7775a25f42630bbdd8ac61cf38ae250377419667f06b006f1cce62c4c64ab58",
-      "sanitized_sha256": "ef0e54033111a18180b322660a6116dccdcfcb5f8f941969752bc4670b6706c7",
+      "sanitized_sha256": "5c3048a170fa8acbe2e0d9ad74e989348a78194147efb13509cf967f6624ea3c",
       "replacement_counts": {
         "email": 1,
-        "secret_assignment": 2
+        "secret_assignment": 2,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -285,13 +299,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/0200000099a3/runs/20260808-2230/insert_report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/0200000099a3/runs/20260808-2230/insert_report.py",
       "source_sha256": "4cfdf22c80a3e51066cf405e88b0860f486a20becb9852bcded3c916a27dbd52",
-      "sanitized_sha256": "cf4348cb903a6a4fd1db842687a940647a66ce34512c5d0c36373bb50cae7cf0",
+      "sanitized_sha256": "49f7c9b9b7d1472e45a3eed632fadf6042ea005ee13450bf47453a3c5ec1c4a0",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "phone": 3,
         "printer": 2,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -299,13 +314,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/0200000099a3/runs/20260809-1133-insert-failed-report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/0200000099a3/runs/20260809-1133-insert-failed-report.py",
       "source_sha256": "d96c82a736ca9562d16e81042d043662345a41b014607c68a5263fb5de37ca64",
-      "sanitized_sha256": "268752789ca525ef3427f6510acced16a85941e8feb71caf6b3c644c6c43c7e5",
+      "sanitized_sha256": "1e00c2d7868a85af7c257f8c8c738a4835bc6f8b04c26b78ba9dbd05b8e1ccec",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "phone": 3,
         "printer": 1,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -313,12 +329,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/020000000c57/runs/20260809-1151-insert-failed-report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/020000000c57/runs/20260809-1151-insert-failed-report.py",
       "source_sha256": "ec48ccd4464f62977f8ec16e423fd4e104d2dc049f59a6bbcd92a7596d895b58",
-      "sanitized_sha256": "2e10eed6658a0f74f8f201ecf02a252ddc6ca0786797fdc90c84e16887d4032a",
+      "sanitized_sha256": "5fb6befa4530ad22cfb76eab0f3d3ac934f6ce86c13f27c9929d4ba28e9750e8",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "printer": 1,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -326,13 +343,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/0200000088e6/runs/20260808-1927/insert_report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/0200000088e6/runs/20260808-1927/insert_report.py",
       "source_sha256": "621b29c5f0dd0f6c59d572a3e0e86b8bf2c20918d32187c3f0e0c06107f19db2",
-      "sanitized_sha256": "bf1ac50caaffea00436dd699a04f9ebbc4a19f0bc8d47b14ae9201b42e9d06b1",
+      "sanitized_sha256": "d8db9cf46754d707214aa94488fd7b85d9cf4d9cc8af4bafbe2117887a03353d",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "phone": 3,
         "printer": 2,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -340,13 +358,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/0200000088e6/runs/20260808-1927/insert_report_corrected.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/0200000088e6/runs/20260808-1927/insert_report_corrected.py",
       "source_sha256": "61249d7fca620f70a170a1d0512dc8bbd090a3970cf60159bd05f74dffc96580",
-      "sanitized_sha256": "f1a2350da94b038abccc2e9dbc237eed953c8463ecbf7240695381d994043126",
+      "sanitized_sha256": "aff41d733119ad1ded9710c5cff6cdc9784239150fff6d3fd09d2d366c06444d",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "phone": 3,
         "printer": 2,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -354,12 +373,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/02000000334f/runs/20260802-2023/insert_report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/02000000334f/runs/20260802-2023/insert_report.py",
       "source_sha256": "741c1e090f80c48e9567fba7a8c17d63d57949c66272c795685e6564093efcda",
-      "sanitized_sha256": "0aedb210fe98deaca5ad0a06f90a6702e086bc98c1b748970e04b94f4285af7b",
+      "sanitized_sha256": "470dd7b9d62e367c73f23832b81f38be37cb39ba997bac2cf7ca17418ee03f23",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "printer": 1,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -367,9 +387,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/02000000334f/runs/20260802-2023/update_print_job.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/02000000334f/runs/20260802-2023/update_print_job.py",
       "source_sha256": "39016566e81c74116754ffa51551b3eb84e41d255b1cec8951aef0d8c339872f",
-      "sanitized_sha256": "80f41d9e96a9384a4f585f93b18d1415ebef4eca80d174de583288a6c93fa26a",
+      "sanitized_sha256": "0ae378259e5ea8fae6587d5879d430dbe21db952cdc152a1e7030adbc6204ba2",
       "replacement_counts": {
-        "printer": 1
+        "printer": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -377,12 +398,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/020000006f9b/runs/20260714-201718/insert_report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/020000006f9b/runs/20260714-201718/insert_report.py",
       "source_sha256": "c5a052c3421a00e0262506e30b28d15c077ee321006ad28127a08c526aae77c2",
-      "sanitized_sha256": "bfabc4c64d2f01b89397a3b0cc3c85fa80b266a5cf4e75146f3bd9b763250149",
+      "sanitized_sha256": "ba2e5ab9392464cc9424175a9f2e0a45d0cdcefad1d6faa550d255c76579ba43",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "printer": 1,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -390,9 +412,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/020000006f9b/runs/20260714-201718/update_print_job.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/020000006f9b/runs/20260714-201718/update_print_job.py",
       "source_sha256": "bb28e80e3a4c23f88c125a1cab77e4806dfde379b52761f046fe433a0c803eb8",
-      "sanitized_sha256": "e95a916f4f75ea2d636aeeee3e129f3d6bcdb2769065d289951502757e17e11b",
+      "sanitized_sha256": "6736b68e7f5c073315ab11cbe1bbc2e83079aaace523f06e5b9f6581a1874258",
       "replacement_counts": {
-        "printer": 1
+        "printer": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -400,12 +423,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/02000000af78/runs/20260802-1818/insert_report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/02000000af78/runs/20260802-1818/insert_report.py",
       "source_sha256": "5faf69b5ee0cf657e7431acab3f3f933e0d8426b657bfcbf4b9b998c8b5ae6a3",
-      "sanitized_sha256": "ea1a4dc015fd6c3a96c87ae77fa628534c82d2c74d71d51b72dfa7c0a8757f51",
+      "sanitized_sha256": "5092ac5817d67cea85407cb556fedbc5a338ed8e100e5899ace499b583dba038",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "printer": 1,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -413,9 +437,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/02000000af78/runs/20260802-1818/update_print_job.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/02000000af78/runs/20260802-1818/update_print_job.py",
       "source_sha256": "21bb9bc39e739aa05027932414a5ab29a692b9837e106a2d1fa26487d13d9783",
-      "sanitized_sha256": "1903c08b45940267e5f408953e162b62512abac6cbbcd2f3960e92b5007bf6da",
+      "sanitized_sha256": "539b81fba26cd1f192d6eea7ce0c825fe815f11fde3a209cd2afd7922d86df6e",
       "replacement_counts": {
-        "printer": 1
+        "printer": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -423,12 +448,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/020000009cd2/runs/20260802-1654/insert_report.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/020000009cd2/runs/20260802-1654/insert_report.py",
       "source_sha256": "2fcc21e8574b0a2901fc823aa7cf88e3ef0725f21f9acbe90cf50d0748ca5498",
-      "sanitized_sha256": "bd180d33d91e5ef1b4bf75876416c0cd71b5c6421d5b083b6e8262a50e2e497e",
+      "sanitized_sha256": "5f27f5cec9e6f89d0db6d1ea5496f57ae3640506faec1a5fe7ffdaabb2b58205",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "printer": 1,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -436,9 +462,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/020000009cd2/runs/20260802-1654/update_print_job.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/020000009cd2/runs/20260802-1654/update_print_job.py",
       "source_sha256": "42de7ecd87990d00fd35cc11da2c4c0f91c07ce1d1329373715b38695d3fafc8",
-      "sanitized_sha256": "a1f3da2263a9a7739d5f4cf702be46c68f7f191a14849171047f7acc295e9e54",
+      "sanitized_sha256": "c496699f259b3c96cad9d7d498f893e8fca81837c3c3b94b924fd8043bcd7d52",
       "replacement_counts": {
-        "printer": 1
+        "printer": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -446,12 +473,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/index_20260811_1644_corrected_reports.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/index_20260811_1644_corrected_reports.py",
       "source_sha256": "95ed27b71e588071366b3a52aa95fab678fba712df783757f95ac2b0ed69e0e8",
-      "sanitized_sha256": "9b340128927c588084cf1bf8940193a87ccca65ef2064fb2c860e9b4fb64a999",
+      "sanitized_sha256": "190ed35c61d8fa7483de28f1def3290995598df522b6fb90cab4590dfb607d3f",
       "replacement_counts": {
         "mac": 2,
         "mac_key": 4,
         "printer": 3,
-        "private_ipv4": 2
+        "private_ipv4": 2,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -459,12 +487,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/index_20260811_1656_final_printouts.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/index_20260811_1656_final_printouts.py",
       "source_sha256": "19f060aa9a788b25faf48cbb34e5724d3f35d225704b85ad2a389d178fac20e2",
-      "sanitized_sha256": "7ea08ab33894a6b1703d7b47e6d4c91414a747cb7e9061e56566bff41f9dafc8",
+      "sanitized_sha256": "b381bb79dda1b7f20efd15633352471949fc05ce6535cde8c0407caeedbbfc8e",
       "replacement_counts": {
         "mac": 2,
         "mac_key": 4,
         "printer": 3,
-        "private_ipv4": 2
+        "private_ipv4": 2,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -472,12 +501,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/index_20260814_1251_hashboard_labels.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/index_20260814_1251_hashboard_labels.py",
       "source_sha256": "b072ea6c082c6c6c3bdb2bb71dc837781c1a2eabd8f1e6e7e076580a7345cab8",
-      "sanitized_sha256": "31b96226ab2a1b5f53e5756059a71e5ea22fd82c5f93d67fc5279a3701648832",
+      "sanitized_sha256": "27b9d68e57bae8c3c0669ef76c62f6a3e4917f83f536949cda8dca676f85c5eb",
       "replacement_counts": {
         "mac": 2,
         "mac_key": 4,
         "printer": 1,
-        "private_ipv4": 4
+        "private_ipv4": 4,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -485,12 +515,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/state-scripts/miner-reports/runtime-retest-20260812/index_80.py",
       "logical_source_path": "openclaw-vm111/state-scripts/miner-reports/runtime-retest-20260812/index_80.py",
       "source_sha256": "7fb589c501fbe0ce3ceba35270fdfcb7a5f01bb53aa7d087786c13c7eca4a364",
-      "sanitized_sha256": "74d2c7ca23edc4ba6412cf782e478054844e9ac80fd7679608fee74fd8022ee6",
+      "sanitized_sha256": "44645130cd86f01a7a9cf14b682550e1f0d7af8828b834b1fdaadab4657dcadd",
       "replacement_counts": {
         "mac": 1,
         "mac_key": 3,
         "printer": 2,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -498,9 +529,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/asic_rs_single_miner_json.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/asic_rs_single_miner_json.py",
       "source_sha256": "757572cc1e5d1f12ba381edaf87dc0eef04a43ae4c61771a08dc145c07d51db5",
-      "sanitized_sha256": "0d74c14ed98d60552e9bd2745f50b1090fe234a35727df5b83995524ff26cf1c",
+      "sanitized_sha256": "4fec6fa43d1e604127b7515dbfeaafc4a67b7ac513e83a1f143f346a8f9a3774",
       "replacement_counts": {
-        "private_ipv4": 2
+        "private_ipv4": 2,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -524,7 +556,7 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/easy_miner_test.sh",
       "logical_source_path": "openclaw-vm111/workspace-scripts/easy_miner_test.sh",
       "source_sha256": "9298b3a8d99910a6775c3addf1971e2b77d6f29e59bf452f0d894f8c6f01b0ef",
-      "sanitized_sha256": "3659c2b9f1c1819c05af9aca8e78a45c194672b330e84eb3770d1f4327fa0ecb",
+      "sanitized_sha256": "7f0ca59f24d1ac05732c4e243377fac768efac4e5fc4486addf7f7131b185a11",
       "replacement_counts": {
         "email": 1,
         "identity_assignment": 11,
@@ -532,7 +564,8 @@
         "phone": 1,
         "printer": 2,
         "private_ipv4": 5,
-        "secret_assignment": 5
+        "secret_assignment": 5,
+        "release_scan_user_path": 6
       }
     },
     {
@@ -540,10 +573,11 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/easy_miner_test_launcher.sh",
       "logical_source_path": "openclaw-vm111/workspace-scripts/easy_miner_test_launcher.sh",
       "source_sha256": "e918a9ea20ebf90e15c82ca7b560c76cb14a1573f3bb4d3032a519ac5258b2bd",
-      "sanitized_sha256": "40adf5bc60bcfd9d91ee037ce32849966ec0b0e7a4993e33eecba65f408ecf1b",
+      "sanitized_sha256": "d9b1cb165be61c4a44ca3a8b4d68322793faf169c3cdaa1200af8d890fc7ab87",
       "replacement_counts": {
         "mac_key": 1,
-        "uuid": 1
+        "uuid": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -551,12 +585,13 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/enforce_megaminer_vnish.ps1",
       "logical_source_path": "openclaw-vm111/workspace-scripts/enforce_megaminer_vnish.ps1",
       "source_sha256": "66eb78390a351815cd6479d88ab88e08a2e1604f6e0cbe2c181bae393863ac0b",
-      "sanitized_sha256": "2becd9bc46c30719d0fdcae963d50817a27853eb4d3241769afeed8a9d0ed048",
+      "sanitized_sha256": "72c1cab3740aa118b05541f8ffc7a2f04dd7fd8ba03c9e63410a55264ff624a9",
       "replacement_counts": {
         "identity_assignment": 1,
         "mac": 1,
         "private_ipv4": 2,
-        "secret_assignment": 8
+        "secret_assignment": 8,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -564,9 +599,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/finalize_easy_miner_reports.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/finalize_easy_miner_reports.py",
       "source_sha256": "f8a0f9fb16190ab2774ac769fb5a2e74a0fa6837b0418b2a77373555599f45e2",
-      "sanitized_sha256": "8f56e4da15c5bc856fd9b69e962c8ae5439f8895e78bc6d56c639e24bdafb530",
+      "sanitized_sha256": "2798015ab8ad0b1a9ac682655e3b6cb7786bda321db52191f4c96928798be454",
       "replacement_counts": {
-        "printer": 1
+        "printer": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -574,9 +610,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/hashcore_vnish_install.ps1",
       "logical_source_path": "openclaw-vm111/workspace-scripts/hashcore_vnish_install.ps1",
       "source_sha256": "09a9d71e15afa21ba9c1a2bba61dd0d0c3c2616bfb4f5066fde39668ace68d30",
-      "sanitized_sha256": "7170bc9f9c54c10350218a5cbe2ca15838d033cdd5fe33436e2cc3aadfc5e84b",
+      "sanitized_sha256": "8ee94655fe2f4e215155979ecd7780102318604f054e7aee2a249f4d27f5fabf",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -592,13 +629,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/invoke_megaminer_test_preparation.ps1",
       "logical_source_path": "openclaw-vm111/workspace-scripts/invoke_megaminer_test_preparation.ps1",
       "source_sha256": "c782b395a6b03d3cb2f2607ad2452504694c3a5fba1411662e44847778a769b1",
-      "sanitized_sha256": "f297e4d519dbda201a7db57a6ae606abf4609eb0faf299d51c607799aced9c87",
+      "sanitized_sha256": "34159d478390b0c17ef1891dbb60855eba7fdb558eb16e590d9077c5cb131f60",
       "replacement_counts": {
         "identity_assignment": 1,
         "mac_key": 1,
         "phone": 1,
         "private_ipv4": 3,
-        "secret_assignment": 3
+        "secret_assignment": 3,
+        "release_scan_user_path": 5
       }
     },
     {
@@ -606,11 +644,12 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/manual_windows_ps_launcher_lib.sh",
       "logical_source_path": "openclaw-vm111/workspace-scripts/manual_windows_ps_launcher_lib.sh",
       "source_sha256": "7176c4ac84007ffce4888e67482017e165478feb309ae7975fa8f0a96efc29a1",
-      "sanitized_sha256": "8e256e04f71ba91df76132b58596df773daef010c55479a53306e3fde46d393d",
+      "sanitized_sha256": "a3f82f9b1e2cad7e1dbdab47b6763b21e2346bd0972652950da0e187fffc6d14",
       "replacement_counts": {
         "email": 1,
         "identity_assignment": 4,
-        "secret_assignment": 3
+        "secret_assignment": 3,
+        "release_scan_user_path": 5
       }
     },
     {
@@ -626,9 +665,10 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/megaminer_monitor.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/megaminer_monitor.py",
       "source_sha256": "f13194ef6835021e01e0361303a6e773dbc40db9675aae94df6c8738cccdf9bf",
-      "sanitized_sha256": "62c022dcce0263e6ab13b7db8ee8d38fb05f34c70bd3801365d4cf4388fe4d4f",
+      "sanitized_sha256": "2bd973864b87c8734a95225ed43fa2304c9812512477324012785b5b97f53c15",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -692,7 +732,7 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/run_s21_65_full30.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/run_s21_65_full30.py",
       "source_sha256": "492608dd83d56553fd195be482ed6ec6b55cacf544ac9e47465d3c12885fe830",
-      "sanitized_sha256": "1f4d3aecd7dee12063a0d1ae5fcda4931f34997669d1c59d24bff7ee7fc6bef8",
+      "sanitized_sha256": "3dbddc272e2d0dd3ee68a619a992401013cc3513bb8d01ed1c352e0f2cef2e26",
       "replacement_counts": {
         "identity_assignment": 2,
         "mac": 1,
@@ -700,7 +740,8 @@
         "phone": 1,
         "printer": 1,
         "private_ipv4": 4,
-        "secret_assignment": 1
+        "secret_assignment": 1,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -708,13 +749,14 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/run_s21_73_full30.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/run_s21_73_full30.py",
       "source_sha256": "4e17af3bb80d584586396bc75034589fae38ae9f3b58329943f54f9268705cac",
-      "sanitized_sha256": "de5fea9277d68d41cf43815eb56ed3dc82b9eaca360b9685e4300bbf5df0be6e",
+      "sanitized_sha256": "06df80bdeb72218b167b1319455c27f00a68bfd2261331c43176fb2f8444f90d",
       "replacement_counts": {
         "identity_assignment": 2,
         "mac": 1,
         "mac_key": 1,
         "printer": 1,
-        "private_ipv4": 4
+        "private_ipv4": 4,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -765,7 +807,7 @@
       "path": "previous-work/scripts/full-sanitized/openclaw-vm111/workspace-scripts/watch_s21_195t_vnish.py",
       "logical_source_path": "openclaw-vm111/workspace-scripts/watch_s21_195t_vnish.py",
       "source_sha256": "ce1eb0dd804b4dc1c3fd6c38072a63c4ebbe87906ebb935bc05dc3359cb2198b",
-      "sanitized_sha256": "255ce5bb4f4a59cbf2e011956a4e7fecb6ac3ff7b9c89675b13429e42d4202d1",
+      "sanitized_sha256": "b98eb4263e6ba841187835196750b2b39ce2a2905923a137096b1c1e6ac09aae",
       "replacement_counts": {
         "identity_assignment": 2,
         "mac": 1,
@@ -774,7 +816,8 @@
         "pool_host": 3,
         "printer": 1,
         "private_ipv4": 2,
-        "secret_assignment": 1
+        "secret_assignment": 1,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -930,12 +973,13 @@
       "path": "previous-work/scripts/full-sanitized/windows11games-vm108/current/Enforce-MegaMiner-VNish.ps1",
       "logical_source_path": "windows11games-vm108/current/Enforce-MegaMiner-VNish.ps1",
       "source_sha256": "66eb78390a351815cd6479d88ab88e08a2e1604f6e0cbe2c181bae393863ac0b",
-      "sanitized_sha256": "2becd9bc46c30719d0fdcae963d50817a27853eb4d3241769afeed8a9d0ed048",
+      "sanitized_sha256": "72c1cab3740aa118b05541f8ffc7a2f04dd7fd8ba03c9e63410a55264ff624a9",
       "replacement_counts": {
         "identity_assignment": 1,
         "mac": 1,
         "private_ipv4": 2,
-        "secret_assignment": 8
+        "secret_assignment": 8,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -943,13 +987,14 @@
       "path": "previous-work/scripts/full-sanitized/windows11games-vm108/current/Invoke-MegaMiner-Test-Preparation.ps1",
       "logical_source_path": "windows11games-vm108/current/Invoke-MegaMiner-Test-Preparation.ps1",
       "source_sha256": "c782b395a6b03d3cb2f2607ad2452504694c3a5fba1411662e44847778a769b1",
-      "sanitized_sha256": "f297e4d519dbda201a7db57a6ae606abf4609eb0faf299d51c607799aced9c87",
+      "sanitized_sha256": "34159d478390b0c17ef1891dbb60855eba7fdb558eb16e590d9077c5cb131f60",
       "replacement_counts": {
         "identity_assignment": 1,
         "mac_key": 1,
         "phone": 1,
         "private_ipv4": 3,
-        "secret_assignment": 3
+        "secret_assignment": 3,
+        "release_scan_user_path": 5
       }
     },
     {
@@ -972,9 +1017,10 @@
       "path": "previous-work/scripts/full-sanitized/windows11games-vm108/current/hashcore_vnish_install.ps1",
       "logical_source_path": "windows11games-vm108/current/hashcore_vnish_install.ps1",
       "source_sha256": "c91de9656691fbb660afeb99524d825c53f5f464dbec48c8354aa427962be957",
-      "sanitized_sha256": "78988de3fcf97abbf9cb27ab7a9447201d8ccc3876ac94d7039aa733af646c44",
+      "sanitized_sha256": "2c131b143c6b047ae01bae8ae5c597fbc46935af29579bde9fbedee2b59ea6c4",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -998,28 +1044,33 @@
       "path": "previous-work/skills/history/full-sanitized/source-snapshots/openclaw-vm111/asic-rs-cleanup-artifact/SKILL.md",
       "logical_source_path": "openclaw-vm111/asic-rs-cleanup-artifact/SKILL.md",
       "source_sha256": "7f83f348d7fb7f380261bca1a01e795cd786e97202834eb23686ce42ef8752c3",
-      "sanitized_sha256": "7f83f348d7fb7f380261bca1a01e795cd786e97202834eb23686ce42ef8752c3",
-      "replacement_counts": {}
+      "sanitized_sha256": "67fe952fe2f05740e83641f2f300846371d95cede3ac1c4dca843f3345b0a5e4",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "skill_snapshot",
       "path": "previous-work/skills/history/full-sanitized/source-snapshots/openclaw-vm111/current-skills/asic-rs/SKILL.md",
       "logical_source_path": "openclaw-vm111/current-skills/asic-rs/SKILL.md",
       "source_sha256": "7f83f348d7fb7f380261bca1a01e795cd786e97202834eb23686ce42ef8752c3",
-      "sanitized_sha256": "7f83f348d7fb7f380261bca1a01e795cd786e97202834eb23686ce42ef8752c3",
-      "replacement_counts": {}
+      "sanitized_sha256": "67fe952fe2f05740e83641f2f300846371d95cede3ac1c4dca843f3345b0a5e4",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "skill_snapshot",
       "path": "previous-work/skills/history/full-sanitized/source-snapshots/openclaw-vm111/current-skills/miner-testing/SKILL.md",
       "logical_source_path": "openclaw-vm111/current-skills/miner-testing/SKILL.md",
       "source_sha256": "a693d72cff8adeceea9843050096eaa3c4eb6cdd66112c3955661edf8252190e",
-      "sanitized_sha256": "a2a40c48172a49b9c66819faa895a93998b7620b64ae79f94d65f8760efdff1c",
+      "sanitized_sha256": "a461663519740bc269b74bcef2804d7aa448131934f96b7706a2e754a980b888",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1027,9 +1078,10 @@
       "path": "previous-work/skills/history/full-sanitized/source-snapshots/openclaw-vm111/current-skills/windows11games-game-control/SKILL.md",
       "logical_source_path": "openclaw-vm111/current-skills/windows11games-game-control/SKILL.md",
       "source_sha256": "6f460a9738e823248c1edcce1d882117c5d9954ca90221e87eb865327596fd57",
-      "sanitized_sha256": "2cf4bb0556b370a5b68c88d685c874e6c3a53960ae60cf1f6aa0ddb5bdc4ef97",
+      "sanitized_sha256": "d71e15e3f0730b896cfe4bc8fbcf9c6f3197aa2bbff897d5cd94bbbf73e74acc",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1045,12 +1097,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/asic-rs-20260608-260a29f257/PREVIOUS.md",
       "logical_source_path": "asic-rs-20260608-260a29f257/rollback.previousContent",
       "source_sha256": "69d3f5aaa0a06f8bfc0f6bf2b680fa8ae24996cc3fb748263accf75cbda48f98",
-      "sanitized_sha256": "de13dd9796a78107f14b7e5b0ec6d1b4153ba47a7512ef1df3a18e70fb7f9670",
+      "sanitized_sha256": "446da844b484dc7870003f734ff4455f5163a2146e96228b0be4e6ecb50a721f",
       "replacement_counts": {
         "phone": 1,
         "pool_account": 3,
         "pool_url": 3,
-        "private_ipv4": 2
+        "private_ipv4": 2,
+        "release_scan_user_path": 8
       }
     },
     {
@@ -1208,8 +1261,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/asic-rs-20260712-30e7a80751/PROPOSAL.md",
       "logical_source_path": "asic-rs-20260712-30e7a80751/PROPOSAL.md",
       "source_sha256": "3778b0346e5aea3a60bf81c698e1dcc8823905d04cbb461f8459339e96b11c12",
-      "sanitized_sha256": "699840b039c4320d82a7595c9c1e5383b21bbb69071a0e970d4c88272294be37",
-      "replacement_counts": {}
+      "sanitized_sha256": "5d41930f2f65306843ad27f50d41a7c54eda04aa3995c7da119f4e52c95a09b5",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "skill_previous_version",
@@ -1224,10 +1279,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260710-5ba5defa46/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260710-5ba5defa46/PROPOSAL.md",
       "source_sha256": "586e7068a71ad3da7aef3e99515edd5c428eba8a902c5fd1bc3a1dab2b4804b6",
-      "sanitized_sha256": "21f9981ad817137eb09845ffe2fb96d799c23216be0379778e919bbe44e78c0b",
+      "sanitized_sha256": "ae38eb507d227fa23ae0344dded5afff89ee8328d200f6b6ba2db528dfe815b8",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1235,10 +1291,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260710-8d0c532a80/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260710-8d0c532a80/PROPOSAL.md",
       "source_sha256": "9f3ee3d5e19f7f180b660b2b7798197e9d1354efc52ec55c06a9ada1574ca629",
-      "sanitized_sha256": "25d5c73278d54cb0819d08f4a0545b17c3b9af986b86781dbb8b6b5a6fa09ddb",
+      "sanitized_sha256": "42c6c5b440657126a760e3ba0c1c7716ce19f3ef674607accf8e4996a33d14c6",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1246,10 +1303,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260710-8d0c532a80/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260710-8d0c532a80/rollback.previousContent",
       "source_sha256": "396f6617ca29b0988841b82e04ab15b878798a91972ec0e5d9febceca584a2cf",
-      "sanitized_sha256": "9446cd1ca4eca9410266a32c7022543e6f952a99b4ceaeba5a413e6737f07b7e",
+      "sanitized_sha256": "7909806e00c2fef5c49d26c546d822067e854c00e3ad42abe797015181660982",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1257,10 +1315,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260710-d4c25ca83c/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260710-d4c25ca83c/PROPOSAL.md",
       "source_sha256": "e2b915366c9f29e1de6cab30fb6d099d780f9a7305063b05e53337722f4c7904",
-      "sanitized_sha256": "24afc08982263828fe06f649033a842cb6c37f531fee1cc1825341ef54024c2c",
+      "sanitized_sha256": "cc2353db4b1272f624e42ab8086371361490aa77fbbb64a07262dedb5f1a64ab",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1268,10 +1327,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260710-d4c25ca83c/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260710-d4c25ca83c/rollback.previousContent",
       "source_sha256": "9bf7c766b38ba585650502ccd63a844811719b9d302e1e8ff7c1fd00d736551a",
-      "sanitized_sha256": "6b28d827aea255c0317875c6c4491fd352238bea11d024646148242dbac49c17",
+      "sanitized_sha256": "5419ec60e6ce47ac10f850e37b3fcb857caef0f703c2653c858471211f16fb44",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1279,10 +1339,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260710-ebe6dea183/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260710-ebe6dea183/PROPOSAL.md",
       "source_sha256": "5251ddbc25fd30513e3c11a9207e18f130c33833be267dd7132e9b9d7b94df69",
-      "sanitized_sha256": "f36d414dd4f5db4441f5d07a0466fa2a387f1ae645c61e4206e31ada1ca03983",
+      "sanitized_sha256": "dfabafef2913bd72b7e42882713b3d662848830c362cb7c8c8ccbc5bf015b397",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1290,10 +1351,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260710-ebe6dea183/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260710-ebe6dea183/rollback.previousContent",
       "source_sha256": "b869cc48613e758fffbc1234eb6b245052bd5876bb5c858be38f69037cef5b85",
-      "sanitized_sha256": "1a02aee9f41d4b3b916a6ab09a6d5ed26a1c797f288b55278231e1f8c4726a97",
+      "sanitized_sha256": "f8830fb58c7ec009b81371732e94cdd5920e44e06663fb12483f6edb10767608",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1301,10 +1363,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260711-2b57ab9ad2/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260711-2b57ab9ad2/PROPOSAL.md",
       "source_sha256": "27274e545350d492211414089f5236122339038bad65d3ecacadf739570a23d0",
-      "sanitized_sha256": "0f77cc3247487382df1de17c42026b369f656aca3a6dc04e2dec4eb54f4fa4e5",
+      "sanitized_sha256": "2f61b31315ed433204e342625aa81b7107d825e7473fc2cff86164fb0f54633a",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1312,10 +1375,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260711-2b57ab9ad2/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260711-2b57ab9ad2/rollback.previousContent",
       "source_sha256": "642dd07912c4d7222b30133cb876a7c1327c3ba5302b28973e51fe488f1c01c4",
-      "sanitized_sha256": "32915cbeb18e668a0d9514a35d1b8006a59962fc1c99907593d88c7e56a10cc1",
+      "sanitized_sha256": "99bed209edc070dc97874931ab8356a3f3614ca0da9bbfbcb92702bfc86be8b2",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1331,10 +1395,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260711-512d53da6d/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260711-512d53da6d/PROPOSAL.md",
       "source_sha256": "ef51b80b686b446644a3ea60980a71b13aded7e0e9094e887404a03675cc68dd",
-      "sanitized_sha256": "e8aee52317acbc06167b1bbd2168b1f2780447e2300dfdb6407bd285204d2e41",
+      "sanitized_sha256": "8439eee0ad55973bb0c9a53554958fde8b7906680671bf0713e395e13a81756c",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1350,10 +1415,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260711-67a6b2d6b6/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260711-67a6b2d6b6/rollback.previousContent",
       "source_sha256": "188e8881468fe503f294a0e0d0bda587401a4254f63ea5f405bf23a54a77500d",
-      "sanitized_sha256": "39c2a4e38296cbcc65e4c0599778da74c41d02c20e7dad6293f20208d410efdf",
+      "sanitized_sha256": "c82304fe07d49b28319da50eee80b0d9f149b9cfaf6c4e3e17c76d3881e23306",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1435,10 +1501,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260714-29482116aa/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260714-29482116aa/PROPOSAL.md",
       "source_sha256": "c86d4b198eba71098792b33459779b0efad7bdb7b0bfe6bdbd043e768062bbd6",
-      "sanitized_sha256": "a329bef9034755183566cab7c9415d43f4faf0cdf088429db80904120d4015fb",
+      "sanitized_sha256": "37fd7b96549e3580fb10071667d98e46a6980ed49a33aa5ad816d8b4d2cbf34f",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -1462,10 +1529,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260714-4edd435c0e/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260714-4edd435c0e/rollback.previousContent",
       "source_sha256": "ce17c71798ab9caafc5b727f474a0aa57df638da5b3c0b536a9f68727e0d4ca0",
-      "sanitized_sha256": "f5e3f208d3be103069c87f2684060a16748a8af6fabdb7db6849eefd2c2b8729",
+      "sanitized_sha256": "db085210b7fd151a1576e8e1dd566a25434708b5ced89e9dc4a27b6a025932e2",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 2
       }
     },
     {
@@ -1473,10 +1541,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260714-ea5c0c610e/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260714-ea5c0c610e/PROPOSAL.md",
       "source_sha256": "075449d34c98bd7a4516b287d0491649746e7749154951eeb145749f142697a8",
-      "sanitized_sha256": "1e418c0cfd1811cee946ad82723230bb275d8614d6abd6aec058e25835612636",
+      "sanitized_sha256": "91fd461c5f981955924cfbd42f9beadf575b3c50a3fa4aacb98242938346863e",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -1484,10 +1553,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260809-66663d20af/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260809-66663d20af/PROPOSAL.md",
       "source_sha256": "2638bae7ceb8fc42b7f38eb3715ff2f4b3b2c61f6a51ed84d6b2089a875f1eb9",
-      "sanitized_sha256": "e50e2efdfdee352ef298e86f5800da65dd7204262bdf31cdfc75aa68ebfdec1a",
+      "sanitized_sha256": "efbfe7114cabe19a65fda3d4cf8274d2e6ff963e51de3a41c208cb5746de1560",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -1543,10 +1613,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260811-2703b0a7f2/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260811-2703b0a7f2/rollback.previousContent",
       "source_sha256": "7fe95b4e08dcb68c9cadc80d53f5cab4f40dfa3f7dc4618ffb69c36dad4cbe6b",
-      "sanitized_sha256": "8841bdcbe55c2f5ac0dbd70e800b964cb9d654efe2c5ec566f42a33a835a84de",
+      "sanitized_sha256": "0f8dcd9fa5bec174509c0da0226b6c9da14fa6926ad94f1eb2179dde4f0f0938",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -1570,10 +1641,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260812-1216d9f08b/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260812-1216d9f08b/PROPOSAL.md",
       "source_sha256": "c35b8e5e5483f671ace2f90680e09da0f4f10c91cae532e33d7aa35232402119",
-      "sanitized_sha256": "f2009a72405c5701b452fa8a3bbaca64a98fdf80afa249b54df576c39f9702e3",
+      "sanitized_sha256": "5a628ac4caed78d4e99d1fd55177ec9ca9b4f06fb84db9ee3a69ba6c93de387b",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 9
       }
     },
     {
@@ -1581,16 +1653,20 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260812-1216d9f08b/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260812-1216d9f08b/rollback.previousContent",
       "source_sha256": "8ad2325e0f51f9ca7b951ed842f73e05893c94f8db63566532eea8243be2f6b2",
-      "sanitized_sha256": "8ad2325e0f51f9ca7b951ed842f73e05893c94f8db63566532eea8243be2f6b2",
-      "replacement_counts": {}
+      "sanitized_sha256": "d6b59f6eff68735bebe8735435fa63da9e789cdfef8290e0c2b89fe7d841c2b2",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "skill_proposal",
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260812-f632b8eb43/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260812-f632b8eb43/PROPOSAL.md",
       "source_sha256": "27623754a47ea8d25cdd2b368e5d651933526db447a87a93cbe82d3a335e6400",
-      "sanitized_sha256": "27623754a47ea8d25cdd2b368e5d651933526db447a87a93cbe82d3a335e6400",
-      "replacement_counts": {}
+      "sanitized_sha256": "1201d32c2eeb426f17530f8ddbec3a240bb9d296b0ff2d2c730f3abe694c5b87",
+      "replacement_counts": {
+        "release_scan_user_path": 3
+      }
     },
     {
       "archive_class": "skill_previous_version",
@@ -1621,12 +1697,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260813-24702e48ec/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260813-24702e48ec/PROPOSAL.md",
       "source_sha256": "6653930dd2773e32a5d6624be71fa173040248ad51c5181590cb8dcff0a2af02",
-      "sanitized_sha256": "5b9e78f9d4f815a233afa44ed8acc330a6b72e0aad65b6a605f9144da7d29c96",
+      "sanitized_sha256": "f552c4a81b40c593f75c185e22b97f6cfe8654b9424c60fdd2f08412c7e9337d",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1634,12 +1711,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260813-6d065c96b7/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260813-6d065c96b7/PROPOSAL.md",
       "source_sha256": "14be0128123e6bb551486cda5d59d1044020e45e0007061c893de0348e273a86",
-      "sanitized_sha256": "8e85ac1fa7608d9b7253743345a78bad9ab8c774e233065683bcc0eb175d2af7",
+      "sanitized_sha256": "d6b4a03e71670ed774d2af76c4d05670b6813a00379b5ed6f211e1a1c3fec5d8",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1647,10 +1725,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260813-6d065c96b7/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260813-6d065c96b7/rollback.previousContent",
       "source_sha256": "f94125c086960b3ee59da2c98b9f05b4490601373bda9f7ba085f652891e1575",
-      "sanitized_sha256": "32db7ee5ec0987d07d93fe3d0930df11e7a0a52e5f1db8d588b2e3a5bab49987",
+      "sanitized_sha256": "8bfd871a69c62e0c9b9fadd312e1480467afb93a9b46359d9ee1e38a44838e57",
       "replacement_counts": {
         "mac": 1,
-        "mac_key": 1
+        "mac_key": 1,
+        "release_scan_user_path": 9
       }
     },
     {
@@ -1658,12 +1737,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260813-e7ba56e30c/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260813-e7ba56e30c/PROPOSAL.md",
       "source_sha256": "bba9fde184d8fb9ff3225d6ef3ffa6730ae4c1e767140b58e98c692ba6e9c820",
-      "sanitized_sha256": "7821aa85cac5903571fa77a348dd1b2371ebc190fed3d87ffed42a0b4e6d30c1",
+      "sanitized_sha256": "4946ba6c1d357f71841a381fb63ff5d7111e4d52d1fdde1d209c619471b96dea",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1671,12 +1751,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260813-e7ba56e30c/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260813-e7ba56e30c/rollback.previousContent",
       "source_sha256": "9423d2bd898e46d9dc0374b6c3782fad090cb52b18c59684f23967bc049108a7",
-      "sanitized_sha256": "74f9f0ef23a00f508e17addd0ba391a3d426c5d59b91251c97572f9309b3d59f",
+      "sanitized_sha256": "c5de416f727588e7845295752ae51b13b21329c320eafe2729d32e73aa5f2f6b",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1684,12 +1765,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260814-0c59e2838e/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260814-0c59e2838e/PROPOSAL.md",
       "source_sha256": "475b1536b8e78bf4a5107456413b8c58233e73dffb43d43a9ae6d2a53415f48e",
-      "sanitized_sha256": "28fbb0aef81d2f399a35c81f901dbaa42d874ec5cc6da2952b1f2a2ea84f23c0",
+      "sanitized_sha256": "2eb966222b7a5ce4031ee332de9399f0a6ce764775357afca7ab6f063db642b8",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 5
+        "private_ipv4": 5,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1697,12 +1779,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260814-bf03a2a987/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260814-bf03a2a987/PROPOSAL.md",
       "source_sha256": "d5438eb57ddf90ba3132af5c362e2e26fa3bb021ca024657f8b24af6613e9706",
-      "sanitized_sha256": "49e3040c3c752d9aafa929bdb5c29a84c6d118ab5eb3e7f073375be6c2a91e15",
+      "sanitized_sha256": "8f9e5095f76ef6c5f19beb416f044e921ba0cb1e3ff169784302ff88ff567ca4",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1710,12 +1793,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260814-e6edc4b728/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260814-e6edc4b728/PROPOSAL.md",
       "source_sha256": "60bbfcd17d6bc4c6730c7e2015d90b0b3f5b13f8a6319bbe83855e5e51318560",
-      "sanitized_sha256": "a37b402de84967550900d5f9654be24e2e57d989bdab7088ccac3bce36ebce18",
+      "sanitized_sha256": "da6b6a6c95ac4b389a218c95da7f1195b053bd29a27f1b9eb584401c9cf1d74d",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1723,12 +1807,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260815-2ae9389b3b/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260815-2ae9389b3b/PROPOSAL.md",
       "source_sha256": "901d50464417ee5eb9e7c4b0306dd453ad3af0db941203c3dea167eeb43fe68e",
-      "sanitized_sha256": "808c6d102fa57baabe1526fe721bca7a8df27b18976697c2e3ca3e644976980d",
+      "sanitized_sha256": "0aa095994a3609680bda42b457f572fdbfe10ff901a91f5f3a4cbde7d94e37c5",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1736,12 +1821,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260815-2ae9389b3b/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260815-2ae9389b3b/rollback.previousContent",
       "source_sha256": "f98a2aa6db037daf952b607de2504256460801dc7f49f2af2d4078000c8f8fc3",
-      "sanitized_sha256": "4830b6b6b9f9c1291914d8f0a51447a0f310f89a8e673f2dfc054db70ce54df2",
+      "sanitized_sha256": "aababbf99d33f6bad08cc6a1fe9edc58fd56f36de2c26fa91e3be0933aa21d08",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1749,12 +1835,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260815-ac8092497c/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260815-ac8092497c/PROPOSAL.md",
       "source_sha256": "aee7dac22bc7821181b01f30aa3a5d25b1f8f0373925a5077a76d7b389e68041",
-      "sanitized_sha256": "fcdee3f0880231479ee29559c33b89ee1ee1f3daaf20c56d6dcd2c333ee2397b",
+      "sanitized_sha256": "bd6962e6ad8c0a3a2ac64b9011b62eac89c129f4ca40b6e1dc20a778da0e8b69",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1762,12 +1849,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260815-ac8092497c/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260815-ac8092497c/rollback.previousContent",
       "source_sha256": "4be2f5d444b36bd628c029d37cce1c058deafee31ec088e5de0d8935cd364725",
-      "sanitized_sha256": "ef0b020707c9b7a5381e68fb49f8c033f5112d780e5d10090a491821fb17584d",
+      "sanitized_sha256": "c8d02af7a5370110b1edc534b895a255097b8cd6c2be864d5fe33e9e4b5633e5",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1775,12 +1863,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260815-ded9e9e650/PROPOSAL.md",
       "logical_source_path": "miner-testing-20260815-ded9e9e650/PROPOSAL.md",
       "source_sha256": "471d0207f87a390fedb294f7f7af193375c756e442bddcb7d9e1b3c04d08a6ca",
-      "sanitized_sha256": "601911f89d97194565d5b34d1104a98156b3a4400ca4b1daaf1ac4ab8c595827",
+      "sanitized_sha256": "9477798186d264e801b2210f626a7f7de80eef5df302b69b148febb9219d3c91",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1788,12 +1877,13 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/miner-testing-20260815-ded9e9e650/PREVIOUS.md",
       "logical_source_path": "miner-testing-20260815-ded9e9e650/rollback.previousContent",
       "source_sha256": "043f57b0e90d3d2d8bf3803d802f9da8ac263a2f6a9edcb06a1666b234d4b32c",
-      "sanitized_sha256": "a5fddfc16c94bf3827670992487ab170c56b408c513e60d21178e28e1449b522",
+      "sanitized_sha256": "9077269aefd6931d95fb372a0f037b921ebfe8680eb43e6d76b6c4f80ecb12cc",
       "replacement_counts": {
         "cli_secret": 1,
         "mac": 1,
         "mac_key": 1,
-        "private_ipv4": 3
+        "private_ipv4": 3,
+        "release_scan_user_path": 15
       }
     },
     {
@@ -1811,8 +1901,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260628-a6c522f314/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260628-a6c522f314/PROPOSAL.md",
       "source_sha256": "e7bdd3ce3f512a5a9002e7a836e894f77bd8e90dbea5f639ae5d054053fd4406",
-      "sanitized_sha256": "08c8829eff838b190318ae1f7f934ce304505108eec940fa1e1b0774aa9b7eec",
-      "replacement_counts": {}
+      "sanitized_sha256": "c1d35d745937c9e370139919d76b996d42f4cf47e4cd221afc707dbad5c3471a",
+      "replacement_counts": {
+        "release_scan_user_path": 2
+      }
     },
     {
       "archive_class": "skill_previous_version",
@@ -1837,17 +1929,20 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260705-5dd3511833/PREVIOUS.md",
       "logical_source_path": "windows11games-game-control-20260705-5dd3511833/rollback.previousContent",
       "source_sha256": "ee4cd75e397877ee92ce1298d74eebb40ea9a7f88f5de5de97aeb181aa14b95f",
-      "sanitized_sha256": "ee4cd75e397877ee92ce1298d74eebb40ea9a7f88f5de5de97aeb181aa14b95f",
-      "replacement_counts": {}
+      "sanitized_sha256": "0f1cd89f558dbf75bd75bf1c1c4cb5e9969bae6ad8faab22c553df79a5891159",
+      "replacement_counts": {
+        "release_scan_user_path": 2
+      }
     },
     {
       "archive_class": "skill_proposal",
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260711-48a82ecc03/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260711-48a82ecc03/PROPOSAL.md",
       "source_sha256": "6d545be5f09cedc75ce56ab7951c3794dc1527e32fc17ad7a902bb054b40c4f2",
-      "sanitized_sha256": "976578e25c4b86a72cc3936f4e70b62eecf8821a2ba66a7bc7923a695d20d118",
+      "sanitized_sha256": "c0437be244fd025c231339ecc2496632c118c0187fa85c1a75d145d7a9b912f2",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1855,9 +1950,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260711-48a82ecc03/PREVIOUS.md",
       "logical_source_path": "windows11games-game-control-20260711-48a82ecc03/rollback.previousContent",
       "source_sha256": "65debf8249cf12bb5f53eb98d7e29fa6af07e440712a92550314ce5a06d45cdb",
-      "sanitized_sha256": "30c78ec487991af6e075266636545b48a20edc9e2cdac3a90472ca2ea221e1bb",
+      "sanitized_sha256": "ee04dc6e8be9b34691651f2da78879eca7f3ef5b477daaf4bbe394995c930b39",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1865,9 +1961,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260711-72bb1209f9/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260711-72bb1209f9/PROPOSAL.md",
       "source_sha256": "b5204581e496100e8b487364c096aa9fa50c145034cebcfc7a53015ab18cfbb5",
-      "sanitized_sha256": "b9bbb88d4a0ebdc757ec09744d82fdf96dda2d62c5c3e2414a468b704c519403",
+      "sanitized_sha256": "d8aa2bb67667fca467a6ccd3f0724774ad7ce3c693aa3841d0780e290ab1a222",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1883,9 +1980,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260712-1d019b6aed/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260712-1d019b6aed/PROPOSAL.md",
       "source_sha256": "6ad3a9f9dc838ff8c280f604f51c877463d04b30b5930ee08ebad90d8556482d",
-      "sanitized_sha256": "7f2d2503114199dd4204d05a1e89abc68c91a1f243a9e47f56790ac8be98ce98",
+      "sanitized_sha256": "fa9913dfba26c4ca43817ab8c60d6df6941f46e1e1590587b503c5a12341e0fb",
       "replacement_counts": {
-        "private_ipv4": 4
+        "private_ipv4": 4,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1893,9 +1991,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260712-1d019b6aed/PREVIOUS.md",
       "logical_source_path": "windows11games-game-control-20260712-1d019b6aed/rollback.previousContent",
       "source_sha256": "2773870c7ae2d3fc745f71811bb2578632e756b52b2f8f8b8c6eab97fbdfe912",
-      "sanitized_sha256": "746a3bb6f5fe9c8baa63f0d0901209b09abde1c6f11100b8c58a498da444f4fa",
+      "sanitized_sha256": "d7c22b0253eb8e84f44f3e1e1c65a84eb5c4038a6a5c36fcaea0645096291260",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1903,10 +2002,11 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260712-5127d8892b/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260712-5127d8892b/PROPOSAL.md",
       "source_sha256": "9c84125cb5896175a76c24f469900139de62df65b307afad47a40b968f5410c7",
-      "sanitized_sha256": "76a48faec52ced0c5524442d48ea6ad08c98015f74a4976988b135080be38654",
+      "sanitized_sha256": "de7f4bede3deca7d57da87ac8b9a28029fbef557215867e766625bb1577bb035",
       "replacement_counts": {
         "email": 4,
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 7
       }
     },
     {
@@ -1934,9 +2034,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260712-f7203a67b2/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260712-f7203a67b2/PROPOSAL.md",
       "source_sha256": "e2ed079e41f81229e6ea72bc1abc8505841ae3588459398accf531f032dd0ddf",
-      "sanitized_sha256": "805130c13b073e2de5ba5cb4fc32b25e39c91ee8dcdc3be75659a826168a098f",
+      "sanitized_sha256": "86e442a2b1cbbea0249cb5a308288db74518f27af9d369986a0b02a2fdbb6723",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1944,9 +2045,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260713-c7a22f0745/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260713-c7a22f0745/PROPOSAL.md",
       "source_sha256": "3ddb13b4271b279a4afbb20d13be17115ae178bba9746bf5ea9190e4c07e2ca3",
-      "sanitized_sha256": "07434a85b05434f4989e4002c43de183110e19c96a0a38a6c2f4b1920d2df81c",
+      "sanitized_sha256": "368fbcc9185a23ae3c8390a9d9f38c4df73c8aff159874209a51a15bf7529022",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 5
       }
     },
     {
@@ -1954,9 +2056,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260713-c7a22f0745/PREVIOUS.md",
       "logical_source_path": "windows11games-game-control-20260713-c7a22f0745/rollback.previousContent",
       "source_sha256": "f8d5972e5482f172aa18712120b0a99534dfba1a94ec6216e1c5b43de2b35411",
-      "sanitized_sha256": "cf2bf55873fa58b9d7b70ed85b37795bb09bbbb4e14cec3263012191f9cfc553",
+      "sanitized_sha256": "d9398d73f00ff0b0fe2755aa9e4a17c33efcb5ae79ad4395688e40741a16b917",
       "replacement_counts": {
-        "private_ipv4": 4
+        "private_ipv4": 4,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1964,9 +2067,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260713-e554e496b9/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260713-e554e496b9/PROPOSAL.md",
       "source_sha256": "7a3147fe9c102c49dbfa3b570c9dc7e2c4c7159b8c25e6c7f9ca51dd86c44741",
-      "sanitized_sha256": "05b137d9b86fa286921cef865ae4d0d3c6e3d292ee6e2230e7cfdadbde30247d",
+      "sanitized_sha256": "586febc6c0d94326965ce66939cedd09196911a2c457409d8b760faefe95b21a",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -1974,9 +2078,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260713-e554e496b9/PREVIOUS.md",
       "logical_source_path": "windows11games-game-control-20260713-e554e496b9/rollback.previousContent",
       "source_sha256": "ff9a257b04ec3332e8e0462e06fc9cd4ccd565689c22475b7597d0921065ce9b",
-      "sanitized_sha256": "55707cb2c259f7a3ef74d5d1718a5c51002fa8f8b12953925b8d6d7f53ddbc48",
+      "sanitized_sha256": "112f8a7c5526071f7b0ece3af37fe344fce74d62aed9d901c51f4025eb881536",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 5
       }
     },
     {
@@ -1984,9 +2089,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260714-836b940212/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260714-836b940212/PROPOSAL.md",
       "source_sha256": "3159631413978f12157024b9ac465a523dc6cf9916e2643c30a88333a2b6bc0b",
-      "sanitized_sha256": "8370d2910b74fe99182f0f4836f0cb5d83a6c026847b9f27abc2fe34bd4aed45",
+      "sanitized_sha256": "a605a16125b1a0618cd2dfff6945067948c203f468b98af28eb674c5ce4e7e82",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 3
       }
     },
     {
@@ -1994,9 +2100,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260714-836b940212/PREVIOUS.md",
       "logical_source_path": "windows11games-game-control-20260714-836b940212/rollback.previousContent",
       "source_sha256": "1e97c4a45fcf63a45e38d0265f30b41b9e0cac9a3f3167c44618b350f40c4810",
-      "sanitized_sha256": "32c471457d8c63981a37e0224c86212f3a55885a0c0e9c2415f8ad9013f98d46",
+      "sanitized_sha256": "44e03600c1ea462d61d919e4a6953df0160113b4a9c33e764fd106b55e1a8eae",
       "replacement_counts": {
-        "private_ipv4": 1
+        "private_ipv4": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -2004,9 +2111,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260808-fdab6a3202/PROPOSAL.md",
       "logical_source_path": "windows11games-game-control-20260808-fdab6a3202/PROPOSAL.md",
       "source_sha256": "b47817eba802e2058053cf8b822b0dc2904ba3065a3c093cc632e5358012bfeb",
-      "sanitized_sha256": "fda5393ce018af29f99a84fab96a3cc554f39ebb364d16343c3b8f9fcc2ca934",
+      "sanitized_sha256": "fb48d2f60ade8752821edb86eaa43f060d368156793adb701eb5d6ac415b288f",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 1
       }
     },
     {
@@ -2014,9 +2122,10 @@
       "path": "previous-work/skills/history/full-sanitized/proposals/windows11games-game-control-20260808-fdab6a3202/PREVIOUS.md",
       "logical_source_path": "windows11games-game-control-20260808-fdab6a3202/rollback.previousContent",
       "source_sha256": "c539847f84fcca78d7642386102d9bb9d0088031b4f5c4d02d9fe8309cdaddce",
-      "sanitized_sha256": "f5666a7a7df9a93403093a6cb1c1f8c34524170d14147e20ab37d7643adbe01e",
+      "sanitized_sha256": "cc3ff94f680b9d9b7c492ce9c415924da35a51b89176c7a51c806c42410571f5",
       "replacement_counts": {
-        "private_source_url": 1
+        "private_source_url": 1,
+        "release_scan_user_path": 3
       }
     }
   ]

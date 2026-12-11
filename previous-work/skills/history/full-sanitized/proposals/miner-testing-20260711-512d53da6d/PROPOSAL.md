@@ -128,8 +128,8 @@ Every time a miner report is generated or printed, preserve a standing record ke
 
 Storage layout:
 
-- Text report files: `/home/user/.openclaw/workspace/state/miner-reports/<mac_key>/<timestamp>-<ip-or-label>.txt` for new reports.
-- SQLite index: `/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3`.
+- Text report files: `redacted-location/a69a18161160fd23/<mac_key>/<timestamp>-<ip-or-label>.txt` for new reports.
+- SQLite index: `redacted-location/176f10709a7b9b41`.
 
 `mac_key` is the lowercase MAC address with separators removed, for example `02:00:00:00:D8:4C` becomes `020000003096`.
 

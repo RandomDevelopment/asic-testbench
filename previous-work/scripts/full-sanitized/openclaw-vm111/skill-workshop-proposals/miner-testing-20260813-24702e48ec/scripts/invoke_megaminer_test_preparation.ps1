@@ -31,11 +31,11 @@ param(
     [string]$FirmwareVersion = 'latest',
 
     [string]$FirmwareDir = '',
-    [string]$PoolScript = 'C:\Users\Windows11Games\Desktop\Set-MegaMiner-Pools.ps1',
-    [string]$S21EnforceScript = 'C:\Users\Windows11Games\Desktop\Enforce-MegaMiner-VNish.ps1',
+    [string]$PoolScript = 'redacted-location/5e86662841073974',
+    [string]$S21EnforceScript = 'redacted-location/5cdcea7b6554b8c2',
     [string]$HashcoreHelper = 'C:\OpenClaw\Hashcore\hashcore_vnish_install.ps1',
-    [string]$ToolkitDir = 'C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows',
-    [string]$LogDir = 'C:\Users\Windows11Games\Desktop\Miner-Test-Automation',
+    [string]$ToolkitDir = 'redacted-location/e80dc86dd66fd800',
+    [string]$LogDir = 'redacted-location/78c7c2221201e4b6',
     [string]$Password = '<REDACTED_SECRET>',
     [ValidateRange(3, 30)][int]$TransitionTimeoutMinutes = 20,
     [switch]$Execute
@@ -109,7 +109,7 @@ function Resolve-DownloadsDirectory {
     # The VM has one approved automation desktop profile. Use it only after the
     # generic profile resolution paths fail, and still require the directory to
     # exist before any operation begins.
-    $knownDesktopDownloads = 'C:\Users\Windows11Games\Downloads'
+    $knownDesktopDownloads = 'redacted-location/c28e46670dc72e57'
     if (Test-Path -LiteralPath $knownDesktopDownloads) { return $knownDesktopDownloads }
     throw 'Unable to resolve the Windows11Games Downloads directory. Supply -FirmwareDir explicitly.'
 }

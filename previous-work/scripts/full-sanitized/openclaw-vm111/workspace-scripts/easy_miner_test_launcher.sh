@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-EASY_TEST_SCRIPT="/home/user/.openclaw/workspace/scripts/easy_miner_test.sh"
+EASY_TEST_SCRIPT="redacted-location/051e358b09e39e87"
 DEFAULT_FIRMWARE="1.3.3"
 DEFAULT_SESSION="00000000-0000-4000-8000-000000000000"
 

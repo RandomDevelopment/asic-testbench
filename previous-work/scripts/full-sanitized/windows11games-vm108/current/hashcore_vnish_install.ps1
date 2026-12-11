@@ -8,8 +8,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$TargetIp,
 
-    [string]$ToolkitDir = 'C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows',
-    [string]$FirmwareDir = 'C:\Users\Windows11Games\Downloads',
+    [string]$ToolkitDir = 'redacted-location/e80dc86dd66fd800',
+    [string]$FirmwareDir = 'redacted-location/c28e46670dc72e57',
     [string]$WorkDir = 'C:\OpenClaw\Hashcore',
     [string]$FirmwareName = 'megaminer',
     [string]$FirmwareVersion = '1.3.3',

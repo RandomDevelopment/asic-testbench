@@ -96,8 +96,8 @@ The operator imports the OVA or starts the Compose project. The appliance obtain
 ASIC Testbench
 
 Status: Ready to use
-Web interface: http://192.168.1.143
-Local name: http://asic-testbench.local
+Web interface: http://192.0.2.41
+Local name: http://bench.example.invalid
 Miner LAN: reachable
 Release channel: stable
 ```
@@ -124,8 +124,8 @@ The main screen is a bench view, not a generic inventory table. Each physical po
 
 ```text
 Garage Slot 1
-IP: 10.0.3.88
-MAC: 02:60:ED:20:2A:72
+IP: 192.0.2.42
+MAC: 00:00:5e:00:53:42
 Model: Antminer S21
 Sticker rating: 188T, verified by Nick
 History: 5 previous tests

@@ -217,8 +217,8 @@
     "assigned_vm": 261110,
     "assigned_name": "asic-testbench-disposable-261110",
     "node_from_operator": "pve",
-    "mac_from_operator": "BC:24:11:9C:DE:D6",
-    "last_browser_url_from_operator": "http://10.0.3.140/",
+    "mac_from_operator": "00:00:5e:00:53:43",
+    "last_browser_url_from_operator": "http://192.0.2.43/",
     "scope": "Existing ASIC assignment. No new VM, host/router/network setting or physical miner operation.",
     "access_audit": {
       "t3_linked_environment_tool_available": false,
@@ -235,7 +235,7 @@
     "custody_released": false,
     "next_dependency": "After artifact preparation, one exact operator-assisted candidate import on the assigned guest through existing supported access."
   },
-  "delivery_directory": "/opt/t3code/artifacts/asic-testbench-mvp/consolidated-dev4",
+  "delivery_directory": "redacted-location/55506952a4a2e2eb",
   "native_cleanup": {
     "owned_project": "asic-mvp-dev4-candidate",
     "containers_networks_volumes_removed": true,

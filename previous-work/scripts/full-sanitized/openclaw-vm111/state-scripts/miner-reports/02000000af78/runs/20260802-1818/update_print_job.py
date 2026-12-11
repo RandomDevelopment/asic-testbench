@@ -1,7 +1,7 @@
 import json
 import sqlite3
 
-db_path = "/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3"
+db_path = "redacted-location/176f10709a7b9b41"
 row_id = 23
 job_id = "TEST_PRINTER"
 

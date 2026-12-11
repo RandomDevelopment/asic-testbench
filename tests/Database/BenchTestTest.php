@@ -492,7 +492,7 @@ class BenchTestTest extends TestCase
         $slot = $benches->createSlot($actor, $site, 'Position 1');
         $profiles = app(Profiles::class);
         $defaults = config('profiles.defaults');
-        $defaults['pools'] = array_map(fn ($i) => ['url' => 'stratum+tcp://pool'.$i.'.example.invalid:3333', 'worker_template' => 'bench.{{miner}}'], [1, 2, 3]);
+        $defaults['pools'] = array_map(fn ($i) => ['url' => 'stratum+tcp://pool.example.invalid'.$i.'.example.invalid:3333', 'worker_template' => 'bench.{{miner}}'], [1, 2, 3]);
         $profile = $profiles->create($actor, 'MegaMiner', $defaults);
         $version = DB::table('profile_versions')->where('profile_id', $profile)->value('id');
         $profiles->select($actor, $site, $version);

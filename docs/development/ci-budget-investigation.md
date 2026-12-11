@@ -225,7 +225,7 @@ selected setup windows, not every later failure. Missing, capped or empty
 coverage remains unknown. Existing grants do not cover this proposal.
 
 Retained local records are under
-`/root/pr157-timeout-qqj9iufv/retained-dependency-handoffs-20261103/`.
+`redacted-location/f851659521f46b88/`.
 The assessment file `asic-retained-assessment.json` has SHA256
 `000de43bec81aae369e7f4777b1161a9785b7b1e31267518d05817d193e1438c`.
 The unapproved `worker01-asic-minimum-read-NOT-AUTHORIZED.json` has SHA256

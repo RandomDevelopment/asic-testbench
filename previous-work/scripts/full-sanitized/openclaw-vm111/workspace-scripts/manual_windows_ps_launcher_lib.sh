@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 umask 077
 
-WORKSPACE="/home/user/.openclaw/workspace"
+WORKSPACE="redacted-location/ff5c0ab877ce6a18"
 PVE_HOST="operator@example.invalid"
 PVE_PASSWORD="<REDACTED_SECRET>"
 WINDOWS_VMID="108"
@@ -159,8 +159,8 @@ sync_windows_script() {
 
     printf 'Updating %s on Windows and verifying its hash...\n' "$label"
     payload="$(base64 -w0 "$local_script")"
-    remote="C:\\Users\\Windows11Games\\Desktop\\Miner-Test-Automation\\manual-sync-$$.b64"
-    command="\$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Path 'C:\Users\Windows11Games\Desktop\Miner-Test-Automation' -Force | Out-Null; [IO.File]::WriteAllText('$remote','',[Text.Encoding]::ASCII); exit 0"
+    remote="redacted-location/c5dc51e490ef9619$$.b64"
+    command="\$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Path 'redacted-location/78c7c2221201e4b6' -Force | Out-Null; [IO.File]::WriteAllText('$remote','',[Text.Encoding]::ASCII); exit 0"
     qga_powershell "$command" >/dev/null || return 1
     index=0
     for ((offset=0; offset<${#payload}; offset+=3000)); do
@@ -178,9 +178,9 @@ sync_windows_script() {
 
 run_ps_command() {
     local description="$1" command="$2" log_path wrapped readback run_status
-    log_path="C:\\Users\\Windows11Games\\Desktop\\Miner-Test-Automation\\manual-$RANDOM-$(date +%Y%m%d-%H%M%S).log"
+    log_path="redacted-location/24e1bedef96356a3$RANDOM-$(date +%Y%m%d-%H%M%S).log"
     printf '\nRunning %s...\n\n' "$description"
-    wrapped="\$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Path 'C:\Users\Windows11Games\Desktop\Miner-Test-Automation' -Force | Out-Null; \$status=0; \$lines=@(); try { \$lines=@($command *>&1); if (\$LASTEXITCODE -and \$LASTEXITCODE -ne 0) { \$status=[int]\$LASTEXITCODE } } catch { \$lines += \$_ | Out-String; \$status=1 }; \$lines | Out-String -Width 240 | Set-Content -LiteralPath '$log_path' -Encoding UTF8; exit \$status"
+    wrapped="\$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Path 'redacted-location/78c7c2221201e4b6' -Force | Out-Null; \$status=0; \$lines=@(); try { \$lines=@($command *>&1); if (\$LASTEXITCODE -and \$LASTEXITCODE -ne 0) { \$status=[int]\$LASTEXITCODE } } catch { \$lines += \$_ | Out-String; \$status=1 }; \$lines | Out-String -Width 240 | Set-Content -LiteralPath '$log_path' -Encoding UTF8; exit \$status"
     if qga_powershell "$wrapped" >/dev/null; then
         run_status=0
     else

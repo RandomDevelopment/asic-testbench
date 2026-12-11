@@ -19,7 +19,7 @@ Use PVE noVNC as the primary UI path and `asic-rs` as the source of truth before
 - Proxmox VM: `108`
 - VM name: `Windows11Games`
 - noVNC URL: `https://192.0.2.26:8006/?console=kvm&novnc=1&vmid=108&vmname=Windows11Games&node=pve&resize=off&cmd=`
-- Hashcore install directory: `C:\Users\Windows11Games\Downloads`
+- Hashcore install directory: `redacted-location/c28e46670dc72e57`
 - Firmware name: `megaminer`
 - Firmware version: `1.3.3`
 - Threads: `3`

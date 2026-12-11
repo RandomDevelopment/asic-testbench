@@ -25,9 +25,9 @@ If MCP fails, report the MCP error plainly. Use direct miner probes such as cgmi
 OpenClaw registry entry:
 
 - Server name: `asic-rs`
-- Command: `/home/user/.cargo/bin/asic-rs-mcp`
-- Config: `/home/user/.openclaw/workspace/config/asic-rs-mcp.toml`
-- Source checkout: `/home/user/.openclaw/workspace/tools/asic-rs-mcp`
+- Command: `redacted-location/59546f534601cb32`
+- Config: `redacted-location/9cfa34b8089140d3`
+- Source checkout: `redacted-location/0b5482e2c91320b4`
 
 The MCP server is from Brett Rowan / s0kil’s `asic-rs-mcp` project and wraps `asic-rs`.
 
@@ -36,16 +36,16 @@ The MCP server is from Brett Rowan / s0kil’s `asic-rs-mcp` project and wraps `
 Before substantive ASIC work, check whether the live MCP wrapper and Rust dependencies are fresh:
 
 ```bash
-/home/user/.openclaw/workspace/skills/asic-rs/scripts/update-asic-rs-mcp.sh --check
+redacted-location/50ffd2a61715b40c --check
 ```
 
 For pool writes, factory reset attempts, new-model support, backend oddities, or unsupported-control surprises, refresh before continuing when it is safe to do so:
 
 ```bash
-/home/user/.openclaw/workspace/skills/asic-rs/scripts/update-asic-rs-mcp.sh --apply
+redacted-location/50ffd2a61715b40c --apply
 ```
 
-The helper updates `/home/user/.openclaw/workspace/tools/asic-rs-mcp`, runs `cargo update`, rebuilds, and installs `/home/user/.cargo/bin/asic-rs-mcp`. It does not restart OpenClaw or kill existing MCP subprocesses, so already-running MCP processes may still use the old binary until a new server subprocess starts. If refresh fails, report the exact blocker and continue with the current MCP only when the requested action remains safe.
+The helper updates `redacted-location/0b5482e2c91320b4`, runs `cargo update`, rebuilds, and installs `redacted-location/59546f534601cb32`. It does not restart OpenClaw or kill existing MCP subprocesses, so already-running MCP processes may still use the old binary until a new server subprocess starts. If refresh fails, report the exact blocker and continue with the current MCP only when the requested action remains safe.
 
 Lifecycle note: `asic-rs-mcp` processes are MCP server subprocesses, not OpenClaw subagents. If many copies accumulate, inspect their parent process, age, sockets, and current activity before cleanup. Do not add "manual subagent ending" steps to miner workflows; fix persistent process buildup in the OpenClaw/Codex MCP runtime or MCP projection config.
 
@@ -102,7 +102,7 @@ Tertiary:
 
 ## Credentials
 
-Default assumptions are encoded in `/home/user/.openclaw/workspace/config/asic-rs-mcp.toml`:
+Default assumptions are encoded in `redacted-location/9cfa34b8089140d3`:
 
 - Antminer-family: `root/root`
 - WhatsMiner: `admin/admin`

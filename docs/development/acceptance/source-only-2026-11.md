@@ -1,7 +1,7 @@
 # Source-only setup investigation under NEW3A
 
 Nick selected NEW3A in `progress-decisions-20261103T164441Z`. The approval
-receipt is `/opt/t3code/userdata/artifacts/project-status/progress-decisions-20261103T164441Z-approvals.json`.
+receipt has storage path fingerprint `a8a7bb69e79cff52`.
 This permits local source investigation and correction preparation. It permits
 no producer execution, CI task, push, hosted attempt, host access, merge or issue
 closure. Initial clean local source was

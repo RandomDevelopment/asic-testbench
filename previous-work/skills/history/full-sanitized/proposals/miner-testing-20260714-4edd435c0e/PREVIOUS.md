@@ -245,7 +245,7 @@ When Nick asks to print, attach, tape, pack, ship, or look up miner reports:
 - print only the exact reviewed/rendered body unless Nick asks for changes;
 - verify the print job or destination when a verification path exists;
 - store or index reports by MAC when requested or when the report is meant to stay with a miner;
-- for printed, taped, attached, packed, shipped, or otherwise durable miner reports, copy the exact final report into `/home/user/.openclaw/workspace/state/miner-reports/<mac_suffix>/` and insert/read back a row in `/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3` before saying the report is fully saved;
+- for printed, taped, attached, packed, shipped, or otherwise durable miner reports, copy the exact final report into `redacted-location/a69a18161160fd23/<mac_suffix>/` and insert/read back a row in `redacted-location/176f10709a7b9b41` before saying the report is fully saved;
 - if SQLite indexing fails, say the exact blocker and still preserve the report text in the per-MAC state folder when possible;
 - do not put customer-facing reports in the `asic-rs` repo or skill folder.
 

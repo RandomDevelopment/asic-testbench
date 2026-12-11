@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Scan tracked files or a release artifact for project-specific private data."""
+
+import argparse
+from collections import Counter
+import gzip
+import hashlib
+import io
+import ipaddress
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+from urllib.parse import parse_qsl, unquote, urlsplit
+import zlib
+
+
+VERSION = '1.0.0'
+ALLOWLIST = 'scripts/release/sanitize-allowlist.json'
+DOCUMENTATION_NETWORKS = tuple(map(ipaddress.IPv4Network, (
+    '192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '127.0.0.0/8',
+)))
+IPV4 = re.compile(r'(?<![\w.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?!\w|\.[0-9])')
+MAC = re.compile(
+    r'(?<![\w:-])(?:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}|'
+    r'[0-9a-f]{4}(?:\.[0-9a-f]{4}){2})(?![\w:-])', re.I,
+)
+COMPACT_MAC = re.compile(r'\bmac(?:[_-]?address)?["\x27]?[ \t]*[:=][ \t]*["\x27]?([0-9a-f]{12})\b', re.I)
+HOST = re.compile(
+    r'(?<![\w@.-])(?:[a-z0-9][a-z0-9-]*\.)+(?:internal|local(?:domain)?|lan|corp|home\.arpa)(?![\w-]|\.[\w-])',
+    re.I,
+)
+USER_PATH = re.compile(
+    r'(?<![\w.])(?:/(?:home|Users|root|Volumes|mnt)/|/opt/t3code/|[A-Z]:(?:/+|\\+)Users(?:/+|\\+))'
+    r'[\w.-]+(?:(?:/+|\\+)[\w.-]+)*', re.I,
+)
+URL = re.compile(r"""\b(?:stratum(?:\+[a-z0-9]+)?|https?)://[^\s"'\x60<>),;\\]+""", re.I)
+FIRMWARE_WORD = re.compile(r'firmware|(?:^|/)(?:fw|vnish|braiins|bitmain|whatsminer)(?:[/.?_-]|$)', re.I)
+FIRMWARE_NAME = re.compile(r'(?:\.(?:fw|bin|img|itb|ubi|ubifs|nand|trx)|'
+                           r'firmware[^/]*\.(?:tar(?:\.gz)?|tgz|zip|gz))$', re.I)
+FIRMWARE_MAGIC = (b'\x27\x05\x19\x56', b'UBI#', b'hsqs', b'\xd0\x0d\xfe\xed')
+TOKEN_KEYS = frozenset({
+    'token', 'download_token', 'firmware_token', 'access_token', 'signature', 'sig',
+    'x-amz-signature', 'x-goog-signature', 'x-amz-credential', 'x-goog-credential',
+})
+PAYLOAD = re.compile(
+    r'(?<![\w@])(?:"|\x27)?(?P<key>pool[_-]?(?:[123][_-]?)?(?:user(?:name)?|worker(?:[_-]?name)?)|'
+    r'worker(?:[_-]?name)?|(?:payout|wallet)[_-]?address|'
+    r'(?:miner[_-]?)?serial(?:[_-]?number)?|'
+    r'(?:firmware[_-]?)?download[_-]?token|firmware[_-]?token|'
+    r'customer(?:[_-]?(?:id|name|email|phone|address|record|data))?)(?:"|\x27)?'
+    r'[ \t]*[:=][ \t]*(?:"(?P<double>[^"\r\n]+)"|\x27(?P<single>[^\x27\r\n]+)\x27|'
+    r'(?P<bare>[\w][\w.@-]+))', re.I,
+)
+PAYOUT_ADDRESS = re.compile(
+    r'(?<![\w-])(?:[13LMD][1-9A-HJ-NP-Za-km-z]{25,34}|(?:bc|ltc)1[02-9ac-hj-np-z]{14,71}|'
+    r'0x[0-9a-f]{40})(?![\w-])', re.I,
+)
+BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
+REVIEW = ('review', 'Verify provenance and replace private data with a documentation value.')
+OPERATOR = ('high', 'Stop editing this item and refer the fingerprint to the operator.')
+RULES = dict.fromkeys((
+    'pool_endpoint', 'pool_worker', 'mac_address', 'serial_number', 'ipv4_address',
+    'internal_hostname', 'absolute_user_path',
+), REVIEW) | dict.fromkeys((
+    'payout_address', 'private_firmware_url', 'firmware_download_token', 'customer_data', 'firmware_blob',
+), OPERATOR)
+
+
+class ScanError(Exception):
+    pass
+
+
+def fingerprint(value):
+    return hashlib.sha256(value.encode('utf-8', 'surrogateescape')).hexdigest()[:16]
+
+
+def ipv4_finding(value):
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ipaddress.AddressValueError:
+        return False
+    return not any(address in network for network in DOCUMENTATION_NETWORKS)
+
+
+def documentation_host(host):
+    return (host in {'localhost', 'example.com', 'example.org', 'example.net'}
+            or host.endswith(('.invalid', '.example', '.localhost', '.example.com', '.example.org', '.example.net'))
+            or bool(re.fullmatch(IPV4, host) and not ipv4_finding(host)))
+
+
+def is_placeholder(value):
+    value = value.casefold()
+    return (value in {'redacted', 'none', 'null', 'false', 'true', 'unknown', 'n/a'}
+            or value.startswith(('<redacted', 'redacted_', 'synthetic-', 'example-', 'fixture-'))
+            or documentation_host(value)
+            or bool(re.fullmatch(r'[^@\s]+@(?:example\.(?:com|org|net)|[^@\s]+\.invalid)', value)))
+
+
+def valid_payout(value):
+    if value[:2].lower() == '0x':
+        return True
+    if value.lower().startswith(('bc1', 'ltc1')):
+        if not (value.islower() or value.isupper()):
+            return False
+        prefix, data = value.lower().split('1', 1)
+        if not all(char in BECH32 for char in data):
+            return False
+        checksum = 1
+        digits = [ord(char) >> 5 for char in prefix] + [0] + [ord(char) & 31 for char in prefix]
+        for digit in digits + [BECH32.index(char) for char in data]:
+            top = checksum >> 25
+            checksum = (checksum & 0x1ffffff) << 5 ^ digit
+            for bit, generator in enumerate((0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)):
+                if top & (1 << bit):
+                    checksum ^= generator
+        return checksum in {1, 0x2bc830a3}
+    number = 0
+    for digit in value:
+        if digit not in BASE58:
+            return False
+        number = number * 58 + BASE58.index(digit)
+    leading_zeroes = len(value) - len(value.lstrip('1'))
+    decoded = b'\0' * leading_zeroes + number.to_bytes((number.bit_length() + 7) // 8, 'big')
+    return len(decoded) == 25 and hashlib.sha256(hashlib.sha256(decoded[:-4]).digest()).digest()[:4] == decoded[-4:]
+
+
+def url_matches(value):
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+    except ValueError:
+        return
+    if not host or not re.fullmatch(r'[a-zA-Z0-9.:-]+', host):
+        return
+    documented = documentation_host(host)
+    if url.scheme.startswith('stratum'):
+        if not documented:
+            yield 'pool_endpoint', value
+        if url.username and not is_placeholder(unquote(url.username)):
+            yield 'pool_worker', url.username
+    elif FIRMWARE_WORD.search(host + unquote(url.path)) or FIRMWARE_NAME.search(url.path):
+        tokens = [token for key, token in parse_qsl(url.query) if key.lower() in TOKEN_KEYS and token]
+        if url.password or tokens or (not documented and (
+            HOST.fullmatch(host) or IPV4.fullmatch(host)
+            or re.search(r'(?:^|[./_-])(?:private|internal|customer|signed)(?:$|[./_-])', host + url.path, re.I)
+        )):
+            yield 'private_firmware_url', value
+        for token in tokens:
+            if not is_placeholder(token):
+                yield 'firmware_download_token', token
+
+
+def text_matches(line):
+    for match in IPV4.finditer(line):
+        value = match[0]
+        if ipv4_finding(value):
+            yield 'ipv4_address', value
+    macs = [match[0] for match in MAC.finditer(line)] + COMPACT_MAC.findall(line)
+    for value in macs:
+        compact = re.sub(r'[:.-]', '', value).lower()
+        if not compact.startswith('00005e0053') and compact not in {'0' * 12, 'f' * 12}:
+            yield 'mac_address', value
+    for category, pattern in (('internal_hostname', HOST), ('absolute_user_path', USER_PATH)):
+        for match in pattern.finditer(line):
+            yield category, match[0]
+    for match in URL.finditer(line):
+        yield from url_matches(match[0].rstrip('.'))
+    for match in PAYOUT_ADDRESS.finditer(line):
+        if valid_payout(match[0]):
+            yield 'payout_address', match[0]
+    for match in PAYLOAD.finditer(line):
+        value = next(value for value in match.groups()[1:] if value is not None).strip()
+        if not value or is_placeholder(value) or (match['bare'] and (
+            value in {'if', 'Option', 'self', 'str', 'string', 'match'}
+            or line[match.end():].startswith(('::', '\\', '(', '<', '[', ')'))
+        )):
+            continue
+        key = re.sub(r'[_-]', '', match['key'].lower())
+        if key.startswith('customer'):
+            category = 'customer_data'
+        elif key.endswith('address'):
+            category = 'payout_address'
+        elif key.endswith('token'):
+            category = 'firmware_download_token'
+        elif 'serial' in key:
+            category = 'serial_number'
+        else:
+            category = 'pool_worker'
+        yield category, value
+
+
+def relative_name(path):
+    clean = PurePosixPath(path)
+    if (clean.is_absolute() or '..' in clean.parts or not clean.parts or '\\' in path
+            or re.match(r'^[A-Za-z]:', path) or any(ord(char) < 32 for char in path)):
+        raise ScanError('Invalid relative path.')
+    return clean.as_posix()
+
+
+def report_path(path):
+    if any(text_matches(path)):
+        return 'path-sha256-' + fingerprint(path)
+    return path
+
+
+def read_allowlist(path):
+    if path is None:
+        return set()
+    try:
+        rows = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_fields)
+    except (OSError, ValueError):
+        raise ScanError('Unable to read allowlist.') from None
+    if not isinstance(rows, list):
+        raise ScanError('Allowlist must be an array.')
+    entries = set()
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != {'path', 'category', 'fingerprint', 'reason'}
+                or not all(isinstance(value, str) for value in row.values())):
+            raise ScanError('Allowlist entry must have four string fields.')
+        path, category, digest, reason = (row[key] for key in ('path', 'category', 'fingerprint', 'reason'))
+        if (relative_name(path) != path or any(char in path for char in '*?[]')
+                or category not in RULES or not re.fullmatch(r'[a-f0-9]{16}', digest) or not reason.strip()):
+            raise ScanError('Invalid exact allowlist entry.')
+        entry = (path, category, digest)
+        if entry in entries:
+            raise ScanError('Duplicate allowlist entry.')
+        entries.add(entry)
+    return entries
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError('Duplicate JSON field.')
+    return fields
+
+
+def file_matches(path, stream, size):
+    prefix = stream.peek(8192)[:8192]
+    if size >= 1 << 20 and (FIRMWARE_NAME.search(path) or prefix.startswith(FIRMWARE_MAGIC)):
+        yield None, 'firmware_blob', hashlib.file_digest(stream, 'sha256').hexdigest()[:16], False
+        return
+    if prefix.startswith((b'\xff\xfe', b'\xfe\xff')):
+        lines = io.TextIOWrapper(stream, encoding='utf-16', errors='replace')
+    elif b'\0' not in prefix:
+        lines = io.TextIOWrapper(stream, encoding='utf-8', errors='replace')
+    else:
+        return
+    for line_number, line in enumerate(lines, 1):
+        for category, value in text_matches(line):
+            yield line_number, category, fingerprint(value), value.casefold() in path.casefold()
+    lines.detach()
+
+
+def path_entries(root, paths):
+    checked_parents = set()
+    for name in paths:
+        path = root / name
+        # A tracked parent replaced by a symlink must not redirect the scan outside the tree.
+        if path.parent not in checked_parents:
+            if path.parent.resolve() != path.parent:
+                raise ScanError('A parent directory is a symbolic link.')
+            checked_parents.add(path.parent)
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            target = os.readlink(path).encode('utf-8', 'surrogateescape')
+            with io.BufferedReader(io.BytesIO(target)) as stream:
+                yield name, stream, len(target)
+        elif stat.S_ISREG(info.st_mode):
+            with path.open('rb') as stream:
+                yield name, stream, info.st_size
+        else:
+            raise ScanError('Unsupported filesystem entry.')
+
+
+def tracked_entries():
+    root = Path(os.fsdecode(subprocess.check_output(
+        ['git', 'rev-parse', '--show-toplevel'], stderr=subprocess.DEVNULL,
+    ).removesuffix(b'\n'))).resolve()
+    paths = subprocess.check_output(
+        ['git', 'ls-files', '--cached', '-z'], cwd=root, stderr=subprocess.DEVNULL,
+    )
+    return root, path_entries(root, sorted({relative_name(os.fsdecode(name))
+                                           for name in paths.split(b'\0') if name}))
+
+
+def artifact_entries(artifact):
+    if artifact.is_dir():
+        root = artifact.resolve()
+        def raise_walk_error(error):
+            raise error
+        paths = (PurePosixPath(Path(directory).relative_to(root), name).as_posix()
+                 for directory, dirs, files in os.walk(root, onerror=raise_walk_error)
+                 for name in sorted(files + [name for name in dirs if (Path(directory) / name).is_symlink()]))
+        yield from path_entries(root, (relative_name(name) for name in paths))
+        return
+    with gzip.open(artifact, 'rb') as compressed, tarfile.open(fileobj=compressed, mode='r:') as archive:
+        names = set()
+        for member in archive:
+            if member.isdir() and member.name in {'.', './'}:
+                continue
+            name = relative_name(member.name)
+            if name in names:
+                raise ScanError('Duplicate archive path.')
+            names.add(name)
+            if member.isdir():
+                continue
+            if member.issym() or member.islnk():
+                target = member.linkname.encode('utf-8', 'surrogateescape')
+                with io.BufferedReader(io.BytesIO(target)) as stream:
+                    yield name, stream, len(target)
+            elif member.isfile():
+                with archive.extractfile(member) as stream:
+                    yield name, stream, member.size
+            else:
+                raise ScanError('Unsupported archive entry.')
+        while chunk := compressed.read(65536):
+            if chunk.strip(b'\0'):
+                raise ScanError('Unexpected data after the archive.')
+
+
+def scan(entries, location, allowed):
+    seen = set()
+    counts = Counter()
+    blocked = Counter()
+    for path, stream, size in entries:
+        path_findings = [(None, category, fingerprint(value), True) for category, value in text_matches(path)]
+        findings = path_findings + list(file_matches(path, stream, size))
+        display_path = 'path-sha256-' + fingerprint(path) if any(row[3] for row in findings) else path
+        for line, category, digest, _ in findings:
+            counts[category] += 1
+            entry = (path, category, digest)
+            if entry in allowed:
+                seen.add(entry)
+                continue
+            blocked[category] += 1
+            severity, action = RULES[category]
+            print(json.dumps({'path': display_path, 'line' if line else 'object': line or 'file',
+                              'category': category, 'fingerprint': digest, 'location': location,
+                              'severity': severity, 'action': action}))
+    print(json.dumps({'location': location, 'counts': dict(sorted(counts.items())),
+                      'unallowlisted': dict(sorted(blocked.items()))}))
+    if stale := allowed - seen:
+        for path, category, digest in sorted(stale):
+            print(json.dumps({'path': report_path(path), 'object': 'allowlist', 'category': category,
+                              'fingerprint': digest, 'location': location, 'severity': 'review',
+                              'action': 'Remove the stale allowlist entry.'}), file=sys.stderr)
+        return 2
+    return int(bool(blocked))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    selector = parser.add_mutually_exclusive_group(required=True)
+    selector.add_argument('--tree', action='store_true')
+    selector.add_argument('--artifact', type=Path, metavar='DIR_OR_TAR_GZ')
+    parser.add_argument('--allowlist', type=Path)
+    parser.add_argument('--version', action='version', version=VERSION)
+    args = parser.parse_args()
+    try:
+        if args.tree:
+            root, entries = tracked_entries()
+            return scan(entries, 'current', read_allowlist(args.allowlist or root / ALLOWLIST))
+        return scan(artifact_entries(args.artifact), 'artifact', read_allowlist(args.allowlist))
+    except ScanError as exc:
+        print(str(exc), file=sys.stderr)
+    except (OSError, EOFError, ValueError, tarfile.TarError, subprocess.SubprocessError, zlib.error):
+        print('Scan could not read the input.', file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
