@@ -28,8 +28,10 @@ def read_lock(path):
 
 
 def validate_lock(lock):
-    exact(lock, {'schema_version', 'platform', 'images', 'composer', 'packages', 'apk_files', 'proxy_apk_files', 'tools', 'buildkit'})
+    exact(lock, {'schema_version', 'platform', 'images', 'composer', 'packages', 'apk_files', 'proxy_apk_files',
+                 'tools', 'buildkit', 'cargo_lock_sha256'})
     require(lock['schema_version'] == 1 and lock['platform'] == 'linux/amd64')
+    digest(lock['cargo_lock_sha256'])
     exact(lock['images'], {'web', 'proxy', 'miner-agent', 'database'})
     for role, item in lock['images'].items():
         exact(item, {'base', 'dockerfile'})

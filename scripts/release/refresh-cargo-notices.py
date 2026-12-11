@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Download and verify the locked crates, then refresh their offline notice catalog."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import io
+import json
+from pathlib import Path, PurePosixPath
+import re
+import tarfile
+import tomllib
+from urllib.request import urlopen
+
+from contract import decode
+from notices import (BUILD_LOCK, CARGO_LOCK, DIRECTORY, MAX_TEXT_CATALOG_BYTES,
+                     cargo_dependencies, cargo_license_allowed, file_sha256)
+
+ROOT = Path(__file__).resolve().parents[2]
+NOTICE_NAME = re.compile(
+    r'(licen[cs]es?|copying|notices?|copyright|authors|patents|unlicense|'
+    r'third[ _-]?party(?:[ _-]?notices)?)([._-].*)?', re.IGNORECASE,
+)
+NOTICE_SUFFIX = re.compile(r'(?:\.(?:[0-9].*|html|md|rst|text|txt))?', re.IGNORECASE)
+MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
+
+
+def crate_notices(key, locked):
+    name, version = key.removeprefix('cargo:').split('@')
+    with urlopen(locked['download'], timeout=30) as response:
+        if response.url != locked['download']:
+            raise ValueError(f'{key}: unexpected crate archive URL')
+        payload = response.read(MAX_ARCHIVE_BYTES + 1)
+    if len(payload) > MAX_ARCHIVE_BYTES or hashlib.sha256(payload).hexdigest() != locked['pin']:
+        raise ValueError(f'{key}: Cargo notice archive checksum mismatch')
+
+    prefix = f'{name}-{version}/'
+    with tarfile.open(fileobj=io.BytesIO(payload), mode='r:gz') as archive:
+        manifest = tomllib.loads(archive.extractfile(prefix + 'Cargo.toml').read().decode())['package']
+        if manifest['name'] != name or manifest['version'] != version:
+            raise ValueError(f'{key}: crate archive manifest does not match Cargo.lock')
+        # Older Cargo releases used a slash for dual licenses.
+        expression = manifest.get('license', 'NOASSERTION').replace('/', ' OR ')
+        license_file = manifest.get('license-file')
+        if license_file:
+            license_file = str(PurePosixPath(license_file))
+        files = {}
+        for member in archive:
+            if not member.isfile() or not member.name.startswith(prefix):
+                continue
+            relative = member.name.removeprefix(prefix)
+            path = PurePosixPath(relative)
+            if relative == license_file or (NOTICE_NAME.fullmatch(path.name) and NOTICE_SUFFIX.fullmatch(path.suffix)):
+                if relative in files:
+                    raise ValueError(f'{key}: duplicate notice file {relative}')
+                files[relative] = archive.extractfile(member).read().decode('utf-8')
+        if license_file and license_file not in files:
+            raise ValueError(f'{key}: archive is missing its declared license file')
+    return expression, files
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + '\n', encoding='utf-8')
+
+
+def refresh(root):
+    locked_crates = cargo_dependencies(root)
+    catalog_path = root / DIRECTORY / 'dependencies.json'
+    text_path = root / DIRECTORY / 'dependency-text.json'
+    catalog = decode(catalog_path.read_bytes())
+    previous = catalog['dependencies']
+    texts = decode(text_path.read_bytes(), max_bytes=MAX_TEXT_CATALOG_BYTES)
+    records = {key: record for key, record in previous.items() if not key.startswith('cargo:')}
+    previous_exceptions = catalog['license_exceptions']
+    exceptions = {key: entry for key, entry in previous_exceptions.items() if not key.startswith('cargo:')}
+    pending = []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        downloads = {key: pool.submit(crate_notices, key, locked) for key, locked in locked_crates.items()}
+        for key, locked in locked_crates.items():
+            expression, files = downloads[key].result()
+            lock = {**locked, 'license': expression}
+            record = {'lock': lock, 'archive_sha256': locked['pin'], 'files': {}}
+            for path, notice in files.items():
+                sha = hashlib.sha256(notice.encode('utf-8')).hexdigest()
+                record['files'][path] = sha
+                texts[sha] = notice
+            old = previous.get(key, {})
+            if old.get('lock') == lock and old.get('supplemental_files'):
+                record['supplemental_files'] = old['supplemental_files']
+            if not files and not record.get('supplemental_files'):
+                pending.append(f'{key}: archive has no notice files; add reviewed supplemental text')
+            if not cargo_license_allowed(expression):
+                exception = previous_exceptions.get(key, {})
+                if exception.get('lock') == lock and exception.get('decision', '').strip():
+                    exceptions[key] = exception
+                else:
+                    pending.append(f'{key}: {expression} needs a reviewed license-policy exception')
+            records[key] = record
+
+    used = {sha for record in records.values()
+            for section in ('files', 'supplemental_files') for sha in record.get(section, {}).values()}
+    write_json(text_path, {sha: texts[sha] for sha in used})
+    build_path = root / BUILD_LOCK
+    build_lock = decode(build_path.read_bytes())
+    build_lock['cargo_lock_sha256'] = file_sha256(root / CARGO_LOCK)
+    write_json(build_path, build_lock)
+    catalog['dependencies'] = records
+    catalog['license_exceptions'] = exceptions
+    catalog['build_inputs'][BUILD_LOCK] = file_sha256(build_path)
+    write_json(catalog_path, catalog)
+
+    print(f'Verified {len(locked_crates)} crate archives against Cargo.lock.')
+    for key in sorted(locked_crates):
+        if key in exceptions:
+            print(f'{key}: {records[key]["lock"]["license"]}. {exceptions[key]["decision"]}')
+    print(f'{sum("supplemental_files" in records[key] for key in locked_crates)} crates have reviewed supplemental notice sources.')
+    for item in pending:
+        print(item)
+    return bool(pending)
+
+
+if __name__ == '__main__':
+    raise SystemExit(refresh(ROOT))
