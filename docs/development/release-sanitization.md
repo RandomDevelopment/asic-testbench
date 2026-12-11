@@ -45,8 +45,8 @@ release evidence.
 
    Run the tarball command for the actual candidate. The directory command
    applies when you also have a staging directory. The scanner reads tar
-   members without extracting them. It reads link targets as text without
-   following them.
+   members and their directory names without extracting them. It reads link
+   targets as text without following them.
 
 4. Verify the candidate's GitHub Secrets Scan check and use the same Gitleaks
    version to scan the bundle separately for general credentials. Preserve the
@@ -71,7 +71,7 @@ release evidence.
 
 | Category | What the scanner looks for |
 |---|---|
-| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, and assigned pool workers |
+| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, and pool workers including JSON `pools[].user` |
 | `payout_address` | Labeled payout or wallet addresses, common Base58Check and Bech32 addresses, and Ethereum-style addresses |
 | `mac_address`, `serial_number` | Separated MACs, labeled compact MACs, and assigned device serials |
 | `ipv4_address` | IPv4 literals outside the RFC 5737 and loopback ranges |
@@ -81,11 +81,12 @@ release evidence.
 | `firmware_blob` | Files at least 1 MiB with a firmware-related extension, archive name, or known firmware header |
 
 The scanner writes one JSON record per unallowlisted match, then a summary.
-Each record contains a relative path or a path fingerprint if the path contains
-a detected value. It includes a line number or object marker, category, the
-first 16 hexadecimal characters of a SHA-256 digest, location, severity, and
-operator action. The digest identifies a repeat finding. Treat the report as
-private because a short or predictable value can be guessed and hashed.
+Each record contains a path fingerprint, line number or object marker,
+category, value fingerprint, location, severity, and operator action. Both
+fingerprints use the first 16 hexadecimal characters of a SHA-256 digest.
+To identify a path, hash its candidate-relative name without a trailing newline.
+Treat the report as private because a short or predictable value can be guessed
+and hashed.
 
 Use RFC 5737 addresses, MACs in the RFC 7042 documentation block, reserved
 example domains, and explicit redaction markers in examples and fixtures.

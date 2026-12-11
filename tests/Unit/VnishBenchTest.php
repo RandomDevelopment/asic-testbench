@@ -86,7 +86,7 @@ class VnishBenchTest extends TestCase
         $model = $this->model();
         $identity = VnishReadback::identity('192.168.20.10', $info, $model);
         $settings = ['pools' => [], 'misc' => ['ignore_broken_sensors' => false, 'automatic_pause_on_boot' => true]];
-        $pools = array_map(fn ($i) => ['url' => 'stratum+tcp://pool.example.invalid'.$i.'.example.invalid:3333', 'user' => 'bench.02d8472b0ade'], [1, 2, 3]);
+        $pools = array_map(fn ($i) => ['url' => 'stratum+tcp://pool'.$i.'.example.invalid:3333', 'user' => 'bench.02d8472b0ade'], [1, 2, 3]);
         $writes = [];
         $agent = new VnishBench(static fn () => null, static function ($endpoint, $body, $token) use (&$settings, &$writes, $info, $model) {
             if ($endpoint === 'settings' && $body !== null) {
@@ -120,7 +120,7 @@ class VnishBenchTest extends TestCase
     {
         $info = $this->info();
         $model = $this->model();
-        $pools = array_map(fn ($i) => ['url' => 'stratum+tcp://pool.example.invalid'.$i.'.example.invalid:3333', 'user' => 'bench.02d8472b0ade'], [1, 2, 3]);
+        $pools = array_map(fn ($i) => ['url' => 'stratum+tcp://pool'.$i.'.example.invalid:3333', 'user' => 'bench.02d8472b0ade'], [1, 2, 3]);
         $requests = [];
         $agent = new VnishBench(static fn () => null, static function ($endpoint, $body, $token) use (&$requests, $info, $model, $pools) {
             $requests[] = [$endpoint, $token];

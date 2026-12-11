@@ -6,6 +6,7 @@ from collections import Counter
 import gzip
 import hashlib
 import io
+from itertools import chain
 import ipaddress
 import json
 import os
@@ -204,9 +205,7 @@ def relative_name(path):
 
 
 def report_path(path):
-    if any(text_matches(path)):
-        return 'path-sha256-' + fingerprint(path)
-    return path
+    return 'path-sha256-' + fingerprint(path)
 
 
 def read_allowlist(path):
@@ -241,24 +240,53 @@ def unique_fields(pairs):
     return fields
 
 
+def native_pool_workers(text):
+    try:
+        pending = [json.loads(text)]
+    except (ValueError, RecursionError):
+        return
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            pools = node.get('pools')
+            if isinstance(pools, list):
+                for pool in pools:
+                    if isinstance(pool, dict):
+                        worker = pool.get('user')
+                        if isinstance(worker, str) and worker.strip() and not is_placeholder(worker):
+                            yield worker
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+
+
 def file_matches(path, stream, size):
+    if stream is None:
+        return
     prefix = stream.peek(8192)[:8192]
     if size >= 1 << 20 and (FIRMWARE_NAME.search(path) or prefix.startswith(FIRMWARE_MAGIC)):
-        yield None, 'firmware_blob', hashlib.file_digest(stream, 'sha256').hexdigest()[:16], False
+        yield 'file', 'firmware_blob', hashlib.file_digest(stream, 'sha256').hexdigest()[:16]
         return
     if prefix.startswith((b'\xff\xfe', b'\xfe\xff')):
-        lines = io.TextIOWrapper(stream, encoding='utf-16', errors='replace')
+        encoding = 'utf-16'
     elif b'\0' not in prefix:
-        lines = io.TextIOWrapper(stream, encoding='utf-8', errors='replace')
+        encoding = 'utf-8-sig'
     else:
         return
-    for line_number, line in enumerate(lines, 1):
-        for category, value in text_matches(line):
-            yield line_number, category, fingerprint(value), value.casefold() in path.casefold()
-    lines.detach()
+    with io.TextIOWrapper(stream, encoding=encoding, errors='replace') as text:
+        if path.lower().endswith('.json') or prefix.decode(encoding, errors='replace').lstrip().startswith(('{', '[')):
+            body = text.read()
+            for worker in native_pool_workers(body):
+                yield 'pool-user', 'pool_worker', fingerprint(worker)
+            lines = io.StringIO(body)
+        else:
+            lines = text
+        for line_number, line in enumerate(lines, 1):
+            for category, value in text_matches(line):
+                yield line_number, category, fingerprint(value)
 
 
-def path_entries(root, paths):
+def path_entries(root, paths, *, directories=False):
     checked_parents = set()
     for name in paths:
         path = root / name
@@ -275,6 +303,8 @@ def path_entries(root, paths):
         elif stat.S_ISREG(info.st_mode):
             with path.open('rb') as stream:
                 yield name, stream, info.st_size
+        elif directories and stat.S_ISDIR(info.st_mode):
+            yield name, None, 0
         else:
             raise ScanError('Unsupported filesystem entry.')
 
@@ -297,8 +327,8 @@ def artifact_entries(artifact):
             raise error
         paths = (PurePosixPath(Path(directory).relative_to(root), name).as_posix()
                  for directory, dirs, files in os.walk(root, onerror=raise_walk_error)
-                 for name in sorted(files + [name for name in dirs if (Path(directory) / name).is_symlink()]))
-        yield from path_entries(root, (relative_name(name) for name in paths))
+                 for name in sorted(files + dirs))
+        yield from path_entries(root, (relative_name(name) for name in paths), directories=True)
         return
     with gzip.open(artifact, 'rb') as compressed, tarfile.open(fileobj=compressed, mode='r:') as archive:
         names = set()
@@ -310,8 +340,8 @@ def artifact_entries(artifact):
                 raise ScanError('Duplicate archive path.')
             names.add(name)
             if member.isdir():
-                continue
-            if member.issym() or member.islnk():
+                yield name, None, 0
+            elif member.issym() or member.islnk():
                 target = member.linkname.encode('utf-8', 'surrogateescape')
                 with io.BufferedReader(io.BytesIO(target)) as stream:
                     yield name, stream, len(target)
@@ -320,6 +350,10 @@ def artifact_entries(artifact):
                     yield name, stream, member.size
             else:
                 raise ScanError('Unsupported archive entry.')
+        # TarFile.next() also returns None after some invalid headers.
+        compressed.seek(archive.offset)
+        if compressed.read(2 * tarfile.BLOCKSIZE) != bytes(2 * tarfile.BLOCKSIZE):
+            raise ScanError('Invalid archive terminator.')
         while chunk := compressed.read(65536):
             if chunk.strip(b'\0'):
                 raise ScanError('Unexpected data after the archive.')
@@ -330,10 +364,8 @@ def scan(entries, location, allowed):
     counts = Counter()
     blocked = Counter()
     for path, stream, size in entries:
-        path_findings = [(None, category, fingerprint(value), True) for category, value in text_matches(path)]
-        findings = path_findings + list(file_matches(path, stream, size))
-        display_path = 'path-sha256-' + fingerprint(path) if any(row[3] for row in findings) else path
-        for line, category, digest, _ in findings:
+        path_findings = (('path', category, fingerprint(value)) for category, value in text_matches(path))
+        for location_id, category, digest in chain(path_findings, file_matches(path, stream, size)):
             counts[category] += 1
             entry = (path, category, digest)
             if entry in allowed:
@@ -341,7 +373,8 @@ def scan(entries, location, allowed):
                 continue
             blocked[category] += 1
             severity, action = RULES[category]
-            print(json.dumps({'path': display_path, 'line' if line else 'object': line or 'file',
+            locator = 'line' if isinstance(location_id, int) else 'object'
+            print(json.dumps({'path': report_path(path), locator: location_id,
                               'category': category, 'fingerprint': digest, 'location': location,
                               'severity': severity, 'action': action}))
     print(json.dumps({'location': location, 'counts': dict(sorted(counts.items())),

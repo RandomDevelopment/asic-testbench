@@ -1,3 +1,4 @@
+import gzip
 import hashlib
 import io
 import json
@@ -18,6 +19,14 @@ def run_scan(root, *args):
         [sys.executable, '-B', str(SCANNER), *map(str, args)],
         cwd=root, capture_output=True, text=True, check=False,
     )
+
+
+def finding_rows(result):
+    return [row for row in map(json.loads, result.stdout.splitlines()) if 'path' in row]
+
+
+def path_id(path):
+    return 'path-sha256-' + hashlib.sha256(path.encode()).hexdigest()[:16]
 
 
 class ReleaseSanitizeTest(unittest.TestCase):
@@ -56,7 +65,8 @@ class ReleaseSanitizeTest(unittest.TestCase):
             'customer_data': ('FAKE' + '-CUSTOMER', 'customer_id = '),
         }
         self.git('init', '-q')
-        for folder in ('docs/development/evidence', 'tests/fixtures', 'previous-work'):
+        folders = ('docs/development/evidence', 'tests/fixtures', 'previous-work')
+        for folder in folders:
             path = self.root / folder / 'record.txt'
             path.parent.mkdir(parents=True)
             path.write_text(''.join(prefix + value + '\n' for value, prefix in values.values()))
@@ -67,7 +77,7 @@ class ReleaseSanitizeTest(unittest.TestCase):
         allowlist.write_text('[]')
         result = run_scan(self.root, '--tree', '--allowlist', allowlist)
         self.assertEqual(result.returncode, 1, result.stderr)
-        findings = [row for row in map(json.loads, result.stdout.splitlines()) if 'path' in row]
+        findings = finding_rows(result)
         self.assertEqual(len(findings), 3 * len(values))
         for finding in findings:
             value, _ = values[finding['category']]
@@ -75,7 +85,7 @@ class ReleaseSanitizeTest(unittest.TestCase):
             self.assertEqual(finding['line'], list(values).index(finding['category']) + 1)
             self.assertEqual(finding['location'], 'current')
             self.assertTrue(finding['severity'] and finding['action'])
-            self.assertTrue(finding['path'].endswith('/record.txt'))
+            self.assertIn(finding['path'], {path_id(folder + '/record.txt') for folder in folders})
         for value, _ in values.values():
             self.assertTrue(value not in result.stdout + result.stderr, 'finding leaked a value')
 
@@ -111,9 +121,9 @@ class ReleaseSanitizeTest(unittest.TestCase):
         (self.root / 'tiny.bin').write_bytes(b'\x00')
         result = run_scan(self.root, '--artifact', self.root)
         self.assertEqual(result.returncode, 1, result.stderr)
-        findings = [row for row in map(json.loads, result.stdout.splitlines()) if 'path' in row]
+        findings = finding_rows(result)
         self.assertEqual([(row['path'], row['category'], row['location']) for row in findings],
-                         [('miner.bin', 'firmware_blob', 'artifact')])
+                         [(path_id('miner.bin'), 'firmware_blob', 'artifact')])
         archive = self.root / 'bundle.tar.gz'
         with tarfile.open(archive, 'w:gz') as bundle:
             for name, content in [(f'./{ip}.txt', ip.encode()), ('miner.bin', firmware)]:
@@ -123,7 +133,7 @@ class ReleaseSanitizeTest(unittest.TestCase):
         result = run_scan(self.root, '--artifact', archive)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertTrue(ip not in result.stdout + result.stderr, 'finding leaked a value')
-        findings = [row for row in map(json.loads, result.stdout.splitlines()) if 'path' in row]
+        findings = finding_rows(result)
         self.assertEqual({row['category'] for row in findings}, {'ipv4_address', 'firmware_blob'})
         archive.write_bytes(archive.read_bytes()[:-1])
         result = run_scan(self.root, '--artifact', archive)
@@ -132,3 +142,58 @@ class ReleaseSanitizeTest(unittest.TestCase):
         with tarfile.open(archive, 'w:gz') as bundle:
             bundle.addfile(tarfile.TarInfo('../escape'))
         self.assertEqual(run_scan(self.root, '--artifact', archive).returncode, 2)
+
+    def test_reports_never_print_member_names_or_stale_allowlist_paths(self):
+        sample_worker = '.'.join(('account', 'fake-rig'))
+        other = sample_worker + '.txt'
+        (self.root / 'config.txt').write_text('worker = ' + sample_worker)
+        (self.root / other).write_text('.'.join(('10', '5', '13', '37')))
+        allowed = self.root / 'allowed.json'
+        allowed.write_text(json.dumps([{
+            'path': other, 'category': 'pool_worker', 'fingerprint': 'a' * 16,
+            'reason': 'Generated stale entry',
+        }]))
+        result = run_scan(self.root, '--artifact', self.root, '--allowlist', allowed)
+        self.assertEqual(result.returncode, 2)
+        with self.subTest('finding'):
+            self.assertTrue(sample_worker not in result.stdout, 'finding exposed a member name')
+        with self.subTest('stale entry'):
+            self.assertTrue(sample_worker not in result.stderr, 'stale entry exposed a member name')
+
+    def test_scans_native_pool_worker(self):
+        sample_worker = '.'.join(('account', 'fake-rig'))
+        (self.root / 'config').write_text('\n' + json.dumps({
+            'pools': [{'url': 'stratum+tcp://pool.example.invalid:3333', 'user': sample_worker}],
+        }, indent=2))
+        result = run_scan(self.root, '--artifact', self.root)
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(sample_worker not in result.stdout + result.stderr, 'finding exposed a worker')
+        self.assertEqual([row['category'] for row in finding_rows(result)], ['pool_worker'])
+
+    def test_rejects_an_invalid_tar_terminator(self):
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode='w') as bundle:
+            member = tarfile.TarInfo('report.txt')
+            member.size = 1
+            bundle.addfile(member, io.BytesIO(b'x'))
+        archive = self.root / 'bundle.tar.gz'
+        for tail in (b'!' * 512 + bytes(1024), b'!' * 17):
+            with self.subTest(tail_size=len(tail)):
+                archive.write_bytes(gzip.compress(raw.getvalue()[:1024] + tail))
+                self.assertEqual(run_scan(self.root, '--artifact', archive).returncode, 2)
+
+    def test_scans_empty_artifact_directory_names(self):
+        name = '.'.join(('10', '5', '13', '37'))
+        (self.root / name).mkdir()
+        archive = self.root / 'bundle.tar.gz'
+        with tarfile.open(archive, 'w:gz') as bundle:
+            member = tarfile.TarInfo(name)
+            member.type = tarfile.DIRTYPE
+            bundle.addfile(member)
+        for artifact in (self.root, archive):
+            with self.subTest(mode='directory' if artifact.is_dir() else 'archive'):
+                result = run_scan(self.root, '--artifact', artifact)
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue(name not in result.stdout + result.stderr, 'finding exposed a directory name')
+                self.assertEqual([(row['path'], row['category']) for row in finding_rows(result)],
+                                 [(path_id(name), 'ipv4_address')])
