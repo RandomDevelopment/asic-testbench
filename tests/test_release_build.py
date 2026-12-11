@@ -137,6 +137,7 @@ class ReleaseBuildTest(unittest.TestCase):
             overlay = root / 'overlay.oci'
             for name in ('usr/share/doc/asic-testbench/.wh.notices.txt',
                          './usr/share/doc/.wh.asic-testbench', './.wh..wh..opq',
+                         'usr/share/doc/unused/../.wh.asic-testbench',
                          'usr/share/doc/asic-testbench'):
                 with self.subTest(name=name):
                     write_oci(overlay, base_layer, layer_bytes((name, b'')))
@@ -144,6 +145,11 @@ class ReleaseBuildTest(unittest.TestCase):
                         build.inspect_payload(overlay, expected_notices)
             write_oci(overlay, base_layer, layer_bytes(
                 (build.IMAGE_PATH, expected_notices), ('usr/share/doc/.wh.asic-testbench', b''),
+            ))
+            with self.assertRaises(ValueError):
+                build.inspect_payload(overlay, expected_notices)
+            write_oci(overlay, base_layer, layer_bytes(
+                ('usr/share/doc/asic-testbench/.wh.notices.txt', b''), (build.IMAGE_PATH, expected_notices),
             ))
             build.inspect_payload(overlay, expected_notices)
             revision = 'a' * 40

@@ -156,39 +156,34 @@ def inspect_payload(oci, notices=None):
         require(config['config'].get('User') not in (None, '', 'root', '0', '0:0'))
         for layer in manifest['layers']:
             content = archive.extractfile('blobs/sha256/' + layer['digest'].split(':')[1]).read()
-            whiteouts = []
-            entries = []
             with tarfile.open(fileobj=io.BytesIO(content), mode='r:*') as files:
                 for item in files:
                     name = item.name.lstrip('./')
                     require(not any(name.endswith('/' + suffix) or name == suffix for suffix in forbidden))
                     if notices is not None:
                         path = PurePosixPath(item.name.lstrip('/'))
-                        if path.name == '.wh..wh..opq' and path.parent in notice_dirs:
-                            whiteouts.append((path.parent, False))
-                        elif path.name.startswith('.wh.'):
-                            removed = path.parent / path.name.removeprefix('.wh.')
-                            if removed == notice_path or removed in notice_dirs:
-                                whiteouts.append((removed, True))
+                        require('..' not in path.parts)
+                        if path.name.startswith('.wh.'):
+                            # Docker applies deletions before subsequent entries in tar order.
+                            opaque = path.name == '.wh..wh..opq'
+                            removed = path.parent if opaque else path.parent / path.name.removeprefix('.wh.')
+                            notice_entries = {
+                                entry: valid for entry, valid in notice_entries.items()
+                                if removed not in entry.parents and (opaque or entry != removed)
+                            }
                         elif path == notice_path:
-                            matches = (item.isfile() and item.size == len(notices)
-                                       and files.extractfile(item).read() == notices)
-                            entries.append((path, matches))
+                            notice_entries[path] = (item.isfile() and item.size == len(notices)
+                                                    and files.extractfile(item).read() == notices)
                         elif path in notice_dirs:
-                            entries.append((path, item.isdir()))
+                            if not item.isdir():
+                                notice_entries = {entry: valid for entry, valid in notice_entries.items()
+                                                  if path not in entry.parents}
+                            notice_entries[path] = item.isdir()
                     if name.startswith('workspace/'):
                         relative = name[len('workspace/'):]
                         require(not relative.startswith(('previous-work/', '.git/', 'node_modules/', 'firmware-private/', 'vendor-tools/')))
                         require(not relative.startswith('tests/') or relative == 'tests/fixtures/s21/healthy-pass.json'
                                 or relative in ('tests', 'tests/fixtures', 'tests/fixtures/s21'))
-            # Whiteouts affect lower layers even when they follow a replacement in this tar.
-            for removed, include_path in whiteouts:
-                notice_entries = {path: valid for path, valid in notice_entries.items()
-                                  if removed not in path.parents and (path != removed or not include_path)}
-            for path, valid in entries:
-                if path in notice_dirs and not valid:
-                    notice_entries = {child: value for child, value in notice_entries.items() if path not in child.parents}
-                notice_entries[path] = valid
     require(notices is None or (notice_entries.get(notice_path) and all(notice_entries.values())))
 
 
