@@ -79,7 +79,7 @@ release evidence.
 
 | Category | What the scanner looks for |
 |---|---|
-| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, JSON `pools[].user`, and quoted users on the same line as a Stratum URL |
+| `pool_endpoint`, `pool_worker` | Stratum endpoints, usernames in Stratum URLs, JSON `pools[].user`, users in JSON objects containing a Stratum URL, and quoted users on the same text line as a Stratum URL |
 | `payout_address` | Labeled payout or wallet addresses, common Base58Check and Bech32 addresses, and Ethereum-style addresses |
 | `mac_address`, `serial_number` | Separated MACs, labeled compact MACs, and assigned device serials |
 | `ipv4_address` | IPv4 literals outside the RFC 5737 and loopback ranges |
@@ -88,7 +88,9 @@ release evidence.
 | `customer_data` | Assigned customer names, identifiers, contact details and record markers |
 | `firmware_blob` | Files at least 1 MiB with a firmware-related extension, archive name, or known firmware header |
 
-The scanner writes one JSON record per unallowlisted match, then a summary.
+The scanner decodes JSON documents and complete JSON Lines records before
+checking their values. It writes one JSON record per unallowlisted match, then
+a summary.
 Each record contains a path fingerprint, line number or object marker,
 category, value fingerprint, location, severity, and operator action. Both
 fingerprints use the first 16 hexadecimal characters of a SHA-256 digest.

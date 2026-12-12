@@ -30,7 +30,7 @@ MAC = re.compile(
     r'(?<![\w:-])(?:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}|'
     r'[0-9a-f]{4}(?:\.[0-9a-f]{4}){2})(?![\w:-])', re.I,
 )
-COMPACT_MAC_KEY = r'\bmac(?:[_-]?address)?'
+COMPACT_MAC_KEY = r'(?<![A-Za-z0-9])mac(?:[_-]?address)?'
 COMPACT_MAC_LABEL = re.compile(rf'{COMPACT_MAC_KEY}\Z', re.I)
 COMPACT_MAC = re.compile(rf'{COMPACT_MAC_KEY}["\x27]?[ \t]*[:=][ \t]*["\x27]?([0-9a-f]{{12}})\b', re.I)
 HOST = re.compile(
@@ -200,7 +200,7 @@ def reportable_mac(value):
     return not compact.startswith('00005e0053') and compact not in {'0' * 12, 'f' * 12}
 
 
-def text_matches(line, *, assignments=True):
+def text_matches(line):
     for match in IPV4.finditer(line):
         value = match[0]
         if ipv4_finding(value):
@@ -217,11 +217,6 @@ def text_matches(line, *, assignments=True):
     for match in PAYOUT_ADDRESS.finditer(line):
         if valid_payout(match[0]):
             yield 'payout_address', match[0]
-    if assignments:
-        yield from assignment_matches(line)
-
-
-def assignment_matches(line):
     for value in COMPACT_MAC.findall(line):
         if reportable_mac(value):
             yield 'mac_address', value
@@ -299,26 +294,33 @@ def json_matches(root):
     while pending:
         node, pool_record = pending.pop()
         if isinstance(node, JsonObject):
-            pool_record = pool_record or any(isinstance(value, str) and STRATUM_URL.match(value)
+            pool_record = pool_record or any(isinstance(value, str) and STRATUM_URL.search(value)
                                              for _, value in node)
             for key, value in node:
+                yield from text_matches(key)
                 if key == 'pools' and isinstance(value, list):
                     pending.extend((pool, True) for pool in value)
-                else:
-                    pending.append((value, False))
-                if not isinstance(value, str):
                     continue
+                if not isinstance(value, str):
+                    pending.append((value, False))
+                    continue
+                labeled = None
                 if FIELD_LABEL.fullmatch(key) or (pool_record and key.lower() in {'user', 'username'}):
-                    if finding := field_finding(key, value):
-                        yield finding
+                    labeled = field_finding(key, value)
                 elif (COMPACT_MAC_LABEL.search(key)
                       and re.fullmatch(r'[0-9a-f]{12}', value, re.I) and reportable_mac(value)):
-                    yield 'mac_address', value
+                    labeled = ('mac_address', value)
+                if labeled:
+                    yield labeled
+                for line in value.splitlines():
+                    for finding in text_matches(line):
+                        if finding != labeled:
+                            yield finding
         elif isinstance(node, list):
             pending.extend((item, False) for item in node)
         elif isinstance(node, str):
             for line in node.splitlines():
-                yield from assignment_matches(line)
+                yield from text_matches(line)
 
 
 def file_matches(path, stream, size):
@@ -342,12 +344,15 @@ def file_matches(path, stream, size):
             lines = io.StringIO(body)
         else:
             lines = text
-        for line_number, line in enumerate(lines, 1):
-            for category, value in text_matches(line, assignments=decoded is None):
-                yield line_number, category, fingerprint(value)
         if decoded is not None:
             for category, value in json_matches(decoded):
                 yield 'json-field', category, fingerprint(value)
+            return
+        for line_number, line in enumerate(lines, 1):
+            record = decode_json(line) if line.lstrip().startswith(('{', '[')) else None
+            matches = json_matches(record) if record is not None else text_matches(line)
+            for category, value in matches:
+                yield line_number, category, fingerprint(value)
 
 
 def path_entries(root, paths, *, directories=False):

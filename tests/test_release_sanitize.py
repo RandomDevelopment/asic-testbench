@@ -194,6 +194,7 @@ class ReleaseSanitizeTest(unittest.TestCase):
                       ({key: 8331}, 8331, 'customer_data'),
                       ({'mac': mac}, mac, 'mac_address'),
                       ({'device-mac': mac}, mac, 'mac_address'),
+                      ({'device_mac': mac}, mac, 'mac_address'),
                       ({'message': key + ' = ' + value}, value, 'customer_data'))
         fixture = self.root / 'report.json'
         for fields, sample, category in json_cases:
@@ -233,6 +234,46 @@ class ReleaseSanitizeTest(unittest.TestCase):
         record.write_text('user: ' + key + ' = ' + value)
         result = run_scan(self.root, '--artifact', self.root)
         self.assertEqual([row['category'] for row in finding_rows(result)], ['customer_data'])
+
+        record.write_text(f'device_mac={mac}')
+        result = run_scan(self.root, '--artifact', self.root)
+        self.assertEqual([row['category'] for row in finding_rows(result)], ['mac_address'])
+
+    def test_scans_json_lines_and_escaped_urls(self):
+        sample = self.root / 'report.log'
+        customer_label = 'customer' + '_id'
+        sample_customer = 'FAKE' + '-ID'
+        document = json.dumps({'message': f'{customer_label} = "{sample_customer}"'})
+        for text in (document, document + '\n' + json.dumps({'message': 'ready'})):
+            with self.subTest(json_lines='\n' in text):
+                sample.write_text(text)
+                result = run_scan(self.root, '--artifact', self.root)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
+                                 [('customer_data', hashlib.sha256(sample_customer.encode()).hexdigest()[:16])])
+
+        sample_worker = 'account' + '.fake-rig'
+        pool = 'stratum+tcp://' + 'pool.example.invalid:3333'
+        for prefix in ('  ', 'captured '):
+            with self.subTest(log_prefix=prefix.strip() != ''):
+                sample.write_text(json.dumps({'message': prefix + pool, 'user': sample_worker}))
+                result = run_scan(self.root, '--artifact', self.root)
+                self.assertEqual([row['category'] for row in finding_rows(result)], ['pool_worker'])
+
+        endpoint = 'stratum+tcp://' + sample_worker + '@' + 'pool.release.test:3333'
+        sample_download = 'FAKE' + '-DOWNLOAD'
+        firmware = 'https://' + 'fw.release.test' + '/private/firmware.tgz?token=' + sample_download
+        document = json.dumps({'endpoints': [endpoint, firmware]})
+        expected = (('pool_endpoint', endpoint), ('pool_worker', sample_worker),
+                    ('private_firmware_url', firmware), ('firmware_download_token', sample_download))
+        for escaped in (False, True):
+            with self.subTest(escaped=escaped):
+                sample.write_text(document.replace('/', '\\/') if escaped else document)
+                result = run_scan(self.root, '--artifact', self.root)
+                self.assertEqual(result.returncode, 1)
+                self.assertCountEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
+                                      [(key, hashlib.sha256(value.encode()).hexdigest()[:16])
+                                       for key, value in expected])
 
     def test_scans_tar_owner_and_pax_metadata(self):
         hostname = 'fake-owner' + '.internal'
