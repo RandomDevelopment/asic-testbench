@@ -47,16 +47,16 @@ LINK_DEFINITION = re.compile(
     r" {0,3}\[(?!\^)(?P<label>" + REFERENCE_LABEL + r"+)\]:\s*(?:" + DESTINATION + r")"
     r"(?:\s+" + LINK_TITLE + r")?[ \t]*(?:\n|$)",
 )
-CODE_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)([\s\S]*?)(?<!`)(?P=ticks)(?!`)")
+CODE_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>[\s\S]*?)(?<!`)(?P=ticks)(?!`)")
 PROSE_LINK = re.compile(
-    LINK_OPEN + LINK_TEXT + r"\]\(\s*(?:" + DESTINATION + r")(?:\s+" + LINK_TITLE + r")?\s*\)"
+    LINK_OPEN + r"(?P<link_text>" + LINK_TEXT + r")\]\(\s*(?:" + DESTINATION + r")(?:\s+" + LINK_TITLE + r")?\s*\)"
     r"""|</?(?P<tag>[a-z][\w:-]*)(?P<attributes>\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>"""
     r"""|<(?P<autolink>https?://[^<>\s]+)>|(?<![\w/])(?P<bare_url>https?://github\.com/[^\s<>"')\]|]+)|"""
     + CODE_SPAN.pattern,
     re.M | re.I,
 )
 HTML_ATTRIBUTE = re.compile(r"""\s+([^\s="'<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?""")
-LIST_MARKER = re.compile(r"^ *(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=\S)")
+LIST_MARKER = re.compile(r"^ *(?:[-+*]|(?P<ordinal>[0-9]{1,9})(?P<delimiter>[.)])) {1,4}(?=\S)")
 FENCE = re.compile(r"^ {0,3}([`]{3,}|~{3,})(.*)$")
 ATX = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)")
 SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
@@ -95,24 +95,33 @@ def markdown_lines(text, *, include_comments=False):
     fence_indent = 0
     fence_quote_depth = 0
     fence_language = ""
-    list_indents = [0]
+    list_items = [(0, -1, None)]
+    previous_quote_depth = 0
     paragraph = False
     for number, line in enumerate(text.splitlines(), 1):
         quote_prefix = re.match(r"^(?: {0,3}> ?)+", line)
         quote_depth = quote_prefix[0].count(">") if quote_prefix else 0
         if fence and quote_depth < fence_quote_depth:
             fence = None
+        if not fence and quote_depth > previous_quote_depth:
+            paragraph = False
+        previous_quote_depth = quote_depth
         line = (line[quote_prefix.end():] if quote_prefix else line).expandtabs(4)
         if not line.strip():
             paragraph = False
             yield number, "", fence_language if fence else None, True
             continue
         indent = len(line) - len(line.lstrip(" "))
-        while indent < list_indents[-1]:
-            list_indents.pop()
+        item = LIST_MARKER.match(line)
+        ordered_sibling = False
+        while indent < list_items[-1][0]:
+            _, marker_indent, delimiter = list_items.pop()
+            if item and delimiter and indent == marker_indent and delimiter == item["delimiter"]:
+                ordered_sibling = True
+        content_indent = list_items[-1][0]
         if fence and indent < fence_indent:
             fence = None
-        content = line[list_indents[-1]:]
+        content = line[content_indent:]
         if fence:
             marker = FENCE.match(content)
             if marker and marker[1].startswith(fence) and not marker[2].strip():
@@ -125,13 +134,16 @@ def markdown_lines(text, *, include_comments=False):
             paragraph = False
             yield number, "", None, True
             continue
-        if indent < list_indents[-1] + 4 and (item := LIST_MARKER.match(line)):
-            list_indents.append(item.end())
-            content = line[item.end():]
+        if item and indent < content_indent + 4 and (
+            not paragraph or not item["ordinal"] or int(item["ordinal"]) == 1 or ordered_sibling
+        ):
+            content_indent = item.end()
+            list_items.append((content_indent, indent, item["delimiter"]))
+            content = line[content_indent:]
             paragraph = False
         if marker := FENCE.match(content):
             fence = marker[1]
-            fence_indent = list_indents[-1]
+            fence_indent = content_indent
             fence_quote_depth = quote_depth
             fence_language = next(iter(marker[2].lower().split()), "")
             paragraph = False
@@ -139,8 +151,9 @@ def markdown_lines(text, *, include_comments=False):
         elif content.startswith("    ") and not paragraph:
             yield number, "", None, True
         else:
-            yield number, content, None, not paragraph
-            paragraph = not (ATX.match(content) or SETEXT.fullmatch(content))
+            heading = ATX.match(content)
+            yield number, content, None, not paragraph or heading is not None
+            paragraph = not (heading or SETEXT.fullmatch(content))
 
 
 def heading_anchors(text):
@@ -193,7 +206,7 @@ def markdown_blocks(lines):
         yield first, "\n".join(block)
 
 
-def markdown_references(lines):
+def markdown_references(lines, code_spans):
     defined = set()
     references = []
     for first, block in markdown_blocks(lines):
@@ -206,9 +219,16 @@ def markdown_references(lines):
         source = block[offset:]
         # A link or tag consumes its literal title or attributes before they can start another match.
         for match in PROSE_LINK.finditer(source):
-            if match["ticks"]:
-                continue
             number = first + source.count("\n", 0, match.start())
+            if match["ticks"]:
+                if "\n" not in match["code"]:
+                    code_spans.append((number, match["code"]))
+                continue
+            if match["link_text"]:
+                for span in CODE_SPAN.finditer(match["link_text"]):
+                    if "\n" not in span["code"]:
+                        line = number + match["link_text"].count("\n", 0, span.start())
+                        code_spans.append((line, span["code"]))
             if match["tag"]:
                 tag = match["tag"].lower()
                 for attribute, double, single, bare in HTML_ATTRIBUTE.findall(match["attributes"] or ""):
@@ -316,23 +336,20 @@ def documentation_errors(root, tracked):
             include_comments=name.startswith(".github/ISSUE_TEMPLATE/"),
         ))
         known_paths = paths | NON_SOURCE_PATHS.get(name, set())
-        for number, target, missing_label in markdown_references(lines):
+        code_spans = []
+        for number, target, missing_label in markdown_references(lines, code_spans):
             if missing_label is None:
                 check_link(name, number, target)
             else:
                 errors.append(f"{name}:{number}: missing link reference definition: {missing_label}")
         for number, line, language, _ in lines:
-            if language is None:
-                spans = [match[2] for match in CODE_SPAN.finditer(line)]
-            elif language in SHELL_FENCES and not line.lstrip().startswith("#"):
-                spans = [line]
-            else:
-                continue
-            for span in spans:
-                errors.extend(
-                    f"{name}:{number}: {error}"
-                    for error in command_errors(span, known_paths, roots, scripts, ci_tasks)
-                )
+            if language in SHELL_FENCES and not line.lstrip().startswith("#"):
+                code_spans.append((number, line))
+        for number, span in code_spans:
+            errors.extend(
+                f"{name}:{number}: {error}"
+                for error in command_errors(span, known_paths, roots, scripts, ci_tasks)
+            )
 
     if CONTACTS in tracked:
         for number, line in enumerate((root / CONTACTS).read_text(encoding="utf-8").splitlines(), 1):
@@ -388,9 +405,12 @@ class TestDocumentationReferences(unittest.TestCase):
             "A paragraph\n    [Guide](missing.md)",
             "`\n\n[Guide](missing.md)\n\n`",
             "- An unmatched `\n- [Guide](missing.md) followed by `",
+            "1. An unmatched `\n2. [Guide](missing.md) followed by `",
             "1. Item\n   ~~~markdown\n   Literal example\n\n[Guide](missing.md)",
             "> ~~~markdown\n> Literal example\n[Guide](missing.md)",
             '[Guide](guide.md "A literal `")\n[Broken](missing.md) `',
+            "Text `\n# [Guide](missing.md) `",
+            "Text `\n> [Guide](missing.md) `",
         ):
             with self.subTest(text=text):
                 self.assert_error(text, "untracked link target", "missing")
@@ -401,10 +421,12 @@ class TestDocumentationReferences(unittest.TestCase):
         self.write("docs/guide.md", "# Guide")
         for text in (
             '[Guide](guide.md "[Example](missing.md)")',
+            '[Guide](guide.md "Example: `missing.md`")',
             '[Guide][setup]\n\n[setup]: guide.md "[Example](missing.md)"',
             r"\[Example](missing.md)",
             "10. Item\n    ~~~markdown\n    [Guide](missing.md)\n    ~~~",
             "Paragraph\n***\n    [Example](missing.md)",
+            "Example `\n2. [Example](missing.md)\n`",
         ):
             with self.subTest(text=text):
                 self.write("docs/example.md", text)
@@ -479,6 +501,8 @@ class TestDocumentationReferences(unittest.TestCase):
 
     def test_inline_code_requires_a_repository_path(self):
         self.assert_error("Run `python3 scripts/missing.py`.", "missing repository path", "scripts/missing.py")
+        self.write("docs/guide.md", "# Guide")
+        self.assert_error("[`scripts/missing.py`](guide.md)", "missing repository path", "scripts/missing.py")
 
     def test_fenced_command_requires_a_repository_path(self):
         self.assert_error(
@@ -521,6 +545,11 @@ class TestDocumentationReferences(unittest.TestCase):
 
 [guide label]: heading%20%28guide%29.md#next-steps
 [Use `guide`]: heading%20%28guide%29.md#next-steps
+
+Paragraph
+> [quoted guide]: heading%20%28guide%29.md#next-steps
+
+[Quote definition][quoted guide]
 
 10. See [Guide][numbered].
 
