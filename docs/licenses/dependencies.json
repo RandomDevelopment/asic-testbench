@@ -218,7 +218,10 @@
     },
     "cargo:asic-rs-firmwares-goldshell@0.8.11": {
       "archive_sha256": "01950383c31188b981f0304eb23b4cca35485701751aa7cd2ab0526fa21ad6f8",
-      "files": {},
+      "files": {
+        "src/backends/v1/mod.rs (copyright and license header)": "552cd896a34eef9d22bb16414dac9671d13257a026489c83898336eef49b3d3f",
+        "src/backends/v1/web.rs (copyright and license header)": "9fb6dc4efaa21e688533c9c6410d1c65d689e7df1440c26e23613c49163bc389"
+      },
       "lock": {
         "distribution": "bundled in the observation-agent binary when selected for the build",
         "download": "https://static.crates.io/crates/asic-rs-firmwares-goldshell/asic-rs-firmwares-goldshell-0.8.11.crate",
@@ -1216,7 +1219,8 @@
       "archive_sha256": "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4",
       "files": {
         "LICENSE-APACHE": "275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427",
-        "LICENSE-MIT": "6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd"
+        "LICENSE-MIT": "6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd",
+        "src/mpsc/queue.rs (copyright and license header)": "9e752188d388918985f0d152d553c7d237d858a9dc2e51b97cb1b20e6c15ec7a"
       },
       "lock": {
         "distribution": "bundled in the observation-agent binary when selected for the build",
@@ -1888,7 +1892,22 @@
     "cargo:libm@0.2.16": {
       "archive_sha256": "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981",
       "files": {
-        "LICENSE.txt": "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+        "LICENSE.txt": "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7",
+        "src/math/acos.rs (copyright and license header)": "16cd38a2d4dd0bf4b8a51ab4bd8779856a38d7ac96d4f8a3b092d8c707b0a021",
+        "src/math/acosf.rs (copyright and license header)": "565eff8b979411888b4fc163ba49daf7ad9beba47ee485942f032edcefd17948",
+        "src/math/atan2.rs (copyright and license header)": "e1be4a329850c826811b4faff3476ed2755911b67a74ef3157fdb89c0b6efd91",
+        "src/math/cbrt.rs (copyright and license header)": "f117f16ae37d151238cfc1a3030f060b06f9045ed0298cbdddbdf1ae0b8c0487",
+        "src/math/cos.rs (copyright and license header)": "78faf2571fe417f3bcd7b38798c4d9ddf499ca43d1ede6fa44992ba75445bff7",
+        "src/math/exp.rs (copyright and license header)": "baa7e430ba6fb973c100eef93c8c539cf62ba033746c6bf418bb8b51a8930267",
+        "src/math/exp2.rs (copyright and license header)": "2728151294eb93196ab6dd7cb28ddc6e9ab76bf7ebf8c2e1a15f0d2221c98c76",
+        "src/math/exp2f.rs (copyright and license header)": "d9d31636bf6dc09dbbe83abe0514e8d867f635bf3ef99b5163b54c56e6524077",
+        "src/math/k_cos.rs (copyright and license header)": "cd052f4fc22d6625c9f4439c66d4512a9011446d3f2dff15842925b024821cbb",
+        "src/math/k_sin.rs (copyright and license header)": "e00a06f546cd736ac64d82d5c88c23810aec69eec0f61cc64705ea57693e6049",
+        "src/math/k_tan.rs (copyright and license header)": "ae36b8732e1a0fd7cf1b44f0840d2fca6e15432a92e6c1a1d7ef4bd5b5d83bc6",
+        "src/math/k_tanf.rs (copyright and license header)": "4607899cec7ea61b3337abbae6c2a63a00711fd2246d6414e2856b9ce9328c8b",
+        "src/math/rem_pio2.rs (copyright and license header)": "da28bd93659d512cba362af000b10121e71e63ef135f3ba398a05f376e90bc7e",
+        "src/math/sin.rs (copyright and license header)": "0beade56a930d1c1a35daa8cd5bbe8350757c3b38ac025a553f7db8bdfaf9e16",
+        "src/math/tan.rs (copyright and license header)": "59ee71a59035c18a5043881ef760e797cc17dc0cfd65eb43075f72a0ecf8292a"
       },
       "lock": {
         "distribution": "bundled in the observation-agent binary when selected for the build",
@@ -2006,7 +2025,8 @@
     "cargo:md5crypt@1.0.0": {
       "archive_sha256": "9c8db1a978f99f584f2e72601860f68bb2cea9c09f4408f5e83f805db3434fb0",
       "files": {
-        "LICENSE": "17658617662fc5214e1e22e3d8c0c9ea076e09120767d40c9dc3baf4ff3d71ab"
+        "LICENSE": "17658617662fc5214e1e22e3d8c0c9ea076e09120767d40c9dc3baf4ff3d71ab",
+        "src/lib.rs (copyright and license header)": "0f24c01c9f485875f6bf9ec329743c04b2e9def60acb47ec800fabea5ec078fb"
       },
       "lock": {
         "distribution": "bundled in the observation-agent binary when selected for the build",
@@ -6180,6 +6200,17 @@
         "version": "0.47.0"
       }
     },
+    "cargo:futures-channel@0.3.34": {
+      "decision": "Permit the bundled queue under BSD-2-Clause-Views with Dmitry Vyukov's full copyright notice, conditions and disclaimers retained.",
+      "lock": {
+        "distribution": "bundled in the observation-agent binary when selected for the build",
+        "download": "https://static.crates.io/crates/futures-channel/futures-channel-0.3.34.crate",
+        "license": "MIT OR Apache-2.0",
+        "pin": "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "0.3.34"
+      }
+    },
     "cargo:icu_collections@2.4.0": {
       "decision": "Permit redistribution under Unicode-3.0 with the upstream copyright and permission notice retained.",
       "lock": {
@@ -6257,6 +6288,17 @@
         "version": "2.4.0"
       }
     },
+    "cargo:libm@0.2.16": {
+      "decision": "Permit the embedded SunPro and BSD-2-Clause routines with their original notices, conditions and disclaimers retained. The CORE-MATH attribution is retained under MIT.",
+      "lock": {
+        "distribution": "bundled in the observation-agent binary when selected for the build",
+        "download": "https://static.crates.io/crates/libm/libm-0.2.16.crate",
+        "license": "MIT",
+        "pin": "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "0.2.16"
+      }
+    },
     "cargo:litemap@0.8.3": {
       "decision": "Permit redistribution under Unicode-3.0 with the upstream copyright and permission notice retained.",
       "lock": {
@@ -6266,6 +6308,17 @@
         "pin": "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "version": "0.8.3"
+      }
+    },
+    "cargo:md5crypt@1.0.0": {
+      "decision": "Permit the embedded BSD-2-Clause routine with Poul-Henning Kamp's full copyright notice, conditions and disclaimer reproduced in the binary distribution notices.",
+      "lock": {
+        "distribution": "bundled in the observation-agent binary when selected for the build",
+        "download": "https://static.crates.io/crates/md5crypt/md5crypt-1.0.0.crate",
+        "license": "MIT",
+        "pin": "9c8db1a978f99f584f2e72601860f68bb2cea9c09f4408f5e83f805db3434fb0",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "1.0.0"
       }
     },
     "cargo:potential_utf@0.1.6": {

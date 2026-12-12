@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
+from itertools import islice
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -11,7 +12,7 @@ import tomllib
 from urllib.request import urlopen
 
 from contract import decode
-from notices import (BUILD_LOCK, CARGO_LOCK, DIRECTORY, MAX_TEXT_CATALOG_BYTES,
+from notices import (BUILD_LOCK, CARGO_EMBEDDED_LICENSES, CARGO_LOCK, DIRECTORY, MAX_TEXT_CATALOG_BYTES,
                      cargo_dependencies, cargo_license_allowed, file_sha256)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,10 +23,34 @@ NOTICE_NAME = re.compile(
 NOTICE_SUFFIX = re.compile(r'(?:\.(?:[0-9].*|html|md|rst|text|txt))?', re.IGNORECASE)
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 NOTICE_HEADERS = {
-    'cargo:icu_properties@2.4.0': {
-        'data/PropertyValueAliases.txt': 5,
-        'data/prop_numbers.txt': 2,
+    'cargo:asic-rs-firmwares-goldshell@0.8.11': {
+        'src/backends/v1/mod.rs': (1, 2),
+        'src/backends/v1/web.rs': (1, 2),
     },
+    'cargo:futures-channel@0.3.34': {'src/mpsc/queue.rs': (1, 26)},
+    'cargo:icu_properties@2.4.0': {
+        'data/PropertyValueAliases.txt': (1, 5),
+        'data/prop_numbers.txt': (1, 2),
+    },
+    # One copy of each distinct grant, plus the CORE-MATH attribution.
+    'cargo:libm@0.2.16': {
+        'src/math/acos.rs': (2, 11),
+        'src/math/acosf.rs': (5, 14),
+        'src/math/atan2.rs': (2, 12),
+        'src/math/cbrt.rs': (1, 5),
+        'src/math/cos.rs': (1, 10),
+        'src/math/exp.rs': (2, 10),
+        'src/math/exp2.rs': (1, 25),
+        'src/math/exp2f.rs': (1, 25),
+        'src/math/k_cos.rs': (1, 10),
+        'src/math/k_sin.rs': (1, 10),
+        'src/math/k_tan.rs': (1, 9),
+        'src/math/k_tanf.rs': (2, 10),
+        'src/math/rem_pio2.rs': (1, 12),
+        'src/math/sin.rs': (1, 10),
+        'src/math/tan.rs': (1, 10),
+    },
+    'cargo:md5crypt@1.0.0': {'src/lib.rs': (36, 58)},
 }
 
 
@@ -60,9 +85,9 @@ def crate_notices(key, locked):
                 files[relative] = archive.extractfile(member).read().decode('utf-8')
         if license_file and license_file not in files:
             raise ValueError(f'{key}: archive is missing its declared license file')
-        for path, lines in NOTICE_HEADERS.get(key, {}).items():
+        for path, (start, end) in NOTICE_HEADERS.get(key, {}).items():
             with archive.extractfile(prefix + path) as source:
-                header = b''.join(source.readline() for _ in range(lines))
+                header = b''.join(islice(source, start - 1, end))
                 files[f'{path} (copyright and license header)'] = header.decode('utf-8')
     return expression, files
 
@@ -97,12 +122,13 @@ def refresh(root):
                 record['supplemental_files'] = old['supplemental_files']
             if not files and not record.get('supplemental_files'):
                 pending.append(f'{key}: archive has no notice files; add reviewed supplemental text')
-            if not cargo_license_allowed(expression):
+            if not cargo_license_allowed(key, expression):
                 exception = previous_exceptions.get(key, {})
                 if exception.get('lock') == lock and exception.get('decision', '').strip():
                     exceptions[key] = exception
                 else:
-                    pending.append(f'{key}: {expression} needs a reviewed license-policy exception')
+                    terms = CARGO_EMBEDDED_LICENSES.get(key, expression)
+                    pending.append(f'{key}: {terms} needs a reviewed license-policy exception')
             records[key] = record
 
     used = {sha for record in records.values()

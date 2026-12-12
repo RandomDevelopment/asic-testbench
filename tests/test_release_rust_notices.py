@@ -60,6 +60,10 @@ class RustNoticeTest(unittest.TestCase):
         cases = {
             'measurements@0.11.1': ("Copyright (c) the measurements contributors", "James O'Cull"),
             'icu_properties@2.4.0': ('© 2026 Unicode®, Inc.', 'Copyright (C) 2026 and later: Unicode, Inc. and others.'),
+            'md5crypt@1.0.0': ('Copyright (c) 2003 Poul-Henning Kamp', 'documentation and/or other materials provided with the distribution.'),
+            'futures-channel@0.3.34': ('Copyright (c) 2010-2011 Dmitry Vyukov', 'policies, either expressed or implied, of Dmitry Vyukov.'),
+            'asic-rs-firmwares-goldshell@0.8.11': ('Adapted from pyasic miners/backends/goldshell.py', 'Adapted from pyasic web/goldshell.py'),
+            'libm@0.2.16': ('Copyright (C) 2004 by Sun Microsystems', 'Copyright (c) 2005 David Schultz'),
         }
         for crate, attributions in cases.items():
             with self.subTest(crate=crate):
@@ -83,6 +87,13 @@ class RustNoticeTest(unittest.TestCase):
                     notices.render(self.root)
 
     def test_rust_license_policy_checks_spdx_choices_and_reviewed_exceptions(self):
+        archive_catalog = self.read(CATALOG)
+        archive_catalog['license_exceptions'].pop('cargo:md5crypt@1.0.0', None)
+        self.write(CATALOG, archive_catalog)
+        with self.assertRaisesRegex(ValueError, 'license-policy exception'):
+            notices.render(self.root)
+        shutil.copyfile(ROOT / CATALOG, self.root / CATALOG)
+
         data = self.read(CATALOG)
         record = data['dependencies'][ASIC_RS]
         record['lock']['license'] = 'MIT OR (Apache-2.0 AND)'

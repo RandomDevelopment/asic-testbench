@@ -28,6 +28,11 @@ BUILD_LOCK = 'scripts/release/build-lock.json'
 BUILD_INPUTS = (BUILD_LOCK, 'scripts/release/bootstrap.json')
 CARGO_LOCK = 'miner-agent/asic-rs/Cargo.lock'
 CARGO_SOURCE = 'registry+https://github.com/rust-lang/crates.io-index'
+CARGO_EMBEDDED_LICENSES = {
+    'cargo:futures-channel@0.3.34': 'BSD-2-Clause-Views',
+    'cargo:libm@0.2.16': 'BSD-2-Clause AND SunPro',
+    'cargo:md5crypt@1.0.0': 'BSD-2-Clause',
+}
 MAX_TEXT_CATALOG_BYTES = 2 * MAX_DOCUMENT_BYTES
 SHA256 = re.compile(r'[a-f0-9]{64}')
 SPDX_ID = re.compile(r'(?:DocumentRef-[a-zA-Z0-9.-]+:LicenseRef-[a-zA-Z0-9.-]+|[a-zA-Z0-9.-]+\+?)')
@@ -58,7 +63,9 @@ def cargo_dependencies(root):
     return dependencies
 
 
-def cargo_license_allowed(expression):
+def cargo_license_allowed(key, expression):
+    if key in CARGO_EMBEDDED_LICENSES:
+        expression = f'({expression}) AND {CARGO_EMBEDDED_LICENSES[key]}'
     tokens = iter(re.findall(r'\(|\)|[^\s()]+', expression))
     current = next(tokens, None)
 
@@ -162,7 +169,7 @@ def render(root):
     for key, locked in cargo.items():
         license_expression = records[key]['lock']['license']
         dependencies[key] = {**locked, 'license': license_expression}
-        if not cargo_license_allowed(license_expression):
+        if not cargo_license_allowed(key, license_expression):
             needs_exception.add(key)
     if set(exceptions) != needs_exception:
         raise ValueError('missing or stale dependency license-policy exception')
@@ -205,10 +212,12 @@ def render(root):
                 raise ValueError(f'{key}: license-policy exception needs review')
             decision = exception['decision']
 
+        embedded_license = CARGO_EMBEDDED_LICENSES.get(key)
+        embedded_terms = f'Embedded license terms: {embedded_license}\n' if embedded_license else ''
         output.append(f'==== {key} {locked["version"]} ====\n'
                       f'Source: {locked["source"]}\nArchive: {locked["download"]}\n'
                       f'Pin: {locked["pin"]}\nObserved archive SHA-256: {archive_sha}\n'
-                      f'License: {locked["license"]}\nDistribution: {locked["distribution"]}\n'
+                      f'License: {locked["license"]}\n{embedded_terms}Distribution: {locked["distribution"]}\n'
                       f'Redistribution: {decision}')
         for path, sha in sorted(notice_files.items()):
             notice = texts.get(sha, '')
