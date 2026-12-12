@@ -1,9 +1,11 @@
+import importlib.util
 import json
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -54,6 +56,24 @@ class RustNoticeTest(unittest.TestCase):
         self.write(CATALOG, data)
         with self.assertRaisesRegex(ValueError, 'Cargo notice archive checksum mismatch'):
             notices.render(self.root)
+
+    def test_refresh_requires_review_of_embedded_notices_before_a_crate_version_change(self):
+        spec = importlib.util.spec_from_file_location(
+            'refresh_cargo_notices', ROOT / 'scripts/release/refresh-cargo-notices.py',
+        )
+        refresh = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(refresh)
+        lock = self.root / CARGO_LOCK
+        locked = lock.read_text().replace('name = "libm"\nversion = "0.2.16"', 'name = "libm"\nversion = "0.2.15"')
+        lock.write_text(locked)
+        paths = (CATALOG, TEXTS, notices.BUILD_LOCK)
+        original = [(self.root / path).read_bytes() for path in paths]
+
+        with patch.object(refresh, 'crate_notices', side_effect=AssertionError('archive download attempted')) as download:
+            with self.assertRaisesRegex(ValueError, r'cargo:libm@0\.2\.15.*review.*embedded notices'):
+                refresh.refresh(self.root)
+        download.assert_not_called()
+        self.assertEqual([(self.root / path).read_bytes() for path in paths], original)
 
     def test_rust_notices_include_reviewed_attribution_missing_from_license_files(self):
         rendered = notices.render(self.root).decode('utf-8')

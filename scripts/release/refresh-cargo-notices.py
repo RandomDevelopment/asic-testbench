@@ -98,6 +98,11 @@ def write_json(path, data):
 
 def refresh(root):
     locked_crates = cargo_dependencies(root)
+    reviewed_names = {key.rsplit('@', 1)[0] for key in NOTICE_HEADERS}
+    unreviewed = sorted(key for key in locked_crates
+                        if key.rsplit('@', 1)[0] in reviewed_names and key not in NOTICE_HEADERS)
+    if unreviewed:
+        raise ValueError(f'{", ".join(unreviewed)}: review embedded notices for these versions before refreshing')
     catalog_path = root / DIRECTORY / 'dependencies.json'
     text_path = root / DIRECTORY / 'dependency-text.json'
     catalog = decode(catalog_path.read_bytes())

@@ -85,6 +85,8 @@ python3 -B scripts/release/refresh-cargo-notices.py
 
 The command verifies each downloaded crate against its Cargo.lock SHA-256, reads the packaged license declaration and notice files, and refreshes the catalog and release build lock. Review the diff before committing. For SPDX expressions, one allowed branch satisfies `OR` and every branch must satisfy `AND`. Treat a license with `WITH` as a single term. The command reports crates that need supplemental text or a reviewed exception and exits with a failure while either is missing. Record supplemental upstream text under its immutable source URL in the crate's `supplemental_files` map. For derived attribution, label the text in that map and cite the pinned sources in the component records. Bind a license exception and its reason to the crate's exact lock record. Run the offline notice command again to validate the edited catalog.
 
+If a crate with reviewed source or data headers changes version, the refresh stops before downloads or writes. Review the exact new archive and record its notice ranges in `NOTICE_HEADERS`. Use an empty range map only after confirming that the new archive has no headers to retain. Update the pinned embedded license terms and decisions where they apply.
+
 Render an unsigned candidate Compose document:
 
 ```sh
