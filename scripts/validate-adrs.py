@@ -9,7 +9,7 @@ import posixpath
 import re
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ID_RE = re.compile(r"^ADR-(\d{4})$")
@@ -78,7 +78,7 @@ def fail(errors: list[str], message: str) -> None:
 
 
 def local_link_target(link: str) -> str | None:
-    parsed = urlparse(link.strip())
+    parsed = urlsplit(link.strip())
     if parsed.scheme or parsed.netloc:
         return None
     return unquote(parsed.path)

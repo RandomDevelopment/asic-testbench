@@ -36,13 +36,17 @@ NON_SOURCE_PATHS = {
 }
 CONTACTS = ".github/ISSUE_TEMPLATE/config.yml"
 REPOSITORY_URL = re.compile(r"/(?i:RandomDevelopment/asic-testbench)/(blob|tree)/main(?:/(.*))?")
+LINE_CITATION = re.compile(r"L([1-9][0-9]{0,8})(?:-L([1-9][0-9]{0,8}))?")
 DESTINATION = r"<(?P<angle>[^<>\n]+)>|(?P<path>(?:\\.|[^\s()\\]|\([^\s()]*\))+)"
+LINK_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))"""
+LINK_OPEN = r"(?<!\\)(?:\\\\)*!?\["
 LINK_TEXT = r"(?:\\.|[^\[\]\\]|\[[^\[\]]*\])*"
 REFERENCE_LABEL = r"(?:\\.|[^\[\]\\])"
-REFERENCE_LINK = re.compile(r"(?<!\\)(?:\\\\)*!?\[(" + LINK_TEXT + r")\]\[(" + REFERENCE_LABEL + r"*)\]")
+REFERENCE_LINK = re.compile(LINK_OPEN + r"(" + LINK_TEXT + r")\]\[(" + REFERENCE_LABEL + r"*)\]")
 PROSE_LINK = re.compile(
-    r"(?:^ {0,3}\[(?!\^)(?P<label>" + REFERENCE_LABEL + r"+)\]:|!?\[" + LINK_TEXT + r"\]\()"
-    r"\s*(?:" + DESTINATION + r")"
+    r"(?:^ {0,3}\[(?!\^)(?P<label>" + REFERENCE_LABEL + r"+)\]:|" + LINK_OPEN + LINK_TEXT + r"\]\()"
+    r"\s*(?:" + DESTINATION + r")(?:\s+" + LINK_TITLE + r")?"
+    r"(?(label)[ \t]*(?=\n|$)|\s*\))"
     r"""|</?(?P<tag>[a-z][\w:-]*)(?P<attributes>\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>"""
     r"""|<(?P<autolink>https?://[^<>\s]+)>|(?<![\w/])(?P<bare_url>https?://github\.com/[^\s<>"')\]|]+)""",
     re.M | re.I,
@@ -50,7 +54,6 @@ PROSE_LINK = re.compile(
 HTML_ATTRIBUTE = re.compile(r"""\s+([^\s="'<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?""")
 LIST_MARKER = re.compile(r"^ *(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=\S)")
 FENCE = re.compile(r"^ {0,3}([`]{3,}|~{3,})(.*)$")
-FENCE_BOUNDARY = "fence boundary"
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)")
 ATX = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)")
 SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
@@ -85,22 +88,45 @@ def markdown_lines(text, *, include_comments=False):
     else:
         text = re.sub(r"<!--[\s\S]*?-->", blank, text)
     fence = None
-    language = None
+    fence_indent = 0
+    fence_language = ""
+    list_indents = [0]
+    paragraph = False
     for number, line in enumerate(text.splitlines(), 1):
-        line = re.sub(r"^(?: {0,3}> ?)+", "", line)
-        marker = FENCE.match(line)
+        line = re.sub(r"^(?: {0,3}> ?)+", "", line).expandtabs(4)
+        if not line.strip():
+            paragraph = False
+            yield number, "", fence_language if fence else None
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        while indent < list_indents[-1]:
+            list_indents.pop()
+        if fence and indent < fence_indent:
+            fence = None
+        content = line[list_indents[-1]:]
         if fence:
+            marker = FENCE.match(content)
             if marker and marker[1].startswith(fence) and not marker[2].strip():
                 fence = None
-                yield number, line, FENCE_BOUNDARY
+                yield number, "", None
             else:
-                yield number, line, language
-        elif marker:
+                yield number, content, fence_language
+            continue
+        if indent < list_indents[-1] + 4 and (item := LIST_MARKER.match(line)):
+            list_indents.append(item.end())
+            content = line[item.end():]
+            paragraph = False
+        if marker := FENCE.match(content):
             fence = marker[1]
-            language = next(iter(marker[2].lower().split()), "")
-            yield number, line, FENCE_BOUNDARY
+            fence_indent = list_indents[-1]
+            fence_language = next(iter(marker[2].lower().split()), "")
+            paragraph = False
+            yield number, "", None
+        elif content.startswith("    ") and not paragraph:
+            yield number, "", None
         else:
-            yield number, line, None
+            yield number, content, None
+            paragraph = not (ATX.match(content) or SETEXT.fullmatch(content))
 
 
 def heading_anchors(text):
@@ -138,30 +164,9 @@ def heading_anchors(text):
     return anchors
 
 
-def indented_code_lines(lines):
-    list_indents = [0]
-    for number, line, language in lines:
-        if language not in (None, FENCE_BOUNDARY) or not line.strip():
-            continue
-        line = line.expandtabs(4)
-        indent = len(line) - len(line.lstrip(" "))
-        while indent < list_indents[-1]:
-            list_indents.pop()
-        if language == FENCE_BOUNDARY:
-            continue
-        if indent >= list_indents[-1] + 4:
-            yield number
-        elif marker := LIST_MARKER.match(line):
-            list_indents.append(marker.end())
-
-
 def markdown_references(lines):
-    code_lines = set(indented_code_lines(lines))
-    source = "\n".join(
-        line if language is None and number not in code_lines else ""
-        for number, line, language in lines
-    )
-    prose = CODE_SPAN.sub(blank, source)
+    source = "\n".join(line if language is None else "" for _, line, language in lines)
+    prose = "".join(CODE_SPAN.sub(blank, block) for block in re.split(r"(\n[ \t]*\n)", source))
     defined = set()
     # Scan in document order so a tag consumes its attributes before their contents match Markdown.
     for match in PROSE_LINK.finditer(prose):
@@ -235,6 +240,7 @@ def documentation_errors(root, tracked):
         url = urlsplit(target)
         location = f"{name}:{number}"
         local_target = target
+        repo = None
         if url.scheme or url.netloc:
             repo = REPOSITORY_URL.fullmatch(url.path) if url.hostname == "github.com" else None
             if not repo:
@@ -251,12 +257,21 @@ def documentation_errors(root, tracked):
             reason = link_errors[0].removeprefix(f"{root / name}: ").removesuffix(f": {local_target}")
             errors.append(f"{location}: {reason}: {target}")
         if destination is not None and url.fragment:
+            fragment = unquote(url.fragment)
+            if repo and repo[1] == "blob" and (citation := LINE_CITATION.fullmatch(fragment)):
+                first = int(citation[1])
+                last = int(citation[2] or citation[1])
+                with (root / destination).open("rb") as source:
+                    line_count = sum(1 for _ in source)
+                if not first <= last <= line_count:
+                    errors.append(f"{location}: missing source lines: {target}")
+                return
             if destination not in anchors:
                 anchors[destination] = (
                     heading_anchors((root / destination).read_text(encoding="utf-8"))
                     if destination.suffix.lower() == ".md" else set()
                 )
-            if unquote(url.fragment) not in anchors[destination]:
+            if fragment not in anchors[destination]:
                 errors.append(f"{location}: missing heading anchor: {target}")
 
     for name in documents:
@@ -331,8 +346,29 @@ class TestDocumentationReferences(unittest.TestCase):
     def test_relative_link_requires_a_tracked_file(self):
         self.write("docs/untracked.md", "# Exists on disk", tracked=False)
         self.assert_error("[Untracked][target]\n\n[target]: untracked.md", "untracked link target", "untracked.md")
+        self.write("docs/guide.md", "# Guide")
+        for text in (
+            "[Guide](guide.md;missing)",
+            "A paragraph\n    [Guide](missing.md)",
+            "`\n\n[Guide](missing.md)\n\n`",
+            "1. Item\n   ~~~markdown\n   Literal example\n\n[Guide](missing.md)",
+        ):
+            with self.subTest(text=text):
+                self.assert_error(text, "untracked link target", "missing")
         self.write("docs/folder/readme.md", "# Folder")
         self.assert_error("[Folder](folder/)", "local link target is a directory", "folder/")
+
+    def test_markdown_titles_and_escaped_links_are_literal(self):
+        self.write("docs/guide.md", "# Guide")
+        for text in (
+            '[Guide](guide.md "[Example](missing.md)")',
+            '[Guide][setup]\n\n[setup]: guide.md "[Example](missing.md)"',
+            r"\[Example](missing.md)",
+            "10. Item\n    ~~~markdown\n    [Guide](missing.md)\n    ~~~",
+        ):
+            with self.subTest(text=text):
+                self.write("docs/example.md", text)
+                self.assertEqual([], documentation_errors(self.root, self.tracked))
 
     def test_explicit_markdown_reference_requires_a_definition(self):
         self.assert_error("[Guide][setup]", "missing link reference definition", "setup")
@@ -386,6 +422,12 @@ class TestDocumentationReferences(unittest.TestCase):
         url = "https://github.com/RandomDevelopment/asic-testbench/blob/main/docs/missing.md"
         self.assert_error(f"<{url}>", "untracked link target", url)
 
+    def test_github_blob_line_citations_require_existing_lines(self):
+        url = "https://github.com/RandomDevelopment/asic-testbench/blob/main/scripts/ci/run.sh"
+        self.write("docs/example.md", f"[Task]({url}#L2-L3)")
+        self.assertEqual([], documentation_errors(self.root, self.tracked))
+        self.assert_error(f"[Task]({url}#L99)", "missing source lines", "#L99")
+
     def test_github_tree_requires_a_tracked_directory(self):
         url = "https://github.com/RandomDevelopment/asic-testbench/tree/main/docs/missing"
         self.assert_error(f"[Folder]({url})", "untracked directory", url)
@@ -409,6 +451,10 @@ class TestDocumentationReferences(unittest.TestCase):
 
     def test_ci_subcommand_requires_a_runner_case(self):
         self.assert_error("`./scripts/ci/run.sh absent-task`", "unknown CI subcommand", "absent-task")
+        self.assert_error(
+            "10. Run this\n    ~~~sh\n    ./scripts/ci/run.sh absent-task\n    ~~~",
+            "unknown CI subcommand", "absent-task",
+        )
 
     def test_issue_template_contact_requires_a_tracked_file(self):
         self.assert_error(
@@ -428,6 +474,10 @@ class TestDocumentationReferences(unittest.TestCase):
 
 [guide label]: heading%20%28guide%29.md#next-steps
 [Use `guide`]: heading%20%28guide%29.md#next-steps
+
+10. See [Guide][numbered].
+
+    [numbered]: heading%20%28guide%29.md#next-steps
 
 Literal syntax: \[Guide][escaped], `[Guide][inline]`, and a [single bracket label].
 
