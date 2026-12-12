@@ -43,20 +43,24 @@ LINK_OPEN = r"(?<!\\)(?:\\\\)*!?\["
 LINK_TEXT = r"(?:\\.|[^\[\]\\]|\[[^\[\]]*\])*"
 REFERENCE_LABEL = r"(?:\\.|[^\[\]\\])"
 REFERENCE_LINK = re.compile(LINK_OPEN + r"(" + LINK_TEXT + r")\]\[(" + REFERENCE_LABEL + r"*)\]")
+LINK_DEFINITION = re.compile(
+    r" {0,3}\[(?!\^)(?P<label>" + REFERENCE_LABEL + r"+)\]:\s*(?:" + DESTINATION + r")"
+    r"(?:\s+" + LINK_TITLE + r")?[ \t]*(?:\n|$)",
+)
+CODE_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)([\s\S]*?)(?<!`)(?P=ticks)(?!`)")
 PROSE_LINK = re.compile(
-    r"(?:^ {0,3}\[(?!\^)(?P<label>" + REFERENCE_LABEL + r"+)\]:|" + LINK_OPEN + LINK_TEXT + r"\]\()"
-    r"\s*(?:" + DESTINATION + r")(?:\s+" + LINK_TITLE + r")?"
-    r"(?(label)[ \t]*(?=\n|$)|\s*\))"
+    LINK_OPEN + LINK_TEXT + r"\]\(\s*(?:" + DESTINATION + r")(?:\s+" + LINK_TITLE + r")?\s*\)"
     r"""|</?(?P<tag>[a-z][\w:-]*)(?P<attributes>\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>"""
-    r"""|<(?P<autolink>https?://[^<>\s]+)>|(?<![\w/])(?P<bare_url>https?://github\.com/[^\s<>"')\]|]+)""",
+    r"""|<(?P<autolink>https?://[^<>\s]+)>|(?<![\w/])(?P<bare_url>https?://github\.com/[^\s<>"')\]|]+)|"""
+    + CODE_SPAN.pattern,
     re.M | re.I,
 )
 HTML_ATTRIBUTE = re.compile(r"""\s+([^\s="'<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?""")
 LIST_MARKER = re.compile(r"^ *(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=\S)")
 FENCE = re.compile(r"^ {0,3}([`]{3,}|~{3,})(.*)$")
-CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)")
 ATX = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)")
 SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+THEMATIC_BREAK = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$")
 SHELL_FENCES = {"", "bash", "sh", "shell", "zsh", "console", "shell-session"}
 PATH = re.compile(r"(?<![\w./:@%$-])(?:\./)?[.\w-]+(?:/[.\w-]+)*/?")
 ROOT_PATH = re.compile(r"(?:compose(?:\.[\w-]+)*\.ya?ml|Dockerfile(?:\.[\w-]+)?|[\w.-]+\.md)")
@@ -89,14 +93,19 @@ def markdown_lines(text, *, include_comments=False):
         text = re.sub(r"<!--[\s\S]*?-->", blank, text)
     fence = None
     fence_indent = 0
+    fence_quote_depth = 0
     fence_language = ""
     list_indents = [0]
     paragraph = False
     for number, line in enumerate(text.splitlines(), 1):
-        line = re.sub(r"^(?: {0,3}> ?)+", "", line).expandtabs(4)
+        quote_prefix = re.match(r"^(?: {0,3}> ?)+", line)
+        quote_depth = quote_prefix[0].count(">") if quote_prefix else 0
+        if fence and quote_depth < fence_quote_depth:
+            fence = None
+        line = (line[quote_prefix.end():] if quote_prefix else line).expandtabs(4)
         if not line.strip():
             paragraph = False
-            yield number, "", fence_language if fence else None
+            yield number, "", fence_language if fence else None, True
             continue
         indent = len(line) - len(line.lstrip(" "))
         while indent < list_indents[-1]:
@@ -108,9 +117,13 @@ def markdown_lines(text, *, include_comments=False):
             marker = FENCE.match(content)
             if marker and marker[1].startswith(fence) and not marker[2].strip():
                 fence = None
-                yield number, "", None
+                yield number, "", None, True
             else:
-                yield number, content, fence_language
+                yield number, content, fence_language, True
+            continue
+        if THEMATIC_BREAK.fullmatch(content) and not (paragraph and SETEXT.fullmatch(content)):
+            paragraph = False
+            yield number, "", None, True
             continue
         if indent < list_indents[-1] + 4 and (item := LIST_MARKER.match(line)):
             list_indents.append(item.end())
@@ -119,20 +132,23 @@ def markdown_lines(text, *, include_comments=False):
         if marker := FENCE.match(content):
             fence = marker[1]
             fence_indent = list_indents[-1]
+            fence_quote_depth = quote_depth
             fence_language = next(iter(marker[2].lower().split()), "")
             paragraph = False
-            yield number, "", None
+            yield number, "", None, True
         elif content.startswith("    ") and not paragraph:
-            yield number, "", None
+            yield number, "", None, True
         else:
-            yield number, content, None
+            yield number, content, None, not paragraph
             paragraph = not (ATX.match(content) or SETEXT.fullmatch(content))
 
 
 def heading_anchors(text):
     anchors = set()
     paragraph = []
-    for _, line, language in markdown_lines(text):
+    for _, line, language, block_start in markdown_lines(text):
+        if block_start:
+            paragraph.clear()
         heading = ATX.match(line) if language is None else None
         if heading:
             title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", heading[1] or "")
@@ -164,29 +180,49 @@ def heading_anchors(text):
     return anchors
 
 
+def markdown_blocks(lines):
+    first = 1
+    block = []
+    for number, line, language, block_start in lines:
+        if block_start and block:
+            yield first, "\n".join(block)
+            first = number
+            block = []
+        block.append(line if language is None else "")
+    if block:
+        yield first, "\n".join(block)
+
+
 def markdown_references(lines):
-    source = "\n".join(line if language is None else "" for _, line, language in lines)
-    prose = "".join(CODE_SPAN.sub(blank, block) for block in re.split(r"(\n[ \t]*\n)", source))
     defined = set()
-    # Scan in document order so a tag consumes its attributes before their contents match Markdown.
-    for match in PROSE_LINK.finditer(prose):
-        number = prose.count("\n", 0, match.start()) + 1
-        if match["tag"]:
-            tag = match["tag"].lower()
-            for attribute, double, single, bare in HTML_ATTRIBUTE.findall(match["attributes"] or ""):
-                if (tag, attribute.lower()) in {("a", "href"), ("img", "src")}:
-                    yield number, double or single or bare, None
-            continue
-        if match["label"]:
-            label = source[match.start("label"):match.end("label")]
-            defined.add(" ".join(label.split()).casefold())
-        target = match["angle"] or match["path"] or match["autolink"] or match["bare_url"].rstrip(".,")
-        yield number, target, None
-    prose = PROSE_LINK.sub(blank, prose)
-    for match in REFERENCE_LINK.finditer(prose):
-        number = prose.count("\n", 0, match.start()) + 1
-        group = 2 if match[2] else 1
-        label = source[match.start(group):match.end(group)]
+    references = []
+    for first, block in markdown_blocks(lines):
+        offset = 0
+        while definition := LINK_DEFINITION.match(block, offset):
+            defined.add(" ".join(definition["label"].split()).casefold())
+            yield first + block.count("\n", 0, offset), definition["angle"] or definition["path"], None
+            offset = definition.end()
+        first += block.count("\n", 0, offset)
+        source = block[offset:]
+        # A link or tag consumes its literal title or attributes before they can start another match.
+        for match in PROSE_LINK.finditer(source):
+            if match["ticks"]:
+                continue
+            number = first + source.count("\n", 0, match.start())
+            if match["tag"]:
+                tag = match["tag"].lower()
+                for attribute, double, single, bare in HTML_ATTRIBUTE.findall(match["attributes"] or ""):
+                    if (tag, attribute.lower()) in {("a", "href"), ("img", "src")}:
+                        yield number, double or single or bare, None
+                continue
+            target = match["angle"] or match["path"] or match["autolink"] or match["bare_url"].rstrip(".,")
+            yield number, target, None
+        prose = PROSE_LINK.sub(blank, source)
+        for match in REFERENCE_LINK.finditer(prose):
+            number = first + source.count("\n", 0, match.start())
+            group = 2 if match[2] else 1
+            references.append((number, source[match.start(group):match.end(group)]))
+    for number, label in references:
         if " ".join(label.split()).casefold() not in defined:
             yield number, None, label
 
@@ -285,7 +321,7 @@ def documentation_errors(root, tracked):
                 check_link(name, number, target)
             else:
                 errors.append(f"{name}:{number}: missing link reference definition: {missing_label}")
-        for number, line, language in lines:
+        for number, line, language, _ in lines:
             if language is None:
                 spans = [match[2] for match in CODE_SPAN.finditer(line)]
             elif language in SHELL_FENCES and not line.lstrip().startswith("#"):
@@ -351,7 +387,10 @@ class TestDocumentationReferences(unittest.TestCase):
             "[Guide](guide.md;missing)",
             "A paragraph\n    [Guide](missing.md)",
             "`\n\n[Guide](missing.md)\n\n`",
+            "- An unmatched `\n- [Guide](missing.md) followed by `",
             "1. Item\n   ~~~markdown\n   Literal example\n\n[Guide](missing.md)",
+            "> ~~~markdown\n> Literal example\n[Guide](missing.md)",
+            '[Guide](guide.md "A literal `")\n[Broken](missing.md) `',
         ):
             with self.subTest(text=text):
                 self.assert_error(text, "untracked link target", "missing")
@@ -365,6 +404,7 @@ class TestDocumentationReferences(unittest.TestCase):
             '[Guide][setup]\n\n[setup]: guide.md "[Example](missing.md)"',
             r"\[Example](missing.md)",
             "10. Item\n    ~~~markdown\n    [Guide](missing.md)\n    ~~~",
+            "Paragraph\n***\n    [Example](missing.md)",
         ):
             with self.subTest(text=text):
                 self.write("docs/example.md", text)
@@ -372,6 +412,11 @@ class TestDocumentationReferences(unittest.TestCase):
 
     def test_explicit_markdown_reference_requires_a_definition(self):
         self.assert_error("[Guide][setup]", "missing link reference definition", "setup")
+        self.write("docs/guide.md", "# Guide")
+        self.assert_error(
+            "10. See [Guide][setup].\n    [setup]: guide.md",
+            "missing link reference definition", "setup",
+        )
 
     def test_reference_on_an_indented_list_continuation_requires_a_definition(self):
         for text in (
@@ -464,12 +509,14 @@ class TestDocumentationReferences(unittest.TestCase):
 
     def test_existing_references_pass(self):
         self.write("docs/heading (guide).md", "## Caffè & `CLI`\n## Caffè & `CLI`\n\nNext steps\n----------\n")
+        self.write("docs/list-heading.md", "- First\n- Second\n  ------\n")
         self.write("compose.dev.yaml", "services: {}")
         self.write(CONTACTS, 'contact_links:\n  - name: Help\n    url: "https://github.com/example/project/discussions"\n')
         self.write("docs/example.md", r"""[Duplicate heading](<heading (guide).md#caff%C3%A8--cli-1> "Title")
 [Setext heading][GUIDE   label]
 [Guide label][]
 [Setext heading][Use `guide`]
+[List heading](list-heading.md#second)
 [Source folder](https://github.com/RandomDevelopment/asic-testbench/tree/main/scripts/ci)
 
 [guide label]: heading%20%28guide%29.md#next-steps
