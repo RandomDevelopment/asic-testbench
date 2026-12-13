@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 
-DEFAULT_WORKSPACE = Path("/home/user/.openclaw/workspace")
+DEFAULT_WORKSPACE = Path("redacted-location/ff5c0ab877ce6a18")
 DEFAULT_REPORT_ROOT = DEFAULT_WORKSPACE / "state/miner-reports"
 DEFAULT_RENDERER = DEFAULT_WORKSPACE / "skills/miner-testing/scripts/render_miner_report.py"
 DEFAULT_PRINTER = "TEST_PRINTER"

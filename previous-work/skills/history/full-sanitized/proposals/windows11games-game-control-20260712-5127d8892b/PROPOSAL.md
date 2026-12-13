@@ -21,10 +21,10 @@ Do not start a firmware install unless the target identity has been verified out
 - Proxmox VM: `108`
 - VM name: `Windows11Games`
 - noVNC URL: `https://192.0.2.26:8006/?console=kvm&novnc=1&vmid=108&vmname=Windows11Games&node=pve&resize=off&cmd=`
-- Hashcore install directory: `C:\Users\Windows11Games\Downloads`
-- Hashcore Toolkit directory: `C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows`
-- Hashcore executable: `C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows\hashcore-toolkit.exe`
-- Hashcore CLI wrapper: `C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows\toolkit_cli.bat`
+- Hashcore install directory: `redacted-location/c28e46670dc72e57`
+- Hashcore Toolkit directory: `redacted-location/e80dc86dd66fd800`
+- Hashcore executable: `redacted-location/caa9c7f8ce11dd74`
+- Hashcore CLI wrapper: `redacted-location/170e333ff22182d0`
 - CLI wrapper behavior: `hashcore-toolkit.exe cli %*`
 - Firmware name: `megaminer`
 - Firmware version: `1.3.3`
@@ -45,13 +45,13 @@ sshpass -p password ssh -o StrictHostKeyChecking=no operator@example.invalid qm 
 2. Verify the Hashcore CLI wrapper exists:
 
 ```bash
-sshpass -p password ssh -o StrictHostKeyChecking=no operator@example.invalid 'qm guest exec 108 -- powershell.exe -NoProfile -Command "Test-Path C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows\toolkit_cli.bat"'
+sshpass -p password ssh -o StrictHostKeyChecking=no operator@example.invalid 'qm guest exec 108 -- powershell.exe -NoProfile -Command "Test-Path redacted-location/170e333ff22182d0"'
 ```
 
 3. Discover CLI verbs with read-only commands first. Known wrapper check:
 
 ```bash
-sshpass -p password ssh -o StrictHostKeyChecking=no operator@example.invalid 'qm guest exec 108 -- powershell.exe -NoProfile -Command "Set-Location C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows; .\toolkit_cli.bat --help"'
+sshpass -p password ssh -o StrictHostKeyChecking=no operator@example.invalid 'qm guest exec 108 -- powershell.exe -NoProfile -Command "Set-Location redacted-location/e80dc86dd66fd800; .\toolkit_cli.bat --help"'
 ```
 
 Current observed behavior: `--help` prints only the wrapper line and no command list. Do not assume install verb syntax from the GUI labels alone.
@@ -104,7 +104,7 @@ Use PVE noVNC only when the CLI path is unavailable, not understood, or cannot s
 6. Confirm Hashcore logs mention the same target IP and task result. Useful log path:
 
 ```text
-C:\Users\Windows11Games\AppData\Roaming\Hashcore\Hashcore Toolkit\logs\current.log
+redacted-location/9a32c25b62625773 Toolkit\logs\current.log
 ```
 
 7. Schedule or perform a 30-minute post-install check after ramp starts. Use the `miner-testing` report pipeline for any customer report.

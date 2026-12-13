@@ -10,13 +10,13 @@ description: "Run safe miner tests, S21 MegaMiner VNish workflows, monitoring, a
 When an S21 needs MegaMiner VNish installed, reinstalled, upgraded, downgraded, or verified at a requested version, use the reusable Windows11Games desktop orchestrator:
 
 ```text
-C:\Users\Windows11Games\Desktop\Enforce-MegaMiner-VNish.ps1
+redacted-location/5cdcea7b6554b8c2
 ```
 
 Canonical source:
 
 ```text
-/home/user/.openclaw/workspace/scripts/enforce_megaminer_vnish.ps1
+redacted-location/e0575cb3b1bea445
 ```
 
 This rule applies to S21 workflows involving stock Bitmain firmware, another VNish build, Braiins OS, or LuxOS. Do not replace the orchestrator with an ad hoc direct Hashcore CLI flash, manual web upload, or isolated firmware endpoint call. The script owns the verified transition sequence, pool restoration between stages, MegaMiner branding checks, default-setting reset, Hashcore process-state preservation, verbose output, and persistent failure logs.
@@ -43,7 +43,7 @@ The script must remain responsible for:
 - closing Hashcore only when CLI access requires it;
 - restarting Hashcore only if it was running at launch and the script closed it;
 - saving timestamped run and failure transcripts under:
-  `C:\Users\Windows11Games\Desktop\Firmware-Install-Logs`.
+  `redacted-location/fac86a661fbe6911`.
 
 After the script reports success, independently verify the miner again through asic-rs and the VNish API. Confirm IP, MAC, model, control board, MegaMiner branding, requested version, pools, and operational status before treating it as production-ready.
 

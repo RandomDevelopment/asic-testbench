@@ -27,11 +27,11 @@ MIN_THS = TARGET_THS * 0.90
 TEST_SECONDS = 1800
 POLL_SECONDS = 300
 PRINTER = "TEST_PRINTER"
-REPORT_ROOT = Path("/home/user/.openclaw/workspace/state/miner-reports")
+REPORT_ROOT = Path("redacted-location/a69a18161160fd23")
 REPORT_DIR = REPORT_ROOT / MAC_KEY
 REPORT_DB = REPORT_ROOT / "miner_reports.sqlite3"
-RENDER_SCRIPT = Path("/home/user/.openclaw/workspace/skills/miner-testing/scripts/render_miner_report.py")
-LOCK_PATH = Path("/home/user/.openclaw/workspace/state/miner-watch/192.0.2.242-full30.lock")
+RENDER_SCRIPT = Path("redacted-location/88ebcac1844ea015")
+LOCK_PATH = Path("redacted-location/c2da59fcae06536e")
 
 
 def now() -> datetime:

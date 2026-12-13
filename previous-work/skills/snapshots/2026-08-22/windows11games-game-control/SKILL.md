@@ -12,7 +12,7 @@ For repeat VNish installs, use the Windows-side Hashcore CLI helper first. Do no
 The approved helper is:
 
 ```text
-/home/user/.openclaw/workspace/scripts/hashcore_vnish_install.ps1
+redacted-location/ac81c13f604f0702
 C:\OpenClaw\Hashcore\hashcore_vnish_install.ps1
 ```
 

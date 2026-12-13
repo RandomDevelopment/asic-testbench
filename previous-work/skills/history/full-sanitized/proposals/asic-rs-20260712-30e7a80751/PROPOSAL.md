@@ -31,9 +31,9 @@ Use the configured OpenClaw MCP server named `asic-rs` first when available.
 
 Known configured path:
 
-- MCP binary: `/home/user/.cargo/bin/asic-rs-mcp`
-- MCP config: `/home/user/.openclaw/workspace/config/asic-rs-mcp.toml`
-- Repo checkout for updates: `/home/user/.openclaw/repos/asic-rs`
+- MCP binary: `redacted-location/59546f534601cb32`
+- MCP config: `redacted-location/9cfa34b8089140d3`
+- Repo checkout for updates: `redacted-location/151ce6b9fa164125`
 
 Prefer these MCP tools when exposed:
 

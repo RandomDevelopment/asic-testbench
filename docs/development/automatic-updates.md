@@ -65,9 +65,9 @@ The command creates the directory, its `.tar.gz` and a separate checksum file. T
 
 ```sh
 sha256sum -c testbench-updater-kit.tar.gz.sha256
-install -d -m 0700 /root/testbench-updater-kit
-tar -xzf testbench-updater-kit.tar.gz -C /root/testbench-updater-kit
-python3 /root/testbench-updater-kit/install.py
+install -d -m 0700 testbench-updater-kit
+tar -xzf testbench-updater-kit.tar.gz -C testbench-updater-kit
+python3 testbench-updater-kit/install.py
 systemctl status testbench-update.timer
 ```
 

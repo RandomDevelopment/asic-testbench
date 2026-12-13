@@ -85,7 +85,7 @@ Stop and report, do not click install, if:
 
 For actual Hashcore firmware workflow only:
 
-- Hashcore install directory: `C:\Users\Windows11Games\Downloads`
+- Hashcore install directory: `redacted-location/c28e46670dc72e57`
 - Firmware name: `megaminer`
 - Firmware version: `1.3.3`
 - Threads: `3`

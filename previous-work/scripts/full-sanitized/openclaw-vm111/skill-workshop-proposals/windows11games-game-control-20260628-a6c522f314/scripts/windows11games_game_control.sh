@@ -37,8 +37,8 @@ set_game() {
       LAUNCHER='C:\OpenClawStartHashcoreToolkit.cmd'
       LAUNCHER_SCH='C:/OpenClawStartHashcoreToolkit.cmd'
       LAUNCH_MODE="direct"
-      EXE_PATH='C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows\hashcore-toolkit.exe'
-      WORKDIR='C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows'
+      EXE_PATH='redacted-location/caa9c7f8ce11dd74'
+      WORKDIR='redacted-location/e80dc86dd66fd800'
       ;;
     *)
       echo "Unknown game: $1. Add it to the windows11games-game-control skill first." >&2

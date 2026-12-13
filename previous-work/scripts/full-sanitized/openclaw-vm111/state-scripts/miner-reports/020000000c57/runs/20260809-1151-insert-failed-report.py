@@ -1,8 +1,8 @@
 import json
 import sqlite3
 
-db_path = "/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3"
-report_path = "/home/user/.openclaw/workspace/state/miner-reports/020000000c57/20260809-1151-s21-red-chip-failed-report.txt"
+db_path = "redacted-location/176f10709a7b9b41"
+report_path = "redacted-location/43be26a136578617"
 
 with open(report_path, "r", encoding="utf-8") as handle:
     report_text = handle.read()

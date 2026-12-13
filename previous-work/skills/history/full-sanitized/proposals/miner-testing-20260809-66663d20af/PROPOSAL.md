@@ -235,7 +235,7 @@ Runtime is controlled by rigid params, not hand judgment:
 4. Render with `python3 scripts/render_miner_report.py --input <params.json>`.
 5. Paste the rendered report body in chat for Nick to review.
 6. Save/index/print the exact rendered body when requested or when the report is meant to stay with a miner.
-7. For durable reports, read back the row from `/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3` and include the row ID, MAC key, and report path in the completion message.
+7. For durable reports, read back the row from `redacted-location/176f10709a7b9b41` and include the row ID, MAC key, and report path in the completion message.
 8. If SQLite indexing is skipped or fails, say that plainly with the exact blocker before claiming completion.
 9. After any write/control action, verify by rereading miner state when possible before saying complete.
 
@@ -278,7 +278,7 @@ When Nick asks to print, attach, tape, pack, ship, or look up miner reports:
 - print only the exact reviewed/rendered body unless Nick asks for changes;
 - verify the print job or destination when a verification path exists;
 - store or index reports by MAC when requested or when the report is meant to stay with a miner;
-- for printed, taped, attached, packed, shipped, or otherwise durable miner reports, copy the exact final report into `/home/user/.openclaw/workspace/state/miner-reports/<mac_suffix>/` and insert/read back a row in `/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3` before saying the report is fully saved;
+- for printed, taped, attached, packed, shipped, or otherwise durable miner reports, copy the exact final report into `redacted-location/a69a18161160fd23/<mac_suffix>/` and insert/read back a row in `redacted-location/176f10709a7b9b41` before saying the report is fully saved;
 - include SQLite readback proof in the user-facing completion: row ID, MAC key, and report path;
 - if SQLite indexing fails, say the exact blocker and still preserve the report text in the per-MAC state folder when possible;
 - do not put customer-facing reports in the `asic-rs` repo or skill folder.

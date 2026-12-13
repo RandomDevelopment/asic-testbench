@@ -64,7 +64,7 @@ Rules:
 - Do not spend extended time reverse-engineering Hashcore GUI coordinates, scheduled tasks, or screenshots when the noVNC console is available.
 - Before installing firmware, verify the target miner identity outside Hashcore with `asic-rs` when available: IP, model, firmware, control board, MAC, and pools.
 - In Hashcore, visually verify the selected row in the noVNC console matches the target miner before clicking `Install firmware` or any equivalent destructive/action button.
-- For Nick's VNish/Hashcore defaults, expect the Hashcore install dialog to show firmware name `megaminer`, version `1.3.3`, directory `C:\Users\Windows11Games\Downloads`, threads `3`, and SSH port `22`, unless Nick says otherwise.
+- For Nick's VNish/Hashcore defaults, expect the Hashcore install dialog to show firmware name `megaminer`, version `1.3.3`, directory `redacted-location/c28e46670dc72e57`, threads `3`, and SSH port `22`, unless Nick says otherwise.
 - If Hashcore shows a scary prompt, firmware mismatch, missing device, wrong IP/MAC/model, or unclear selected row, stop and report exactly what is visible before clicking install.
 - After firmware install, verify with `asic-rs` that firmware changed to VNish/Hashcore, pools are still Nick's intended pools, and at least one intended pool is alive and accepting shares.
 - If the install needs manual action through noVNC, say exactly what screen/action is needed instead of continuing fragile automation.

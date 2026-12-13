@@ -13,8 +13,8 @@ import time
 from pathlib import Path
 
 
-MCP_BINARY = Path("/home/user/.cargo/bin/asic-rs-mcp")
-MCP_CONFIG = Path("/home/user/.openclaw/workspace/config/asic-rs-mcp.toml")
+MCP_BINARY = Path("redacted-location/59546f534601cb32")
+MCP_CONFIG = Path("redacted-location/9cfa34b8089140d3")
 
 
 def receive(proc: subprocess.Popen[str], expected_id: int, timeout: float) -> dict:

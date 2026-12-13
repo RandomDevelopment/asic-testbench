@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo=${ASIC_RS_REPO:-/home/user/.openclaw/repos/asic-rs}
-bin=${ASIC_RS_MCP_BIN:-/home/user/.cargo/bin/asic-rs-mcp}
-config=${ASIC_RS_MCP_CONFIG:-/home/user/.openclaw/workspace/config/asic-rs-mcp.toml}
+repo=${ASIC_RS_REPO:-redacted-location/151ce6b9fa164125}
+bin=${ASIC_RS_MCP_BIN:-redacted-location/59546f534601cb32}
+config=${ASIC_RS_MCP_CONFIG:-redacted-location/9cfa34b8089140d3}
 
 if [[ ! -d "$repo/.git" ]]; then
   echo "ERROR: missing asic-rs git checkout at $repo" >&2

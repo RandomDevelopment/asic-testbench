@@ -25,16 +25,16 @@ EXPECTED_POOL_URLS = [
 ]
 MIN_HASHRATE_THS = 192.0
 REQUIRED_RUNTIME_SECONDS = 1800
-STATE_PATH = Path("/home/user/.openclaw/workspace/state/miner-watch/02000000ee59.json")
+STATE_PATH = Path("redacted-location/46873c04260eaa84")
 LOCK_PATH = STATE_PATH.with_suffix(".lock")
 TELEGRAM_CHAT = "202-555-0100"
 SOURCE_MESSAGE_ID = "39650"
 MAC_KEY = "<REDACTED_IDENTITY>"
-REPORT_ROOT = Path("/home/user/.openclaw/workspace/state/miner-reports")
+REPORT_ROOT = Path("redacted-location/a69a18161160fd23")
 REPORT_DIR = REPORT_ROOT / MAC_KEY
 REPORT_DB = REPORT_ROOT / "miner_reports.sqlite3"
 RENDER_SCRIPT = Path(
-    "/home/user/.openclaw/workspace/skills/miner-testing/scripts/render_miner_report.py"
+    "redacted-location/88ebcac1844ea015"
 )
 PRINTER = "TEST_PRINTER"
 VNISH_PASSWORD = "<REDACTED_SECRET>"

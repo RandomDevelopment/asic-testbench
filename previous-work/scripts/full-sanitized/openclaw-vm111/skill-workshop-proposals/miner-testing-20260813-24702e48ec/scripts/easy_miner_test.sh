@@ -22,8 +22,8 @@ set -Eeuo pipefail
 umask 077
 
 SCRIPT_NAME="$(basename "$0")"
-WORKSPACE="${WORKSPACE:-/home/user/.openclaw/workspace}"
-ASIC_RS_MCP_BIN="${ASIC_RS_MCP_BIN:-/home/user/.cargo/bin/asic-rs-mcp}"
+WORKSPACE="${WORKSPACE:-redacted-location/ff5c0ab877ce6a18}"
+ASIC_RS_MCP_BIN="${ASIC_RS_MCP_BIN:-redacted-location/59546f534601cb32}"
 ASIC_RS_MCP_CONFIG="${ASIC_RS_MCP_CONFIG:-$WORKSPACE/config/asic-rs-mcp.toml}"
 SCAN_CIDR="${SCAN_CIDR:-192.0.2.220/22}"
 PVE_HOST="${PVE_HOST:-operator@example.invalid}"
@@ -31,9 +31,9 @@ PVE_PASSWORD="<REDACTED_SECRET>"
 WINDOWS_VMID="${WINDOWS_VMID:-108}"
 WINDOWS_WAIT_SECONDS=1800
 WINDOWS_POLL_SECONDS=15
-WINDOWS_PREP_SCRIPT='C:\Users\Windows11Games\Desktop\Invoke-MegaMiner-Test-Preparation.ps1'
-WINDOWS_POOL_SCRIPT='C:\Users\Windows11Games\Desktop\Set-MegaMiner-Pools.ps1'
-WINDOWS_S21_SCRIPT='C:\Users\Windows11Games\Desktop\Enforce-MegaMiner-VNish.ps1'
+WINDOWS_PREP_SCRIPT='redacted-location/1fb8bc303846caff'
+WINDOWS_POOL_SCRIPT='redacted-location/5e86662841073974'
+WINDOWS_S21_SCRIPT='redacted-location/5cdcea7b6554b8c2'
 WINDOWS_HASHCORE_HELPER='C:\OpenClaw\Hashcore\hashcore_vnish_install.ps1'
 REPORT_FINALIZER="${REPORT_FINALIZER:-$WORKSPACE/scripts/finalize_easy_miner_reports.py}"
 PRINTER="${PRINTER:-TEST_PRINTER}"
