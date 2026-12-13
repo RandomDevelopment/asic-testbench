@@ -48,7 +48,8 @@ LINK_DEFINITION = re.compile(
     r"(?:\s+" + LINK_TITLE + r")?[ \t]*(?:\n|$)",
 )
 CODE_SPAN = re.compile(
-    r"(?<![\\`])(?:\\\\)*(?P<ticks>`+)(?!`)(?P<code>[\s\S]*?)(?<!`)(?P=ticks)(?!`)",
+    r"(?<![\\`])(?:\\\\)*(?:\\`)?(?P<ticks>`+)(?!`)"
+    r"(?P<code>[\s\S]*?)(?<!`)(?P=ticks)(?!`)",
 )
 PROSE_LINK = re.compile(
     LINK_OPEN + r"(?P<link_text>" + LINK_TEXT + r")\]\(\s*(?:" + DESTINATION + r")(?:\s+" + LINK_TITLE + r")?\s*\)"
@@ -106,6 +107,11 @@ def markdown_lines(text, *, include_comments=False):
         if fence and quote_depth < fence_quote_depth:
             fence = None
         if not fence and quote_depth > previous_quote_depth:
+            quote_spacing = quote_prefix[0].split(">")[previous_quote_depth]
+            if previous_quote_depth:
+                quote_spacing = quote_spacing.removeprefix(" ")
+            while len(quote_spacing) < list_items[-1][0]:
+                list_items.pop()
             paragraph = False
         previous_quote_depth = quote_depth
         line = (line[quote_prefix.end():] if quote_prefix else line).expandtabs(4)
@@ -415,6 +421,7 @@ class TestDocumentationReferences(unittest.TestCase):
             '[Guide](guide.md "A literal `")\n[Broken](missing.md) `',
             "Text `\n# [Guide](missing.md) `",
             "Text `\n> [Guide](missing.md) `",
+            "> 1. First `\n>  2. [Guide](missing.md) `",
         ):
             with self.subTest(text=text):
                 self.assert_error(text, "untracked link target", "missing")
@@ -432,6 +439,7 @@ class TestDocumentationReferences(unittest.TestCase):
             "Paragraph\n***\n    [Example](missing.md)",
             "Example `\n2. [Example](missing.md)\n`",
             "Example `first line\n[Example](missing.md)\nlast line`",
+            "- Parent\n>   1. Intro `\n>     2. [Example](missing.md) `",
         ):
             with self.subTest(text=text):
                 self.write("docs/example.md", text)
@@ -511,7 +519,13 @@ class TestDocumentationReferences(unittest.TestCase):
             ["docs/example.md:2: missing repository path: scripts/missing.py"],
             documentation_errors(self.root, self.tracked),
         )
-        for text in (r"Run \\`scripts/missing.py`.", r"Run `scripts/missing.py\`."):
+        for text in (
+            r"Run \\`scripts/missing.py`.",
+            r"Run `scripts/missing.py\`.",
+            r"Run \``scripts/missing.py` followed by ``example``.",
+            r"Run \\\``scripts/missing.py` followed by ``example``.",
+            r"Run \\``scripts/missing.py``.",
+        ):
             with self.subTest(text=text):
                 self.assert_error(text, "missing repository path", "scripts/missing.py")
         self.write("docs/guide.md", "# Guide")
