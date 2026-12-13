@@ -48,7 +48,7 @@ LINK_DEFINITION = re.compile(
     r"(?:\s+" + LINK_TITLE + r")?[ \t]*(?:\n|$)",
 )
 CODE_SPAN = re.compile(
-    r"(?<![\\`])(?:\\\\)*(?:\\`)?(?P<ticks>`+)(?!`)"
+    r"(?:(?<!\\)(?:\\\\)*(?:\\`|\\\\)|(?<![\\`]))(?P<ticks>`+)(?!`)"
     r"(?P<code>[\s\S]*?)(?<!`)(?P=ticks)(?!`)",
 )
 PROSE_LINK = re.compile(
@@ -60,6 +60,7 @@ PROSE_LINK = re.compile(
 )
 HTML_ATTRIBUTE = re.compile(r"""\s+([^\s="'<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?""")
 LIST_MARKER = re.compile(r"^ *(?:[-+*]|(?P<ordinal>[0-9]{1,9})(?P<delimiter>[.)])) {1,4}(?=\S)")
+QUOTE_MARKER = re.compile(r"^( *)> ?")
 FENCE = re.compile(r"^ {0,3}([`]{3,}|~{3,})(.*)$")
 ATX = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)")
 SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
@@ -88,6 +89,27 @@ def blank(match):
     return re.sub(r"[^\n]", " ", match[0])
 
 
+def quote_content(line, lists_by_quote):
+    depth = 0
+    opened = False
+    while marker := QUOTE_MARKER.match(line):
+        indent = len(marker[1])
+        items = lists_by_quote[depth]
+        # Each list's indentation is relative to the quote in which it started.
+        while indent < items[-1][0]:
+            items.pop()
+            del lists_by_quote[depth + 1:]
+        if indent >= items[-1][0] + 4:
+            break
+        depth += 1
+        if depth == len(lists_by_quote):
+            lists_by_quote.append([(0, None)])
+            opened = True
+        line = line[marker.end():]
+    del lists_by_quote[depth + 1:]
+    return line, depth, opened
+
+
 def markdown_lines(text, *, include_comments=False):
     # GitHub exposes issue-template comments as instructions in the issue editor.
     if include_comments:
@@ -98,23 +120,15 @@ def markdown_lines(text, *, include_comments=False):
     fence_indent = 0
     fence_quote_depth = 0
     fence_language = ""
-    list_items = [(0, None)]
-    previous_quote_depth = 0
+    lists_by_quote = [[(0, None)]]
     paragraph = False
     for number, line in enumerate(text.splitlines(), 1):
-        quote_prefix = re.match(r"^(?: {0,3}> ?)+", line)
-        quote_depth = quote_prefix[0].count(">") if quote_prefix else 0
+        line, quote_depth, opened_quote = quote_content(line.expandtabs(4), lists_by_quote)
+        list_items = lists_by_quote[quote_depth]
         if fence and quote_depth < fence_quote_depth:
             fence = None
-        if not fence and quote_depth > previous_quote_depth:
-            quote_spacing = quote_prefix[0].split(">")[previous_quote_depth]
-            if previous_quote_depth:
-                quote_spacing = quote_spacing.removeprefix(" ")
-            while len(quote_spacing) < list_items[-1][0]:
-                list_items.pop()
+        if not fence and opened_quote:
             paragraph = False
-        previous_quote_depth = quote_depth
-        line = (line[quote_prefix.end():] if quote_prefix else line).expandtabs(4)
         if not line.strip():
             paragraph = False
             yield number, "", fence_language if fence else None, True
@@ -422,6 +436,8 @@ class TestDocumentationReferences(unittest.TestCase):
             "Text `\n# [Guide](missing.md) `",
             "Text `\n> [Guide](missing.md) `",
             "> 1. First `\n>  2. [Guide](missing.md) `",
+            "1. Start\n   >    A\n   > >    B `\n2. [Link](missing.md) `",
+            r"\`\```x\``[X](missing.txt)`",
         ):
             with self.subTest(text=text):
                 self.assert_error(text, "untracked link target", "missing")
