@@ -35,8 +35,8 @@ Download the current OVA and its matching checksum from the [public development 
 The AMD64 appliance uses BIOS boot, an AHCI disk controller, an E1000 network adapter, two virtual CPUs, 4 GiB RAM and a dynamically allocated 20 GiB virtual disk. Allow at least 8 GiB of free host disk space for initial use and more for retained results and backups. Use 4 GiB RAM. Application startup with 2 GiB has not been verified. No guest additions or SSH server are required.
 
 1. In VirtualBox, choose **File > Import appliance**, select the `.ova`, and review the settings.
-2. Before starting, open **Settings > Network > Adapter 1**, select **Bridged Adapter**, choose the physical Ethernet interface connected to the miner LAN and enable **Cable connected**. NAT may allow internet access but does not provide the intended inbound browser/LAN behavior. This task does not change the host's bridge, routing or hypervisor configuration.
-3. Start the VM. Wait for application initialization. The console displays its DHCP IPv4 address and browser URL. Open that URL on your trusted LAN. No setup code or login is required for a fresh appliance.
+2. Before starting, open **Settings > Network > Adapter 1**, select **Bridged Adapter**, choose the physical wired Ethernet interface connected to the miner LAN and enable **Cable connected**. Use wired Ethernet for LAN acceptance. Wi-Fi bridging depends on the host adapter, driver, and access point. VirtualBox NAT uses a private guest address and requires a port forward for inbound browser access.
+3. Start the VM. Wait for **Service: ready to browse** on the console, then open the URL on your trusted LAN. The assigned IPv4 address can appear while the web service or database is still starting. A fresh appliance opens setup directly.
 4. Complete first-run setup, then open the operator bench. Use a real miner and explicitly authorize read access. Password protection remains optional under **Administration > Access protection**.
 5. Shut the VM down normally. Preserve its disk when upgrading or removing the VM.
 
@@ -45,6 +45,29 @@ The appliance database image extends only the pinned upstream first-initializati
 The root filesystem occupies 4 GiB and includes `cups`, `cups-client`, and `cups-filters` from the pinned Debian snapshot for the local IPP-Everywhere printer bridge on `172.30.88.1:631`. A separate persistent partition labeled `testbench-data` mounts at `/var/lib/testbench`. Docker volumes, instance keys/passwords, installed Compose configuration, update state, bench admission/credentials configuration (`/var/lib/testbench/instance/bench-config/config.json`), CUPS bridge configuration (`/var/lib/testbench/instance/printer-bridge/queue.json`), reports and database data remain there. Application image replacement does not replace this partition. Guest DHCP matches Ethernet adapter names `en*` and `eth*`; it excludes Docker interfaces so networkd cannot detach them from their bridges. The disk contains locked OS accounts, no pre-created application account, no instance password and no fixed MAC. Each first boot generates its own machine identity and instance secrets.
 
 This development release bundles the initial application images because an approved signed distribution feed is not configured. That is a narrow exception to the intended thin appliance. The application remains a separate Compose deployment and can update without replacing the OVA. The OS/bootstrap lifecycle remains separate. The package is not claimed reproducible; the original reproducible bootstrap and release-candidate gates remain in place.
+
+The OVA packager pins Compose to the image configuration digests in the bundled Docker archive. These are the image IDs the Debian guest loads. Build 152 pinned the OCI manifest digests. Docker loaded the images, then Compose could not find the pinned database image and stopped before publishing port 80.
+
+## First-boot troubleshooting
+
+Use a disposable guest with a diagnostic shell for live startup checks. The stock appliance ships with locked OS accounts. Once you can reach the UI, use the [local debug archive](#local-diagnostics) to collect appliance logs.
+
+Record the following during the failure. Review and redact logs before sharing.
+
+```sh
+ip -4 addr
+networkctl status --no-pager
+ss -ltnp
+systemctl status testbench.service --no-pager
+journalctl -b -u testbench.service -u testbench-console.service --no-pager -n 100
+cd /var/lib/testbench/instance
+docker compose --env-file instance.env -f compose.json ps -a
+docker compose --env-file instance.env -f compose.json logs --tail 30 web database proxy
+```
+
+For a `No such image` error after the bundled images load, compare the image in the error with the IDs from `docker image ls --no-trunc`.
+
+Request `/health` and the browser URL from the guest over loopback and its assigned IPv4 address. Repeat from the VirtualBox host with proxies disabled. If both guest requests fail, check image import, container startup, migrations, and the proxy's port mapping. If only loopback works, check the guest listen address and firewall. If both guest requests work and the host request fails, verify the guest owns the address and inspect the VirtualBox bridge, LAN isolation, and firewalls. For a wired and Wi-Fi comparison, use the same OVA and VM resources. Change only the physical adapter used by the bridge, and record the address assigned in each run.
 
 ## Dev.5 candidate from accepted source
 
