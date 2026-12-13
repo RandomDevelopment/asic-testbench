@@ -110,19 +110,27 @@ test('the site timezone picker searches offline and saves a selection across bro
   }
 });
 
-test('the setup draft survives back navigation, validation and printer rescans', async ({ page }) => {
-  const continueSetup = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.goto('/onboarding');
-  try {
+test.describe(() => {
+  test.afterEach(async ({ page }) => {
+    await resetSetup(page);
+  });
+
+  test('the setup draft survives back navigation, validation and printer rescans', async ({ page }) => {
+    const continueSetup = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.goto('/onboarding');
     await page.getByRole('radio', { name: 'Keep access open' }).check();
     await continueSetup();
     await expect(page.getByRole('heading', { name: 'Site and timezone' })).toBeVisible();
-    await page.getByLabel('Existing site').selectOption({ label: 'Replay history' });
+    const timezone = page.getByRole('combobox', { name: 'Site timezone' });
+    await expect(timezone).toHaveJSProperty('tagName', 'INPUT');
+    await page.getByLabel('Existing site').selectOption('');
+    await page.getByLabel('Site name').fill('Draft bench');
+    await expect(timezone).toHaveValue('Asia/Kolkata');
     await continueSetup();
     await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
     await page.getByRole('link', { name: 'Back', exact: true }).click();
-    await expect(page.getByLabel('Site name')).toHaveValue('Replay history');
-    await expect(page.getByRole('combobox', { name: 'Site timezone' })).toHaveValue('UTC');
+    await expect(page.getByLabel('Site name')).toHaveValue('Draft bench');
+    await expect(timezone).toHaveValue('Asia/Kolkata');
     await continueSetup();
     await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
     await page.getByLabel('Miner address or range').fill('192.0.2.7-192.0.2.3');
@@ -148,10 +156,13 @@ test('the setup draft survives back navigation, validation and printer rescans',
       await scanning;
       await route.fulfill({ json: scans.shift() });
     });
-    await continueSetup();
-    await expect(page.getByRole('heading', { name: 'Printer' })).toBeVisible();
-    await expect(page.getByText('Scanning for printers…')).toBeVisible();
-    finishFirstScan();
+    try {
+      await continueSetup();
+      await expect(page.getByRole('heading', { name: 'Printer' })).toBeVisible();
+      await expect(page.getByText('Scanning for printers…')).toBeVisible();
+    } finally {
+      finishFirstScan();
+    }
     await expect(page.getByText('No printers found.')).toBeVisible();
     await page.getByText('Enter a printer manually', { exact: true }).click();
     await page.getByLabel('New printer name').fill('Manual printer');
@@ -184,9 +195,7 @@ test('the setup draft survives back navigation, validation and printer rescans',
     await expect(discovered.locator('option').last()).toHaveText(`${printer.name} · ${printer.model} · ${printer.uri}`);
     await discovered.selectOption('0');
     await authorize.check();
-  } finally {
-    await resetSetup(page);
-  }
+  });
 });
 
 test('protected first-run setup validates and locks after launch', async ({ page }) => {
