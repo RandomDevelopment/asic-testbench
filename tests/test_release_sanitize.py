@@ -282,10 +282,7 @@ class ReleaseSanitizeTest(unittest.TestCase):
         worker_finding = ('pool_worker', hashlib.sha256(sample_worker.encode()).hexdigest()[:16])
         context_cases = (
             ('multiline string', json.dumps(pool + '\n  ' + worker_assignment) + '\n{}', [worker_finding]),
-            ('sibling string array', json.dumps({'urls': [pool], 'messages': [worker_assignment]}) + '\n{}',
-             [worker_finding]),
             ('separate records', json.dumps(pool) + '\n' + json.dumps(worker_assignment), []),
-            ('nested object', json.dumps({'urls': [pool], 'nested': {'messages': [worker_assignment]}}), []),
         )
         for kind, text, expected_findings in context_cases:
             with self.subTest(pool_context=kind):
@@ -294,6 +291,31 @@ class ReleaseSanitizeTest(unittest.TestCase):
                 self.assertEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
                                  expected_findings)
                 self.assertEqual(result.returncode, int(bool(expected_findings)))
+
+        native_worker = 'account' + '.fake-native'
+        native_finding = ('pool_worker', hashlib.sha256(native_worker.encode()).hexdigest()[:16])
+        for array_key in ('messages', 'pools'):
+            native_findings = [native_finding] if array_key == 'pools' else []
+            array_cases = (
+                ('sibling URL', [{'urls': [pool], array_key: [worker_assignment]}], [worker_finding]),
+                ('same array', [{array_key: [pool, worker_assignment]}], [worker_finding]),
+                ('mixed array', [{'urls': [pool], array_key: [worker_assignment, {'user': native_worker}]}],
+                 [worker_finding, *native_findings]),
+                ('mixed array without URL', [{array_key: [worker_assignment, {'user': native_worker}]}],
+                 native_findings),
+                ('URL in array object', [{array_key: [worker_assignment, {'url': pool, 'user': native_worker}]}],
+                 [native_finding]),
+                ('nested array', [{'urls': [pool], array_key: [[worker_assignment]]}], []),
+                ('nested object', [{'urls': [pool], 'nested': {array_key: [worker_assignment]}}], []),
+                ('separate records', [{'urls': [pool]}, {array_key: [worker_assignment]}], []),
+            )
+            for kind, records, expected_findings in array_cases:
+                with self.subTest(array_key=array_key, pool_context=kind):
+                    sample.write_text('\n'.join(map(json.dumps, records)) + '\n{}')
+                    result = run_scan(self.root, '--artifact', self.root)
+                    self.assertCountEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
+                                          expected_findings)
+                    self.assertEqual(result.returncode, int(bool(expected_findings)))
 
         endpoint = 'stratum+tcp://' + sample_worker + '@' + 'pool.release.test:3333'
         sample_download = 'FAKE' + '-DOWNLOAD'

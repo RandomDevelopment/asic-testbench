@@ -302,7 +302,10 @@ def json_matches(root):
             for key, value in node:
                 yield from text_matches(key)
                 if key == 'pools' and isinstance(value, list):
-                    pending.extend((pool, isinstance(pool, JsonObject)) for pool in value)
+                    pending.extend(
+                        (item, isinstance(item, JsonObject) or (pool_record and isinstance(item, str)))
+                        for item in value
+                    )
                     continue
                 if not isinstance(value, str):
                     pending.append((value, pool_record and isinstance(value, list)))
