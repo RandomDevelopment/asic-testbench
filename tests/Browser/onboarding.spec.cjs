@@ -125,12 +125,14 @@ test.describe(() => {
     await expect(timezone).toHaveJSProperty('tagName', 'INPUT');
     await page.getByLabel('Existing site').selectOption('');
     await page.getByLabel('Site name').fill('Draft bench');
-    await expect(timezone).toHaveValue('Asia/Kolkata');
+    await timezone.fill('America/Chicago');
+    await page.getByRole('option', { name: /^America\/Chicago\b/ }).click();
+    await expect(timezone).toHaveValue('America/Chicago');
     await continueSetup();
     await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
     await page.getByRole('link', { name: 'Back', exact: true }).click();
     await expect(page.getByLabel('Site name')).toHaveValue('Draft bench');
-    await expect(timezone).toHaveValue('Asia/Kolkata');
+    await expect(timezone).toHaveValue('America/Chicago');
     await continueSetup();
     await expect(page.getByRole('heading', { name: 'Miner network' })).toBeVisible();
     await page.getByLabel('Miner address or range').fill('192.0.2.7-192.0.2.3');
