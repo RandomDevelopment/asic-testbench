@@ -89,13 +89,13 @@ def blank(match):
     return re.sub(r"[^\n]", " ", match[0])
 
 
-def quote_content(line, lists_by_quote, *, fence_quote_depth=0, fence_indent=0):
+def quote_content(line, lists_by_quote, *, fence_quote_depth=0, fence_indent=None):
     depth = 0
     opened = False
     while marker := QUOTE_MARKER.match(line):
         indent = len(marker[1])
         # The fence's content column applies while its enclosing quote still matches.
-        if not opened and fence_indent and depth == fence_quote_depth and indent >= fence_indent:
+        if not opened and fence_indent is not None and depth == fence_quote_depth and indent >= fence_indent:
             break
         items = lists_by_quote[depth]
         # Each list's indentation is relative to the quote in which it started.
@@ -120,7 +120,7 @@ def markdown_lines(text, *, include_comments=False):
     else:
         text = re.sub(r"<!--[\s\S]*?-->", blank, text)
     fence = None
-    fence_indent = 0
+    fence_indent = None
     fence_quote_depth = 0
     fence_language = ""
     lists_by_quote = [[(0, None)]]
@@ -129,12 +129,12 @@ def markdown_lines(text, *, include_comments=False):
     for number, line in enumerate(text.splitlines(), 1):
         line, quote_depth, opened_quote = quote_content(
             line.expandtabs(4), lists_by_quote, fence_quote_depth=fence_quote_depth,
-            fence_indent=fence_indent if fence else 0,
+            fence_indent=fence_indent if fence else None,
         )
         left_quote = quote_depth < previous_quote_depth
         previous_quote_depth = quote_depth
         list_items = lists_by_quote[quote_depth]
-        if fence and (quote_depth < fence_quote_depth or (fence_indent and opened_quote)):
+        if fence and (quote_depth < fence_quote_depth or (fence_indent is not None and opened_quote)):
             fence = None
         if not fence and opened_quote:
             paragraph = False
@@ -151,7 +151,7 @@ def markdown_lines(text, *, include_comments=False):
             if item and delimiter and parent_indent <= indent < parent_indent + 4 and delimiter == item["delimiter"]:
                 ordered_sibling = True
         content_indent = list_items[-1][0]
-        if fence and indent < fence_indent:
+        if fence and fence_indent is not None and indent < fence_indent:
             fence = None
         content = line[content_indent:]
         if fence:
@@ -175,7 +175,9 @@ def markdown_lines(text, *, include_comments=False):
             paragraph = False
         if marker := FENCE.match(content):
             fence = marker[1]
-            fence_indent = content_indent
+            # A quote inside a list can contain a fence at its own column zero.
+            in_list = any(len(items) > 1 for items in lists_by_quote)
+            fence_indent = content_indent if in_list else None
             fence_quote_depth = quote_depth
             fence_language = next(iter(marker[2].lower().split()), "")
             paragraph = False
@@ -453,6 +455,9 @@ class TestDocumentationReferences(unittest.TestCase):
             "- Outer\n  > - Inner\n  >   ~~~text\n>   > [Guide](missing.md)",
             "- Outer\n  > - Inner\n  >   ~~~text\n>   [Guide](missing.md)",
             "> - Outer\n>   > - Inner\n>   >   ~~~text\n> >   > [Guide](missing.md)",
+            "1. Item\n   > ~~~text\n> [Guide](missing.md)",
+            "1. Item\n   > ~~~\n> [Guide](missing.md)",
+            "1. Item\n   > ~~~text\n   [Guide](missing.md)",
             r"\`\```x\``[X](missing.txt)`",
         ):
             with self.subTest(text=text):
@@ -476,6 +481,8 @@ class TestDocumentationReferences(unittest.TestCase):
             "1. Item\n   ~~~text\n    > literal\n   [Example](missing.md)\n   ~~~",
             "> 1. Item\n>    ~~~text\n>     > ~~~\n>    [Example](missing.md)\n>    ~~~",
             "- Outer\n  > - Inner\n  >   ~~~text\n  >   > [Example](missing.md)\n  >   ~~~",
+            "1. Item\n   > ~~~text\n   > > ~~~\n   > [Example](missing.txt)\n   > ~~~",
+            "1. Item\n   > ~~~\n   > > ~~~\n   > [Example](missing.txt)\n   > ~~~",
         ):
             with self.subTest(text=text):
                 self.write("docs/example.md", text)
@@ -593,6 +600,10 @@ class TestDocumentationReferences(unittest.TestCase):
         )
         self.assert_error(
             "10. Example\n    ~~~bash\n    > output\n    ./scripts/ci/run.sh absent-task\n    ~~~",
+            "unknown CI subcommand", "absent-task",
+        )
+        self.assert_error(
+            "1. Item\n   > ~~~\n   > > ~~~\n   > ./scripts/ci/run.sh absent-task\n   > ~~~",
             "unknown CI subcommand", "absent-task",
         )
 
