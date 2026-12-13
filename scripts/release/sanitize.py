@@ -32,7 +32,7 @@ MAC = re.compile(
 )
 COMPACT_MAC_KEY = r'(?<![A-Za-z0-9])mac(?:[_-]?address)?'
 COMPACT_MAC_LABEL = re.compile(rf'{COMPACT_MAC_KEY}\Z', re.I)
-COMPACT_MAC = re.compile(rf'{COMPACT_MAC_KEY}["\x27]?[ \t]*[:=][ \t]*["\x27]?([0-9a-f]{{12}})\b', re.I)
+COMPACT_MAC = re.compile(rf'{COMPACT_MAC_KEY}["\x27]?[ \t]*(?:=>|[:=])[ \t]*["\x27]?([0-9a-f]{{12}})\b', re.I)
 HOST = re.compile(
     r'(?<![\w.-])(?:[a-z0-9][a-z0-9-]*\.)+(?:internal|local(?:domain)?|lan|corp|home\.arpa)(?![\w-]|\.[\w-])',
     re.I,
@@ -200,7 +200,7 @@ def reportable_mac(value):
     return not compact.startswith('00005e0053') and compact not in {'0' * 12, 'f' * 12}
 
 
-def text_matches(line):
+def text_matches(line, *, pool_record=False):
     for match in IPV4.finditer(line):
         value = match[0]
         if ipv4_finding(value):
@@ -220,7 +220,7 @@ def text_matches(line):
     for value in COMPACT_MAC.findall(line):
         if reportable_mac(value):
             yield 'mac_address', value
-    if STRATUM_URL.search(line):
+    if pool_record or STRATUM_URL.search(line):
         for match in POOL_USER.finditer(line):
             if finding := field_finding('user', match[1] or match[2]):
                 yield finding
@@ -294,15 +294,18 @@ def json_matches(root):
     while pending:
         node, pool_record = pending.pop()
         if isinstance(node, JsonObject):
-            pool_record = pool_record or any(isinstance(value, str) and STRATUM_URL.search(value)
-                                             for _, value in node)
+            pool_record = pool_record or any(
+                isinstance(item, str) and STRATUM_URL.search(item)
+                for _, value in node
+                for item in (value if isinstance(value, list) else (value,))
+            )
             for key, value in node:
                 yield from text_matches(key)
                 if key == 'pools' and isinstance(value, list):
-                    pending.extend((pool, True) for pool in value)
+                    pending.extend((pool, isinstance(pool, JsonObject)) for pool in value)
                     continue
                 if not isinstance(value, str):
-                    pending.append((value, False))
+                    pending.append((value, pool_record and isinstance(value, list)))
                     continue
                 labeled = None
                 if FIELD_LABEL.fullmatch(key) or (pool_record and key.lower() in {'user', 'username'}):
@@ -313,14 +316,15 @@ def json_matches(root):
                 if labeled:
                     yield labeled
                 for line in value.splitlines():
-                    for finding in text_matches(line):
+                    for finding in text_matches(line, pool_record=pool_record):
                         if finding != labeled:
                             yield finding
         elif isinstance(node, list):
-            pending.extend((item, False) for item in node)
+            pending.extend((item, pool_record and isinstance(item, str)) for item in node)
         elif isinstance(node, str):
+            pool_record = pool_record or STRATUM_URL.search(node) is not None
             for line in node.splitlines():
-                yield from text_matches(line)
+                yield from text_matches(line, pool_record=pool_record)
 
 
 def file_matches(path, stream, size):
@@ -349,7 +353,7 @@ def file_matches(path, stream, size):
                 yield 'json-field', category, fingerprint(value)
             return
         for line_number, line in enumerate(lines, 1):
-            record = decode_json(line) if line.lstrip().startswith(('{', '[')) else None
+            record = decode_json(line) if line.lstrip().startswith(('{', '[', '"')) else None
             matches = json_matches(record) if record is not None else text_matches(line)
             for category, value in matches:
                 yield line_number, category, fingerprint(value)

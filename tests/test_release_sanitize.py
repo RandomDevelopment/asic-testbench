@@ -238,14 +238,25 @@ class ReleaseSanitizeTest(unittest.TestCase):
         record.write_text(f'device_mac={mac}')
         result = run_scan(self.root, '--artifact', self.root)
         self.assertEqual([row['category'] for row in finding_rows(result)], ['mac_address'])
+        record.unlink()
+
+        php.write_text(f"<?php ['device_mac' => '{mac}'];")
+        result = run_scan(self.root, '--artifact', self.root)
+        self.assertEqual([row['category'] for row in finding_rows(result)], ['mac_address'])
 
     def test_scans_json_lines_and_escaped_urls(self):
         sample = self.root / 'report.log'
         customer_label = 'customer' + '_id'
         sample_customer = 'FAKE' + '-ID'
-        document = json.dumps({'message': f'{customer_label} = "{sample_customer}"'})
-        for text in (document, document + '\n' + json.dumps({'message': 'ready'})):
-            with self.subTest(json_lines='\n' in text):
+        assignment = f'{customer_label} = "{sample_customer}"'
+        document = json.dumps({'message': assignment})
+        records = (
+            ('JSON object', document),
+            ('JSON Lines object', document + '\n{}'),
+            ('JSON Lines string', json.dumps(assignment) + '\n{}'),
+        )
+        for kind, text in records:
+            with self.subTest(record=kind):
                 sample.write_text(text)
                 result = run_scan(self.root, '--artifact', self.root)
                 self.assertEqual(result.returncode, 1)
@@ -259,6 +270,30 @@ class ReleaseSanitizeTest(unittest.TestCase):
                 sample.write_text(json.dumps({'message': prefix + pool, 'user': sample_worker}))
                 result = run_scan(self.root, '--artifact', self.root)
                 self.assertEqual([row['category'] for row in finding_rows(result)], ['pool_worker'])
+        for fields in ({'url': pool, 'message': f"user = '{sample_worker}'"},
+                       {'urls': [pool], 'user': sample_worker}):
+            with self.subTest(fields=sorted(fields)):
+                sample.write_text(json.dumps(fields) + '\n{}')
+                result = run_scan(self.root, '--artifact', self.root)
+                self.assertEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
+                                 [('pool_worker', hashlib.sha256(sample_worker.encode()).hexdigest()[:16])])
+
+        worker_assignment = f"user = '{sample_worker}'"
+        worker_finding = ('pool_worker', hashlib.sha256(sample_worker.encode()).hexdigest()[:16])
+        context_cases = (
+            ('multiline string', json.dumps(pool + '\n  ' + worker_assignment) + '\n{}', [worker_finding]),
+            ('sibling string array', json.dumps({'urls': [pool], 'messages': [worker_assignment]}) + '\n{}',
+             [worker_finding]),
+            ('separate records', json.dumps(pool) + '\n' + json.dumps(worker_assignment), []),
+            ('nested object', json.dumps({'urls': [pool], 'nested': {'messages': [worker_assignment]}}), []),
+        )
+        for kind, text, expected_findings in context_cases:
+            with self.subTest(pool_context=kind):
+                sample.write_text(text)
+                result = run_scan(self.root, '--artifact', self.root)
+                self.assertEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
+                                 expected_findings)
+                self.assertEqual(result.returncode, int(bool(expected_findings)))
 
         endpoint = 'stratum+tcp://' + sample_worker + '@' + 'pool.release.test:3333'
         sample_download = 'FAKE' + '-DOWNLOAD'
@@ -274,6 +309,9 @@ class ReleaseSanitizeTest(unittest.TestCase):
                 self.assertCountEqual([(row['category'], row['fingerprint']) for row in finding_rows(result)],
                                       [(key, hashlib.sha256(value.encode()).hexdigest()[:16])
                                        for key, value in expected])
+        sample.write_text(json.dumps(endpoint).replace('/', '\\/') + '\n{}')
+        result = run_scan(self.root, '--artifact', self.root)
+        self.assertCountEqual([row['category'] for row in finding_rows(result)], ['pool_endpoint', 'pool_worker'])
 
     def test_scans_tar_owner_and_pax_metadata(self):
         hostname = 'fake-owner' + '.internal'

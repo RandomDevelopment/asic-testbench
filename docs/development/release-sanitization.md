@@ -89,8 +89,12 @@ release evidence.
 | `firmware_blob` | Files at least 1 MiB with a firmware-related extension, archive name, or known firmware header |
 
 The scanner decodes JSON documents and complete JSON Lines records before
-checking their values. It writes one JSON record per unallowlisted match, then
-a summary.
+checking their values. A Stratum URL can identify a pool worker across lines of
+a decoded string or across direct strings and string array elements in the same
+JSON object. Separate JSON Lines records and nested objects have their own
+context.
+
+The scanner writes one JSON record per unallowlisted match, then a summary.
 Each record contains a path fingerprint, line number or object marker,
 category, value fingerprint, location, severity, and operator action. Both
 fingerprints use the first 16 hexadecimal characters of a SHA-256 digest.
