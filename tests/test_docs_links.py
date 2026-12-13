@@ -94,8 +94,8 @@ def quote_content(line, lists_by_quote, *, fence_quote_depth=0, fence_indent=0):
     opened = False
     while marker := QUOTE_MARKER.match(line):
         indent = len(marker[1])
-        # A marker at the active list fence's content column is literal code.
-        if fence_indent and depth == fence_quote_depth and indent >= fence_indent:
+        # The fence's content column applies while its enclosing quote still matches.
+        if not opened and fence_indent and depth == fence_quote_depth and indent >= fence_indent:
             break
         items = lists_by_quote[depth]
         # Each list's indentation is relative to the quote in which it started.
@@ -134,7 +134,7 @@ def markdown_lines(text, *, include_comments=False):
         left_quote = quote_depth < previous_quote_depth
         previous_quote_depth = quote_depth
         list_items = lists_by_quote[quote_depth]
-        if fence and (quote_depth < fence_quote_depth or (fence_indent and quote_depth > fence_quote_depth)):
+        if fence and (quote_depth < fence_quote_depth or (fence_indent and opened_quote)):
             fence = None
         if not fence and opened_quote:
             paragraph = False
@@ -450,6 +450,9 @@ class TestDocumentationReferences(unittest.TestCase):
             "> > 1. A `\n> 2. [Guide](missing.md) `",
             "1. Item\n   ~~~text\n    > literal\n   [Literal](ignored.md)\n   ~~~\n2. [Guide](missing.md)",
             "1. Item\n   ~~~text\n   fenced\n>    [Guide](missing.md)",
+            "- Outer\n  > - Inner\n  >   ~~~text\n>   > [Guide](missing.md)",
+            "- Outer\n  > - Inner\n  >   ~~~text\n>   [Guide](missing.md)",
+            "> - Outer\n>   > - Inner\n>   >   ~~~text\n> >   > [Guide](missing.md)",
             r"\`\```x\``[X](missing.txt)`",
         ):
             with self.subTest(text=text):
@@ -472,6 +475,7 @@ class TestDocumentationReferences(unittest.TestCase):
             "> 1. A `\n continued [Example](missing.md) `",
             "1. Item\n   ~~~text\n    > literal\n   [Example](missing.md)\n   ~~~",
             "> 1. Item\n>    ~~~text\n>     > ~~~\n>    [Example](missing.md)\n>    ~~~",
+            "- Outer\n  > - Inner\n  >   ~~~text\n  >   > [Example](missing.md)\n  >   ~~~",
         ):
             with self.subTest(text=text):
                 self.write("docs/example.md", text)
