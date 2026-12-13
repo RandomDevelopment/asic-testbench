@@ -60,7 +60,7 @@ The dev.5 updater helpers and timer are included in that artifact. The current [
 
 ## Historical dev.4 candidate
 
-The consolidated candidate is `asic-testbench-0.1.0-dev.4-amd64.ova`, at `/opt/t3code/artifacts/asic-testbench-mvp/consolidated-dev4/appliance/asic-testbench-0.1.0-dev.4-amd64.ova`, 554,014,720 bytes. SHA-256: `598a8cfb9d01d6c71f21f54b25a5640310a5c88d8b35811b31b4914d68f8eaa8`.
+The consolidated candidate is `asic-testbench-0.1.0-dev.4-amd64.ova` and is 554,014,720 bytes. Its storage path fingerprint is `950f307e9be1c776`. SHA-256: `598a8cfb9d01d6c71f21f54b25a5640310a5c88d8b35811b31b4914d68f8eaa8`.
 
 It was built from clean source `636a7da88ebd5c81c08c8d1e8f6bd2ec76024f26`. It includes immediate appliance access, the legacy configuration repair, readable frozen observation reports, the S21 VNish reader correction and the private GitHub update downloader. The [candidate record](evidence/mvp/artifact-verification-dev4.json) binds the source archive, all four AMD64 images, OVA and VMDK identities. Documentation commits after that source revision do not change the candidate's identity.
 
@@ -88,7 +88,7 @@ Return the version, URL, observation ID, downloaded evidence and actual reboot o
 
 ## Historical dev.3 artifact
 
-The immediate-access build is `asic-testbench-0.1.0-dev.3-amd64.ova`, at `/opt/t3code/artifacts/asic-testbench-mvp/immediate-access-dev3/asic-testbench-0.1.0-dev.3-amd64.ova`.
+The immediate-access build is `asic-testbench-0.1.0-dev.3-amd64.ova`. Its storage path fingerprint is `12ba640cf1195ae9`.
 
 SHA-256: `dbc433eb2c163c88b44b60d8daeffe1770dc2efc4b8692d5730a329574b0e69a`.
 
@@ -111,7 +111,7 @@ The one-time updater kit includes this startup helper and installs it without re
 Start the corrected appliance service after installing the kit.
 
 ```sh
-python3 /root/testbench-updater-kit/install.py
+python3 testbench-updater-kit/install.py
 systemctl restart testbench.service
 ```
 

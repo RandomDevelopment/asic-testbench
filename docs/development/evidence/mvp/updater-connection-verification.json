@@ -8,7 +8,7 @@
   },
   "kit": {
     "revision": "dev.4-connection-r1",
-    "path": "/opt/t3code/artifacts/asic-testbench-mvp/updater-connection-dev4-r1/testbench-updater-kit.tar.gz",
+    "path": "redacted-location/83284060737119f7",
     "bytes": 31232,
     "sha256": "dcc494ea691dbb44b961f5e2ab68170b39a7c48019fd0eea41e1e5a81f7b6bb9",
     "archive_matches_implementation_and_allowlisted_kit_files": true,

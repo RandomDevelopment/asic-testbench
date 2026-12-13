@@ -19,8 +19,8 @@ Add this under `Known Games` in `SKILL.md`:
   - Process: `hashcore-toolkit`.
   - Launch method: direct executable through an interactive scheduled task under `windows11games`.
   - Temporary task name: `OpenClawStartHashcoreToolkit`.
-  - Executable: `C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows\hashcore-toolkit.exe`.
-  - Working directory: `C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows`.
+  - Executable: `redacted-location/caa9c7f8ce11dd74`.
+  - Working directory: `redacted-location/e80dc86dd66fd800`.
 
 ## Primary Commands Addition
 

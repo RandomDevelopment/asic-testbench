@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-ROOT = Path('/home/user/.openclaw/workspace/skills/asic-rs')
+ROOT = Path('redacted-location/3757625b9e40b026')
 if str(ROOT / 'python') not in sys.path:
     sys.path.insert(0, str(ROOT / 'python'))
 

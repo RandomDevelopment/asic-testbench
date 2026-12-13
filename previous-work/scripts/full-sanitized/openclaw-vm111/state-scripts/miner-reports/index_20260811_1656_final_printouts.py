@@ -2,17 +2,17 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-db_path = Path("/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3")
+db_path = Path("redacted-location/176f10709a7b9b41")
 items = [
     (
         "02:00:00:00:EC:EA", "02000000f82b", "192.0.2.16",
-        "/home/user/.openclaw/workspace/state/miner-reports/02000000f82b/20260811-1656-s21-200t-pass-report.txt",
+        "redacted-location/bfae0e9cdd432e83",
         "TEST_PRINTER", "PASS", 197.326, 203, 0,
         "Five-minute samples ranged from 183.91 to 197.33 TH/s",
     ),
     (
         "02:00:00:00:0E:B0", "020000002147", "192.0.2.56",
-        "/home/user/.openclaw/workspace/state/miner-reports/020000002147/20260811-1656-s21-200t-fail-hb2-report.txt",
+        "redacted-location/1d7231c3204558dc",
         "TEST_PRINTER", "FAIL - 1 hashboard, HB2/chain 2", 0.0, 386, 0,
         "HB2/chain 2 chip 107 reached 90 C repeatedly; 11 shutdowns",
     ),

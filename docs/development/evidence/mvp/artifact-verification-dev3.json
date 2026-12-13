@@ -1,7 +1,7 @@
 {
   "version": "0.1.0-dev.3",
   "artifact": "asic-testbench-0.1.0-dev.3-amd64.ova",
-  "absolute_path": "/opt/t3code/artifacts/asic-testbench-mvp/immediate-access-dev3/asic-testbench-0.1.0-dev.3-amd64.ova",
+  "absolute_path": "redacted-location/12ba640cf1195ae9",
   "sha256": "dbc433eb2c163c88b44b60d8daeffe1770dc2efc4b8692d5730a329574b0e69a",
   "size_bytes": 554055680,
   "source_sha": "47b4a81cf7bbcda4ee0c5637e17be42b56fa5b4a",

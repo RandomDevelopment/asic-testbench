@@ -4455,18 +4455,18 @@
       }
     },
     "composer:laravel/pint": {
-      "archive_sha256": "6ed66dc3bc789a118c69e8aa524af47a12c9f2fb9487226718ef6e48bf9ed1e4",
+      "archive_sha256": "70a3be0c62a68e287f7e06939b40b36378c88717858c90e955641f79aaf66aef",
       "files": {
         "LICENSE.md": "7b4f9149597fbae2ce689bc9317d1869e17f1b3fa5f01c289998c108f8c37cf7"
       },
       "lock": {
         "distribution": "downloaded for development and tests",
-        "download": "https://api.github.com/repos/laravel/pint/zipball/006bd7825eb01daf92959d060b89cd9514fe4253",
+        "download": "https://api.github.com/repos/laravel/pint/zipball/35f43b86c3aa960b3167ad147ff8308fb30766c4",
         "license": "MIT",
-        "pin": "006bd7825eb01daf92959d060b89cd9514fe4253",
+        "pin": "35f43b86c3aa960b3167ad147ff8308fb30766c4",
         "source": "https://github.com/laravel/pint.git",
-        "source_revision": "006bd7825eb01daf92959d060b89cd9514fe4253",
-        "version": "v1.32.1"
+        "source_revision": "35f43b86c3aa960b3167ad147ff8308fb30766c4",
+        "version": "v1.32.2"
       }
     },
     "composer:laravel/prompts": {

@@ -2,8 +2,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-db_path = Path("/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3")
-report_path = Path("/home/user/.openclaw/workspace/state/miner-reports/02000000012f/20260812-1323-s21-200t-machine-runtime-fail-report.txt")
+db_path = Path("redacted-location/176f10709a7b9b41")
+report_path = Path("redacted-location/d39a46c5310095d2")
 
 with sqlite3.connect(db_path) as db:
     cursor = db.execute(

@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path("/home/user/.openclaw/workspace/state/miner-reports")
+ROOT = Path("redacted-location/a69a18161160fd23")
 DB = ROOT / "miner_reports.sqlite3"
 
 REPORTS = [

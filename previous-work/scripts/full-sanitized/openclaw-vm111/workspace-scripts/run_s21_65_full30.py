@@ -29,13 +29,13 @@ TEST_SECONDS = 1800
 POLL_SECONDS = 300
 PRINTER = "TEST_PRINTER"
 VNISH_PASSWORD = "<REDACTED_SECRET>"
-REPORT_ROOT = Path("/home/user/.openclaw/workspace/state/miner-reports")
+REPORT_ROOT = Path("redacted-location/a69a18161160fd23")
 REPORT_DIR = REPORT_ROOT / MAC_KEY
 REPORT_DB = REPORT_ROOT / "miner_reports.sqlite3"
 RENDER_SCRIPT = Path(
-    "/home/user/.openclaw/workspace/skills/miner-testing/scripts/render_miner_report.py"
+    "redacted-location/88ebcac1844ea015"
 )
-LOCK_PATH = Path("/home/user/.openclaw/workspace/state/miner-watch/192.0.2.101-full30.lock")
+LOCK_PATH = Path("redacted-location/18e39118b5ee5ec4")
 
 
 def now() -> datetime:

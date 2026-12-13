@@ -6,7 +6,7 @@ from datetime import datetime
 
 # Configuration
 SHEET_URL = "https://source.example.invalid/redacted"
-WORKSPACE_DIR = "/home/user/.openclaw/workspace"
+WORKSPACE_DIR = "redacted-location/ff5c0ab877ce6a18"
 LATEST_FILE = os.path.join(WORKSPACE_DIR, "megaminer-table-latest.csv")
 
 def load_data(filename):

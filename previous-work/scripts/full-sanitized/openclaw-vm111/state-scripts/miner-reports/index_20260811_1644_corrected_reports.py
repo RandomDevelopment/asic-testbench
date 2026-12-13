@@ -2,14 +2,14 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-DB = Path("/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3")
+DB = Path("redacted-location/176f10709a7b9b41")
 
 REPORTS = [
     {
         "mac": "02:00:00:00:EC:EA",
         "mac_key": "02000000f82b",
         "ip": "192.0.2.16",
-        "report_path": "/home/user/.openclaw/workspace/state/miner-reports/02000000f82b/20260811-1644-s21-200t-pass-corrected.txt",
+        "report_path": "redacted-location/a8b962c86967f65d",
         "print_job_id": "TEST_PRINTER",
         "status_summary": "PASS - corrected operator disposition",
         "hashrate_ths": 197.326,
@@ -21,7 +21,7 @@ REPORTS = [
         "mac": "02:00:00:00:0E:B0",
         "mac_key": "020000002147",
         "ip": "192.0.2.56",
-        "report_path": "/home/user/.openclaw/workspace/state/miner-reports/020000002147/20260811-1644-s21-200t-fail-hb2-corrected.txt",
+        "report_path": "redacted-location/7e56602e771e6ea0",
         "print_job_id": "TEST_PRINTER",
         "status_summary": "FAIL - 1 hashboard, HB2/chain 2 localized thermal fault",
         "hashrate_ths": 0.0,

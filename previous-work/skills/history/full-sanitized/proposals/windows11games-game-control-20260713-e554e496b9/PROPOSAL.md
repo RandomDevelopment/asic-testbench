@@ -50,7 +50,7 @@ When the target miner is verified and Nick is ready to flash:
 The Hashcore CLI wrapper exists at:
 
 ```text
-C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows\toolkit_cli.bat
+redacted-location/170e333ff22182d0
 ```
 
 The wrapper currently contains:

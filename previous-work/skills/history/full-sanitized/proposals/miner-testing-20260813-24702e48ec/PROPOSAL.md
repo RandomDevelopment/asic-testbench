@@ -58,13 +58,13 @@ Before writing pools:
 Use the reusable Windows11Games pool orchestrator when the test workflow is running from Windows11Games, during firmware transitions, or when a deterministic firmware/API fallback is needed:
 
 ```text
-C:\Users\Windows11Games\Desktop\Set-MegaMiner-Pools.ps1
+redacted-location/5e86662841073974
 ```
 
 Canonical source:
 
 ```text
-/home/user/.openclaw/workspace/scripts/set_megaminer_pools.ps1
+redacted-location/08e5bbecac04e1de
 ```
 
 The script defaults to dry-run. Verify the single miner identity and MAC with asic-rs first, run the script without `-Execute`, inspect the complete proposed three-pool replacement and MAC-derived worker suffix, then rerun the same validated command with `-Execute` when the pool change is authorized.
@@ -93,13 +93,13 @@ For VNish/Hashcore miners, if direct firmware API access needs web authenticatio
 When an S21 needs MegaMiner VNish installed, reinstalled, upgraded, downgraded, or enforced at a requested version, use:
 
 ```text
-C:\Users\Windows11Games\Desktop\Enforce-MegaMiner-VNish.ps1
+redacted-location/5cdcea7b6554b8c2
 ```
 
 Canonical source:
 
 ```text
-/home/user/.openclaw/workspace/scripts/enforce_megaminer_vnish.ps1
+redacted-location/e0575cb3b1bea445
 ```
 
 This applies when the S21 currently runs stock Bitmain, another VNish version or brand, Braiins OS, or LuxOS. Do not substitute an ad hoc Hashcore command, manual web upload, public VNish image, or another reseller's VNish build.
@@ -126,13 +126,13 @@ The orchestrator owns the full transition:
 - close Hashcore only immediately before CLI use when necessary;
 - restart Hashcore only if it was running at launch and the orchestrator closed it;
 - produce timestamped stage output and persistent run/failure logs under:
-  `C:\Users\Windows11Games\Desktop\Firmware-Install-Logs`.
+  `redacted-location/fac86a661fbe6911`.
 
 The low-level helper is:
 
 ```text
 C:\OpenClaw\Hashcore\hashcore_vnish_install.ps1
-/home/user/.openclaw/workspace/scripts/hashcore_vnish_install.ps1
+redacted-location/ac81c13f604f0702
 ```
 
 The firmware orchestrator calls this helper. Miner-testing should not bypass the orchestrator and invoke the helper directly except for narrow troubleshooting that does not flash a miner.
@@ -148,13 +148,13 @@ This orchestrator is intentionally S21-only. Other models require a separately v
 For repeatable S21 or S19j Pro preparation and testing from OpenClaw VM 111, use:
 
 ```text
-/home/user/.openclaw/workspace/scripts/easy_miner_test.sh
+redacted-location/051e358b09e39e87
 ```
 
 Detailed usage, prerequisites, paths, timeouts, retries, outputs, exit codes, and examples are in:
 
 ```text
-/home/user/.openclaw/workspace/scripts/easy_miner_test.README.md
+redacted-location/a59f8423cfa2c5b2
 ```
 
 The controller keeps one ASIC.rs MCP process open, creates an exact ASIC.rs-verified manifest, starts or resumes Windows11Games VM 108 when necessary, runs the multi-miner PowerShell Pools and VNish batches, performs deterministic brand/board/operational stabilization checks, collects at least 30 minutes of machine-reported runtime, finalizes reports and SQLite rows, prints when enabled, then pauses and verifies each prepared miner unless Nick explicitly requested otherwise.
@@ -162,13 +162,13 @@ The controller keeps one ASIC.rs MCP process open, creates an exact ASIC.rs-veri
 Use dry-run first:
 
 ```bash
-/home/user/.openclaw/workspace/scripts/easy_miner_test.sh --target 192.0.2.171
+redacted-location/051e358b09e39e87 --target 192.0.2.171
 ```
 
 Execute one miner:
 
 ```bash
-/home/user/.openclaw/workspace/scripts/easy_miner_test.sh --target 192.0.2.171 --firmware-version 1.3.3 --execute
+redacted-location/051e358b09e39e87 --target 192.0.2.171 --firmware-version 1.3.3 --execute
 ```
 
 Repeat `--target` for multiple miners. With no target, discovery scans `192.0.2.220/22`. When an authorized run includes `--execute`, do not add an extra confirmation pause between the validated dry-run gates and the scripted pool/firmware stages.
@@ -206,12 +206,12 @@ QGA PowerShell runs as LocalSystem. Firmware-directory resolution rejects `syste
 
 ### Public SMB Transfer
 
-VM 111 may use the network-wide public TrueNAS SMB share mounted at `/mnt/truenas-public` to stage non-secret <REDACTED_SECRET> Windows QGA runs as LocalSystem and uses an explicitly authenticated temporary mapping when the UNC is not visible. Never expose or persist SMB credentials in logs or model-visible arguments. Verify copied hashes before treating Windows scripts as deployed.
+VM 111 may use the network-wide public TrueNAS SMB share mounted at `redacted-location/5c22fabd3fe6ef3d` to stage non-secret <REDACTED_SECRET> Windows QGA runs as LocalSystem and uses an explicitly authenticated temporary mapping when the UNC is not visible. Never expose or persist SMB credentials in logs or model-visible arguments. Verify copied hashes before treating Windows scripts as deployed.
 
 Default artifacts:
 
 ```text
-/home/user/.openclaw/workspace/state/miner-tests/easy-test-<UTC>-<PID>/
+redacted-location/15e99f58eedb0968<UTC>-<PID>/
 ```
 
 Stable exit codes are 0 success/dry-run, 10 arguments/prerequisites, 20 discovery/identity, 30 Windows/QGA readiness or script preflight, 40 pools, 41 VNish, 50 stabilization/test result, 51 collection, 61 pause verification, 62 finalization, and 70 interruption.
@@ -436,7 +436,7 @@ Runtime is controlled by rigid params, not hand judgment:
 4. Render with `python3 scripts/render_miner_report.py --input <params.json>`.
 5. Paste the rendered report body in chat for Nick to review.
 6. Save/index/print the exact rendered body when requested or when the report is meant to stay with a miner.
-7. For durable reports, read back the row from `/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3` and include the row ID, MAC key, and report path in the completion message.
+7. For durable reports, read back the row from `redacted-location/176f10709a7b9b41` and include the row ID, MAC key, and report path in the completion message.
 8. If SQLite indexing is skipped or fails, say that plainly with the exact blocker before claiming completion.
 9. After any write/control action, verify by rereading miner state when possible before saying complete.
 
@@ -479,7 +479,7 @@ When Nick asks to print, attach, tape, pack, ship, or look up miner reports:
 - print only the exact reviewed/rendered body unless Nick asks for changes;
 - verify the print job or destination when a verification path exists;
 - store or index reports by MAC when requested or when the report is meant to stay with a miner;
-- for printed, taped, attached, packed, shipped, or otherwise durable miner reports, copy the exact final report into `/home/user/.openclaw/workspace/state/miner-reports/<mac_suffix>/` and insert/read back a row in `/home/user/.openclaw/workspace/state/miner-reports/miner_reports.sqlite3` before saying the report is fully saved;
+- for printed, taped, attached, packed, shipped, or otherwise durable miner reports, copy the exact final report into `redacted-location/a69a18161160fd23/<mac_suffix>/` and insert/read back a row in `redacted-location/176f10709a7b9b41` before saying the report is fully saved;
 - include SQLite readback proof in the user-facing completion: row ID, MAC key, and report path;
 - if SQLite indexing fails, say the exact blocker and still preserve the report text in the per-MAC state folder when possible;
 - do not put customer-facing reports in the `asic-rs` repo or skill folder.

@@ -16,7 +16,7 @@ Interactive Hashcore help for `hashcore-toolkit.exe cli install --help` exposes 
 The helper exists in the shared workspace and has been deployed to VM 108 / Windows11Games:
 
 ```text
-/home/user/.openclaw/workspace/scripts/hashcore_vnish_install.ps1
+redacted-location/ac81c13f604f0702
 C:\OpenClaw\Hashcore\hashcore_vnish_install.ps1
 ```
 
@@ -37,7 +37,7 @@ Expected dry-run behavior:
 - prints a command shaped like:
 
 ```powershell
-C:\Users\Windows11Games\Downloads\HashcoreToolkit-1.6.1-Windows\hashcore-toolkit.exe cli install --fw-dir C:\Users\Windows11Games\Downloads --fw-version 1.3.3 --fw-name megaminer --port 22 --limit 1 --platform bb --install-type nand --model s19jpro --fw-type bitmain --ips-file C:\OpenClaw\Hashcore\hashcore-target.txt
+redacted-location/caa9c7f8ce11dd74 cli install --fw-dir redacted-location/c28e46670dc72e57 --fw-version 1.3.3 --fw-name megaminer --port 22 --limit 1 --platform bb --install-type nand --model s19jpro --fw-type bitmain --ips-file C:\OpenClaw\Hashcore\hashcore-target.txt
 ```
 
 ## Real Install
