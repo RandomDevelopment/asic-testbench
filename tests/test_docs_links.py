@@ -47,7 +47,9 @@ LINK_DEFINITION = re.compile(
     r" {0,3}\[(?!\^)(?P<label>" + REFERENCE_LABEL + r"+)\]:\s*(?:" + DESTINATION + r")"
     r"(?:\s+" + LINK_TITLE + r")?[ \t]*(?:\n|$)",
 )
-CODE_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>[\s\S]*?)(?<!`)(?P=ticks)(?!`)")
+CODE_SPAN = re.compile(
+    r"(?<![\\`])(?:\\\\)*(?P<ticks>`+)(?!`)(?P<code>[\s\S]*?)(?<!`)(?P=ticks)(?!`)",
+)
 PROSE_LINK = re.compile(
     LINK_OPEN + r"(?P<link_text>" + LINK_TEXT + r")\]\(\s*(?:" + DESTINATION + r")(?:\s+" + LINK_TITLE + r")?\s*\)"
     r"""|</?(?P<tag>[a-z][\w:-]*)(?P<attributes>\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>"""
@@ -95,7 +97,7 @@ def markdown_lines(text, *, include_comments=False):
     fence_indent = 0
     fence_quote_depth = 0
     fence_language = ""
-    list_items = [(0, -1, None)]
+    list_items = [(0, None)]
     previous_quote_depth = 0
     paragraph = False
     for number, line in enumerate(text.splitlines(), 1):
@@ -115,8 +117,9 @@ def markdown_lines(text, *, include_comments=False):
         item = LIST_MARKER.match(line)
         ordered_sibling = False
         while indent < list_items[-1][0]:
-            _, marker_indent, delimiter = list_items.pop()
-            if item and delimiter and indent == marker_indent and delimiter == item["delimiter"]:
+            _, delimiter = list_items.pop()
+            parent_indent = list_items[-1][0]
+            if item and delimiter and parent_indent <= indent < parent_indent + 4 and delimiter == item["delimiter"]:
                 ordered_sibling = True
         content_indent = list_items[-1][0]
         if fence and indent < fence_indent:
@@ -138,7 +141,7 @@ def markdown_lines(text, *, include_comments=False):
             not paragraph or not item["ordinal"] or int(item["ordinal"]) == 1 or ordered_sibling
         ):
             content_indent = item.end()
-            list_items.append((content_indent, indent, item["delimiter"]))
+            list_items.append((content_indent, item["delimiter"]))
             content = line[content_indent:]
             paragraph = False
         if marker := FENCE.match(content):
@@ -406,6 +409,7 @@ class TestDocumentationReferences(unittest.TestCase):
             "`\n\n[Guide](missing.md)\n\n`",
             "- An unmatched `\n- [Guide](missing.md) followed by `",
             "1. An unmatched `\n2. [Guide](missing.md) followed by `",
+            "1. An unmatched `\n 2. [Guide](missing.md) followed by `",
             "1. Item\n   ~~~markdown\n   Literal example\n\n[Guide](missing.md)",
             "> ~~~markdown\n> Literal example\n[Guide](missing.md)",
             '[Guide](guide.md "A literal `")\n[Broken](missing.md) `',
@@ -427,6 +431,7 @@ class TestDocumentationReferences(unittest.TestCase):
             "10. Item\n    ~~~markdown\n    [Guide](missing.md)\n    ~~~",
             "Paragraph\n***\n    [Example](missing.md)",
             "Example `\n2. [Example](missing.md)\n`",
+            "Example `first line\n[Example](missing.md)\nlast line`",
         ):
             with self.subTest(text=text):
                 self.write("docs/example.md", text)
@@ -501,6 +506,14 @@ class TestDocumentationReferences(unittest.TestCase):
 
     def test_inline_code_requires_a_repository_path(self):
         self.assert_error("Run `python3 scripts/missing.py`.", "missing repository path", "scripts/missing.py")
+        self.write("docs/example.md", r"Write a literal \` here." + "\nRun `scripts/missing.py`.")
+        self.assertEqual(
+            ["docs/example.md:2: missing repository path: scripts/missing.py"],
+            documentation_errors(self.root, self.tracked),
+        )
+        for text in (r"Run \\`scripts/missing.py`.", r"Run `scripts/missing.py\`."):
+            with self.subTest(text=text):
+                self.assert_error(text, "missing repository path", "scripts/missing.py")
         self.write("docs/guide.md", "# Guide")
         self.assert_error("[`scripts/missing.py`](guide.md)", "missing repository path", "scripts/missing.py")
 
@@ -522,6 +535,10 @@ class TestDocumentationReferences(unittest.TestCase):
         self.assert_error("`./scripts/ci/run.sh absent-task`", "unknown CI subcommand", "absent-task")
         self.assert_error(
             "10. Run this\n    ~~~sh\n    ./scripts/ci/run.sh absent-task\n    ~~~",
+            "unknown CI subcommand", "absent-task",
+        )
+        self.assert_error(
+            "1. Set up\n 2. ~~~sh\n    ./scripts/ci/run.sh absent-task\n    ~~~",
             "unknown CI subcommand", "absent-task",
         )
 
