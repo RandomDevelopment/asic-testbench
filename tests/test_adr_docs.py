@@ -12,7 +12,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VALIDATOR = REPO_ROOT / "scripts" / "validate-adrs.py"
-ROOT_FILES = ("PROJECT_SPEC.md", "FEATURES.md", "ROADMAP.md")
+ROOT_FILES = ("PROJECT_SPEC.md", "FEATURES.md", "ROADMAP.md", "README.md", "THIRD_PARTY.md", "SECURITY.md")
 
 
 def copy_documentation(destination: Path) -> None:
@@ -79,6 +79,14 @@ class TestADRDocumentationValidator(unittest.TestCase):
         result = run_validator(self.root)
         self.assertNotEqual(0, result.returncode)
         self.assertIn("missing local link target", result.stdout)
+
+        adr.write_text(text, encoding="utf-8")
+        spec = self.root / "PROJECT_SPEC.md"
+        spec.write_text("[gone](docs/agents/gone.md)\n[section](FEATURES.md#no-such-heading)\n")
+        result = run_validator(self.root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing local link target: docs/agents/gone.md", result.stdout)
+        self.assertIn("missing section: FEATURES.md#no-such-heading", result.stdout)
 
     def test_accepted_status_without_provenance_fails(self) -> None:
         adr = self.root / "docs" / "adr" / "ADR-0001-laravel-owned-orchestration.md"

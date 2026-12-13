@@ -68,7 +68,7 @@ Not located or not yet exported as public fixtures:
 - Hardware power-meter evidence suitable for calibrating firmware-reported efficiency.
 - A confirmed complete list of systems that may have existed before the current Proxmox inventory.
 
-Other agents should self-confirm old behavior against current vendor tools and live disposable hardware. Archive presence is evidence of prior use, not proof of current compatibility.
+The archive records prior use. Current compatibility requires separate [hardware evidence](../operations/hardware-in-the-loop.md).
 
 ## Replay Samples
 

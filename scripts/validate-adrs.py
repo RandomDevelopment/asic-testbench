@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the initial ASIC Testbench ADR set and recorded acceptance provenance."""
+"""Validate the initial ADRs, acceptance provenance and local documentation links."""
 
 from __future__ import annotations
 
@@ -101,9 +101,9 @@ def read_metadata(text: str, path: Path, errors: list[str]) -> tuple[str | None,
 
 def validate_link(link: str, source: Path, root: Path, errors: list[str]) -> None:
     target = local_link_target(link)
-    if not target:
+    if not target and not link.startswith("#"):
         return
-    destination = (source.parent / target).resolve()
+    destination = (source.parent / target).resolve() if target else source
     try:
         destination.relative_to(root.resolve())
     except ValueError:
@@ -111,9 +111,13 @@ def validate_link(link: str, source: Path, root: Path, errors: list[str]) -> Non
         return
     if not destination.exists():
         fail(errors, f"{source}: missing local link target: {link}")
-        return
-    if destination.is_dir():
+    elif destination.is_dir():
         fail(errors, f"{source}: local link target is a directory: {link}")
+    elif destination.suffix == ".md" and "#" in link:
+        fragment = unquote(link.partition("#")[2])
+        headings = re.findall(r"^#{1,6} (.+)$", destination.read_text(encoding="utf-8"), re.MULTILINE)
+        if fragment not in {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}:
+            fail(errors, f"{source}: missing section: {link}")
 
 
 def validate_adr_file(path: Path, root: Path, errors: list[str]) -> str | None:
@@ -302,6 +306,12 @@ def validate_repository(root: Path) -> list[str]:
         validate_index(index, adr_files, root, errors)
     if template.is_file():
         validate_template(template, errors)
+    for path in [root / "PROJECT_SPEC.md", root / "FEATURES.md", *(root / "docs").rglob("*.md")]:
+        if path.parent == adr_dir or not path.is_file():
+            continue
+        for link in LINK_RE.findall(path.read_text(encoding="utf-8")):
+            if link.startswith("#") or (local_link_target(link) or "").endswith(".md"):
+                validate_link(link, path, root, errors)
     return errors
 
 

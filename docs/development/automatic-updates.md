@@ -10,6 +10,8 @@ Turning the switch off stops new requests and cancels a download at its next rea
 
 The appliance checks the [development prerelease on the public mirror](https://github.com/RandomDevelopment/asic-testbench-public/releases/tag/development) anonymously over HTTPS. GitHub and the accounts with release write access to the mirror control this channel.
 
+The updater rejects malformed UTF-8 or JSON, duplicate fields, nonstandard numeric constants, more than 64 nested containers and releases outside the development channel before downloading an asset or using the cache. A rejected response leaves the installed version in place.
+
 ### Publication
 
 The private source repository runs [Full CI](ci-gate.md) on pushes to `main`. [Development release](../../.github/workflows/development-release.yml) checks that the successful gate ran at the tested revision and that the revision remains in private and public `main` history. It fetches the exact source anonymously from the mirror. The build produces the OVA and a schema version 3 update bundle with `web.oci`, `observation-agent.oci` and `proxy.oci`. Same-repository pull requests that change the release producer run the build in dry-run mode. Their job summaries list the target, asset names, sizes and SHA-256 hashes.

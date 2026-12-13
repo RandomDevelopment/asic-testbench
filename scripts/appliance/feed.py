@@ -24,6 +24,7 @@ ASSET_NAME = re.compile(r'testbench-update-([1-9][0-9]{0,14})-([0-9a-f]{40})\.ta
 LOG = logging.getLogger(__name__)
 DOWNLOAD_HOSTS = {'api.github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}
 MAX_DOCUMENT = 1024 * 1024
+MAX_RELEASE_DEPTH = 64
 MAX_PACKAGE = 1024 * 1024 * 1024
 MAX_UNPACKED = 2 * MAX_PACKAGE
 PACKAGE_FILES = {'manifest.json', 'web.oci'}
@@ -96,6 +97,32 @@ class BoundedResponseReader(io.RawIOBase):
 
     def makefile(self, mode):
         return io.BufferedReader(self)
+
+
+def parse_release(raw):
+    def unique_object(pairs):
+        result = dict(pairs)
+        require(len(result) == len(pairs))
+        return result
+
+    def reject_constant(_):
+        raise ValueError
+
+    def check_depth(value, remaining):
+        if isinstance(value, (dict, list)):
+            require(remaining > 0)
+            for child in value.values() if isinstance(value, dict) else value:
+                check_depth(child, remaining - 1)
+
+    try:
+        release = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object,
+                             parse_constant=reject_constant)
+        check_depth(release, MAX_RELEASE_DEPTH)
+    except (ValueError, RecursionError):
+        raise ValueError('invalid_update_feed') from None
+    require(isinstance(release, dict) and release.get('draft') is False
+            and release.get('prerelease') is True and release.get('tag_name') == 'development')
+    return release
 
 
 def latest_asset(assets):
@@ -248,9 +275,7 @@ class GithubFeed:
 
     def fetch(self, incoming, installed, verify, record):
         self.checkpoint()
-        release = json.loads(self.request(RELEASE_URL, MAX_DOCUMENT))
-        require(release.get('draft') is False and release.get('prerelease') is True
-                and release.get('tag_name') == 'development')
+        release = parse_release(self.request(RELEASE_URL, MAX_DOCUMENT))
         sequence, source_sha, bundle = latest_asset(release.get('assets'))
         if source_sha == installed.get('source_sha'):
             record(state='current', available_version=installed['version'], available_revision=source_sha)

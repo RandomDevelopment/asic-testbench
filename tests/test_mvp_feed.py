@@ -138,7 +138,8 @@ class GithubUpdateFeedTest(unittest.TestCase):
     def test_valid_candidate_is_verified_before_promotion_and_cached_by_digest(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            client, calls, _ = fixture_client()
+            client, calls, release = fixture_client()
+            release['metadata'] = [{'name': 'NaN'}, {'name': 'Infinity'}]
             verified = []
 
             def verify(path, sequence, revision):
@@ -163,6 +164,34 @@ class GithubUpdateFeedTest(unittest.TestCase):
             with patch.object(feed.shutil, 'disk_usage', return_value=SimpleNamespace(free=0)):
                 self.assertEqual(client.fetch(root, {}, verify, lambda **_: None), (selected, manifest))
             self.assertEqual(calls, [feed.RELEASE_URL])
+
+    def test_ambiguous_or_malformed_release_cannot_select_a_bundle(self):
+        client, _, release = fixture_client()
+        valid = json.dumps(release).encode()
+        for raw in (
+            b'null', b'[]', b'{', b'\xff',
+            b'{"metadata":"\xed\xa0\x80",' + valid[1:],
+            valid.replace(b'"draft": false', b'"draft": 0'),
+            valid.replace(b'"prerelease": true', b'"prerelease": 1'),
+            valid.replace(b'"development"', b'"stable"'),
+            b'{"draft":true,' + valid[1:],
+            valid.replace(b'"id": 1', br'"\u0069d": 2, "id": 1'),
+            b'{"metadata":[{"x":1,"x":1}],' + valid[1:],
+            b'{"metadata":NaN,' + valid[1:],
+            b'{"metadata":Infinity,' + valid[1:],
+            b'{"metadata":-Infinity,' + valid[1:],
+            b'{"metadata":' + b'[' * 64 + b']' * 64 + b',' + valid[1:],
+            b'9' * 6000,
+        ):
+            with self.subTest(raw=raw[:32]), tempfile.TemporaryDirectory() as temporary:
+                incoming = Path(temporary) / 'incoming'
+                with patch.object(client, 'request', return_value=raw) as request, \
+                     self.assertRaisesRegex(ValueError, '^invalid_update_feed$'):
+                    client.fetch(incoming, {}, self.fail, lambda **_: self.fail('Status changed'))
+                request.assert_called_once_with(
+                    'https://api.github.com/repos/RandomDevelopment/asic-testbench-public/releases/tags/development',
+                    feed.MAX_DOCUMENT)
+                self.assertFalse(incoming.exists())
 
     def test_digest_tamper_never_extracts_or_promotes_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:

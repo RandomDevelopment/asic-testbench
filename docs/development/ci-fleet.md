@@ -77,6 +77,8 @@ lifecycle runner with complete 54-shard acceptance. PR #158 inherits those
 protected inputs unchanged; its application changes still require their own
 complete current-head acceptance.
 
+Each repository-contract shard records individual Python test durations in `artifacts/ci/repository-contract-*/output.log`. The adjacent `result.json` identifies the revision, shard, elapsed time, exit code and cleanup result.
+
 Database PHPUnit commands use `--debug` alongside JUnit output. Test preparation, setup, execution and errors appear in `output.log` as they occur, with timestamps in hosted job logs. An error remains visible when a later test exhausts the budget before PHPUnit can print its final summary. The original test exit code and cleanup requirements still apply.
 
 When its payload fails, the canonical application runner prints Compose service logs before removing its project and retains the same output in `services.log`. It replaces the generated database passwords, application key, database name and user with `[REDACTED]` before printing or saving them. Log collection is best effort and preserves the original task exit and cleanup requirements. This exposes startup errors that happen before database test discovery.

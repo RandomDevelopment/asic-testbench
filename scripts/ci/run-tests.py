@@ -69,7 +69,8 @@ def main(argv=None):
         'shard': '%s/%s' % args.shard, 'discovered': len(tests),
         'discovered_ids': [test.id() for test in tests], 'selected': ids,
     }), flush=True)
-    result = unittest.TextTestRunner(verbosity=2, resultclass=EvidenceResult).run(
+    timing = {'durations': 0} if sys.version_info >= (3, 12) else {}
+    result = unittest.TextTestRunner(verbosity=2, resultclass=EvidenceResult, **timing).run(
         unittest.TestSuite(selected))
     return 0 if result.wasSuccessful() and not (
         result.skipped or result.expectedFailures or result.unexpectedSuccesses) else 1
