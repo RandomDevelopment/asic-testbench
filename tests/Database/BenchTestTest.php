@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\ReusesDatabaseSchema;
 use Tests\TestCase;
 
@@ -368,11 +369,13 @@ class BenchTestTest extends TestCase
             ->assertSee('Bench made no changes to the miner.')->assertDontSee('UNSUPPORTED');
     }
 
-    public function test_detected_stock_bench_model_reaches_preflight_and_blocks_before_any_write(): void
+    #[TestWith(['s21', 'Antminer S21', 'SERIAL123'])]
+    #[TestWith(['s19pro', 'S19Pro', null])]
+    public function test_detected_stock_bench_model_reaches_preflight_and_blocks_before_any_write(string $model, string $label, ?string $serial): void
     {
         [$actor, $slot] = $this->setupBench();
         Http::preventStrayRequests();
-        $stock = array_replace($this->identity(), ['supported' => false, 'family' => 'AntMiner Stock', 'brand' => null]);
+        $stock = array_replace($this->identity(), ['supported' => false, 'family' => 'AntMiner Stock', 'brand' => null, 'model' => $model, 'label' => $label, 'serial' => $serial]);
         Http::fake(['http://observation-agent:8082/v1/bench' => Http::sequence()
             ->push(['data' => ['identity' => $stock]])
             ->push(['data' => null, 'error' => 'miner_unavailable'], 422)
@@ -397,6 +400,27 @@ class BenchTestTest extends TestCase
         self::assertSame('no_effect', $progress['safety']);
         self::assertSame($stock['serial'], $progress['installed']['serial']);
         self::assertNull($row->bench_claim_id);
+        $address = $stock['address'];
+        $newer = [];
+        for ($i = 1; $i <= 21; $i++) {
+            $at = now()->addMinutes($i);
+            $newer[] = ['id' => (string) Str::ulid($at), 'user_id' => $actor->getKey(), 'mode' => 'live',
+                'address' => $i === 21 ? $address : '192.168.20.11', 'duration_seconds' => 1800,
+                'state' => 'complete', 'stage' => 'complete', 'started_at' => $at, 'ended_at' => $at,
+                'bench_progress' => CanonicalJson::encode(['outcome' => 'BLOCKED', 'error_code' => 'auth_failed', 'safety' => 'no_effect'])];
+        }
+        DB::table('observation_runs')->insert($newer);
+        $scan = (string) Str::ulid();
+        Cache::put('bench-discovery:'.hash('sha256', '0|192.168.20.0/24'), [
+            'run' => $scan, 'at' => now()->timestamp, 'deadline' => null, 'error' => null,
+            'miners' => [$address => ['address' => $address, 'reachable' => true, 'auth_required' => true,
+                'model' => 'Authentication required', 'firmware' => 'Stock', 'mac' => null, 'serial' => null]],
+        ]);
+        $this->actingAs($actor);
+        Livewire::test(Observation::class)
+            ->assertSeeInOrder(['Discovery scans without credentials', 'at this address identified '.$label, strtoupper($stock['mac']), 'Start a test'])
+            ->assertDontSee('Use '.$address)
+            ->call('selectDiscovered', $address, $scan)->assertHasErrors('address')->assertSet('authorized', false);
         Http::assertSentCount(3);
     }
 

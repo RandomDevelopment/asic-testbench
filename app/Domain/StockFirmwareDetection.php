@@ -8,7 +8,7 @@ final class StockFirmwareDetection
 {
     public const VERSION = 'stock-detection-1.0';
 
-    public const PARSER = 'stock-signatures-1.2';
+    public const PARSER = 'stock-signatures-1.3';
 
     /** @param array<string, mixed> $artifact
      * @return array<string, mixed>
@@ -118,6 +118,7 @@ final class StockFirmwareDetection
         $model = str_starts_with($model, 'antminer ') ? substr($model, 9) : $model;
 
         return match ($model) {
+            's19 pro' => 's19pro',
             's19j pro' => 's19jpro',
             's21 pro' => 's21pro',
             default => $model,

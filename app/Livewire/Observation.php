@@ -217,6 +217,7 @@ class Observation extends Component
         }
         $site = $setup->site($control);
         $discoveryDisabled = $discovery->disabled($control->miner_scope);
+        $scan = $discoveryDisabled === null ? $discovery->latest($control) : null;
 
         return view('livewire.observation', [
             'runs' => $runs, 'latest' => $latest, 'site' => $site,
@@ -224,7 +225,8 @@ class Observation extends Component
             'scope' => $control->miner_scope, 'benchEnabled' => config('development.live_enabled') && config('development.bench_enabled') && $control->miner_scope !== null,
             'discoveryDisabled' => $discoveryDisabled,
             'requiresConfirmation' => ! app(BenchTests::class)->matchesSlot($this->discoveredMiner($discovery, $setup), $this->slot),
-            'discoveryScan' => $discoveryDisabled === null ? $discovery->latest($control) : null,
+            'discoveryScan' => $scan,
+            'previousIdentities' => $discovery->previousIdentities($scan),
             'printer' => DB::table('printers')->where(['id' => $this->printerId($setup), 'backend' => 'direct_ipp'])->value('name'),
             'printerAvailable' => DirectIpp::enabled(),
             'printJobs' => DB::table('print_jobs')->whereIn('observation_run_id', $runs->pluck('id'))->latest('id')->get(['id', 'state', 'reason', 'observation_run_id'])->groupBy('observation_run_id'),

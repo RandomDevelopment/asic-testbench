@@ -34,6 +34,7 @@ class BenchDiscoveryTest extends TestCase
         Http::fake(['http://observation-agent:8082/v1/discover' => Http::sequence()
             ->push(['mode' => 'live', 'truncated' => false, 'error' => null, 'miners' => [['address' => '192.0.2.8', 'reachable' => true, 'model' => 'Antminer S21', 'firmware' => 'MegaMiner VNish',
                 'version' => '1.3.6', 'mac' => '02:00:00:00:ab:cd', 'hostname' => 'test-miner', 'serial' => 'unknown'],
+                ['address' => '192.0.2.7', 'reachable' => true, 'model' => 'Authentication required', 'firmware' => 'Stock', 'auth_status' => 'auth_required'],
                 ['address' => '192.0.2.9', 'reachable' => true, 'model' => 'Antminer S19j Pro', 'firmware' => 'Bitmain Stock', 'firmware_family' => 'stock', 'serial' => '000000000000']]])
             ->push(['mode' => 'live', 'truncated' => false, 'error' => null, 'miners' => []])
             ->push(['error' => 'network_not_connected', 'miners' => []], 422)
@@ -50,6 +51,7 @@ class BenchDiscoveryTest extends TestCase
         $finish();
         $scan = app(BenchDiscovery::class)->latest(app(OperatorSetup::class)->control()->first())['run'];
         $bench->call('$refresh')->assertSee('Last scanned')->assertSee('MegaMiner VNish 1.3.6')->assertSee('test-miner')->assertSee('02:00:00:00:AB:CD')->assertSeeText('Antminer S19j Pro · Stock')->assertSee('Reachable')
+            ->assertSee('Discovery scans without credentials')->assertDontSee('Use 192.0.2.7')
             ->assertSee('Identity unavailable. Enter the address manually.')
             ->call('selectDiscovered', '192.0.2.9', $scan)->assertHasErrors('address')->assertSet('address', '192.0.2.5')
             ->call('selectDiscovered', '192.0.2.8', $scan)->assertSet('address', '192.0.2.8')
