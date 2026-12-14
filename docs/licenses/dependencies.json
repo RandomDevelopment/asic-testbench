@@ -6557,6 +6557,18 @@
         "source_revision": "6bf24518accf32cf845bca305e0b92078700fd01",
         "version": "v4.1.6"
       }
+    },
+    "composer:symfony/translation": {
+      "decision": "Distribute the unmodified Symfony package with its MIT license. Retain Resources/schemas/LICENSE.txt for the OASIS XLIFF schemas, Symfony derivatives and W3C XML schema.",
+      "lock": {
+        "distribution": "bundled in the application image",
+        "download": "https://api.github.com/repos/symfony/translation/zipball/cb75d64cca8c101fe7e2982ee2af8bb5e33b16a1",
+        "license": "MIT",
+        "pin": "cb75d64cca8c101fe7e2982ee2af8bb5e33b16a1",
+        "source": "https://github.com/symfony/translation.git",
+        "source_revision": "cb75d64cca8c101fe7e2982ee2af8bb5e33b16a1",
+        "version": "v8.2.1"
+      }
     }
   },
   "retained_notices": {

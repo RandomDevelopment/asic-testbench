@@ -84,7 +84,15 @@ class ReleaseContractTest(unittest.TestCase):
             def remove_exception(data):
                 data['license_exceptions'].pop('composer:dompdf/dompdf')
 
+            def remove_schema_exception(data):
+                data['license_exceptions'].pop('composer:symfony/translation')
+
+            def remove_schema_notice(data):
+                data['dependencies']['composer:symfony/translation']['files'].pop('Resources/schemas/LICENSE.txt')
+
             cases = [
+                ('docs/licenses/dependencies.json', remove_schema_exception, 'license-policy exception'),
+                ('docs/licenses/dependencies.json', remove_schema_notice, 'missing Symfony schema notice'),
                 ('package-lock.json', change_lock, 'pinned dependency notice needs review'),
                 ('docs/licenses/dependency-text.json', change_text, 'missing or changed notice text'),
                 ('docs/licenses/dependencies.json', remove_exception, 'license-policy exception'),
