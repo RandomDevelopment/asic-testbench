@@ -20,8 +20,12 @@ printers that do not advertise a compatible address and resource path, or
 when discovery is unavailable. IPPS still requires a certificate valid for
 the selected address. The scan does not test printer capabilities or submit jobs.
 
-Discovery requires an OVA built with Avahi and the host discovery socket.
-Applying a web-image update to an older appliance leaves manual entry available.
+Discovery requires an OVA built with Avahi, the host discovery socket, and
+Debian's `libnss-systemd` package. D-Bus uses the package to authenticate the
+scanner's dynamic user. An appliance missing this package can report both IPP
+and IPPS discovery failures. A web-image update only replaces application
+containers. The fix requires an appliance image with the host package, and
+manual entry remains available on older images.
 The scanner writes result counts and failure reasons to the host journal, included
 in the appliance debug log archive. The existing authorization and network
 admission requirements apply to subsequent printer requests.
