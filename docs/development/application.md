@@ -8,16 +8,16 @@ The selected framework is Laravel 13.46.0. [Laravel 13 release requirements](htt
 
 Laravel 13.40.0 is the first fixed 13.x release for [CVE-2026-128083](https://github.com/advisories/GHSA-63hm-g96r-2m2q), a task-output injection issue in the process concurrency driver. Laravel 13.43.0 is the first fixed 13.x release for [CVE-2026-142611](https://github.com/advisories/GHSA-cq3g-fj94-c8p3), an empty array key validation bypass. Laravel 13.44.1 fixes [CVE-2026-142610](https://github.com/advisories/GHSA-c25c-x5r7-2v5m), a resource exhaustion issue in numeric validation. The dependency audit covers production and development packages.
 
-The December security update pins Laravel 13.46.0, Guzzle 8.6.4, and CommonMark 2.10.9 to resolve the advisories reported by the locked audit. Guzzle 8.6.4 requires Promises 3.2.0 or later in the 3.x series and PSR-7 3.6.1 or later in the 3.x series. [Laravel advisories](https://github.com/laravel/framework/security/advisories), [Guzzle advisories](https://github.com/guzzle/guzzle/security/advisories), [CommonMark advisories](https://github.com/thephpleague/commonmark/security/advisories).
+The December security update pinned Laravel 13.46.0, Guzzle 8.6.4, and CommonMark 2.10.9 to resolve the advisories reported by the locked audit. Guzzle 8.6.4 requires Promises 3.2.0 or later in the 3.x series and PSR-7 3.6.1 or later in the 3.x series. [Laravel advisories](https://github.com/laravel/framework/security/advisories), [Guzzle advisories](https://github.com/guzzle/guzzle/security/advisories), [CommonMark advisories](https://github.com/thephpleague/commonmark/security/advisories).
 
 The lockfile pins Symfony HTTP Foundation, HTTP Kernel, Mailer and Routing
-to 8.1.12. This addresses five advisories published on November 25.
+to 8.2.1. The previous 8.1.12 pins addressed five advisories published on November 25.
 The [security correction record](ci-budget-investigation.md#november-5-security-correction)
 preserves the earlier 8.1.11 correction and its evidence. PR #161 later
 integrated Laravel 13.40.0 and passed complete CI before merging. That accepted
 base does not replace final acceptance for later application changes or deployment.
 
-Node 24.21.0 is an LTS release. Playwright 1.64.0 requires Node 20 or later. These are the selected browser tooling versions for the later shell issue. The foundation has no JavaScript assets and does not install unused frontend tools.
+The Playwright 1.66.0 Noble image runs Node 26.15.0. Playwright requires Node 20 or later.
 
 ## Canonical commands
 
