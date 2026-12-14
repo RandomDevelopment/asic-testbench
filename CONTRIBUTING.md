@@ -4,160 +4,23 @@ This document defines the contribution workflow, commit conventions, versioning 
 
 ## Developer setup
 
-The repository contains a Laravel and Livewire application with replay-only miner and firmware adapters. Use Bash, Docker Engine and the Docker Compose plugin for the [canonical application checks](docs/development/application.md). Direct repository checks use Python 3 and its standard library. The offline [release tools](docs/development/releases.md) also require OpenSSL with Ed25519 support. No live miner, vendor tool, printer or deployed appliance is needed for ordinary checks.
+Use Bash, Docker Engine and the Docker Compose plugin for the [application checks](docs/development/application.md). The repository runner uses the Python standard library. Python 3.12 and later also report individual test durations. The [release tools](docs/development/releases.md) also need OpenSSL with Ed25519 support. Ordinary checks use offline fixtures.
 
-Work from a source checkout on a feature branch based on `main`. Read `PROJECT_SPEC.md`, `FEATURES.md`, `docs/architecture/migration-decisions.md`, and `docs/architecture/configuration-profiles.md` before changing behavior. Read `docs/operations/current-workflow.md` for the approved Phase 0 workflow and `tests/fixtures/docs.md` before changing fixtures.
+Base feature branches on `main`. See the [physical workflow](docs/operations/current-workflow.md) for the product baseline and [fixture guide](tests/fixtures/docs.md) for capture requirements.
 
 Do not run files under `previous-work/` as current tooling. They are migration evidence, and several are unsafe prototypes.
 
 ## Architecture boundaries
 
-Keep Laravel responsible for product state, authorization, orchestration, and audit history. Put ASIC.rs access and vendor firmware tools behind typed internal operations. Keep the firmware worker separate from the general miner agent. For every mutation, require an exact target, an owned live per-miner lease and an owned live per-slot lease, immediate identity readback, and post-operation verification. Validate lease fencing tokens and reject stale executors after a lease is replaced. Verify approved artifact provenance, hashes, and policy-required signatures before use. Discovery ranges are read-only and never become write target lists.
+Review the [threat model](docs/architecture/threat-model.md#control-and-test-evidence) before changing control of a miner. The [exact target tests](tests/Database/ExactTargetTest.php) cover identity changes, expired leases and uncertain readback.
 
-Keep raw evidence separate from normalized facts. Evaluation must remain deterministic and profile-versioned. Reports render frozen results, printing has its own state, and final pause remains independent of report or print success. Customer data, credentials, private firmware, and operational network details do not belong in the public tree.
+## Commits and releases
 
-These boundaries come from the existing architecture documents. Do not override them silently in code or invent a parallel architecture document.
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commit messages and single-line pull request titles. The title becomes the squash commit subject. Check the [validator](scripts/ci/commitlint.py) for allowed types and [its tests](tests/test_commitlint.py) for examples.
 
-## Conventional Commits 1.0.0
+Follow [Semantic Versioning](https://semver.org/). Breaking changes require a major version, compatible features a minor version, and fixes or maintenance a patch. During initial development, a `0.y.z` release may change the contract. Publish a new version for every change to a release.
 
-All commits must follow the [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) specification.
-
-### Commit Message Format
-
-```
-<type>[optional scope][!]: <description>
-
-[optional body]
-
-[optional footer(s)]
-```
-
-### Allowed Types
-
-| Type | Purpose | SemVer Impact |
-|------|---------|---------------|
-| `build` | Build system, dependencies, packaging | PATCH |
-| `chore` | Maintenance, tooling, non-code changes | PATCH |
-| `ci` | CI/CD configuration, workflows | PATCH |
-| `docs` | Documentation only | PATCH |
-| `feat` | New functionality | MINOR |
-| `fix` | Bug fixes | PATCH |
-| `perf` | Performance improvements | PATCH |
-| `refactor` | Code restructuring without behavior change | PATCH |
-| `revert` | Reverting a previous commit | PATCH |
-| `style` | Formatting, whitespace, no logic change | PATCH |
-| `test` | Adding or modifying tests | PATCH |
-
-### Scope (Optional)
-
-Scope is a lowercase alphanumeric identifier with hyphens: `feat(parser): ...`, `fix(ci): ...`
-
-### Breaking Changes
-
-Indicate a breaking change in two ways:
-
-1. **Exclamation mark** after type/scope: `feat(api)!: new endpoint structure`
-2. **BREAKING CHANGE footer** in body:
-   ```
-   feat: add new feature
-
-   BREAKING CHANGE: this changes the public API contract
-   ```
-
-Breaking changes trigger a MAJOR version bump.
-
-### Examples
-
-```bash
-# Feature
-git commit -m "feat: add firmware transition driver"
-
-# Feature with scope
-git commit -m "feat(parser): add VNish response parser"
-
-# Bug fix
-git commit -m "fix: handle missing fan data in telemetry"
-
-# Breaking change via !
-git commit -m "feat(api)!: restructure miner status response"
-
-# Breaking change via footer
-git commit -m "feat: add new firmware catalog format
-
-BREAKING CHANGE: catalog schema v2 is not compatible with v1"
-
-# With body and footers
-git commit -m "fix(ci): resolve workflow timeout
-
-Split fixture validation into bounded jobs while preserving
-the five-minute job limit.
-
-Closes: #42
-Refs: #38"
-```
-
-### PR Titles
-
-Pull request titles must also follow Conventional Commits format (header only, single line). The PR title becomes the squash commit message.
-
-```bash
-# Valid PR titles
-feat: add firmware transition driver
-fix(ci): resolve workflow timeout
-feat(api)!: restructure miner status response
-
-# Invalid PR titles
-Add new feature
-fix bug
-WIP: working on parser
-```
-
-## Semantic Versioning 2.0.0
-
-This project follows [Semantic Versioning 2.0.0](https://semver.org/).
-
-### Version Format
-
-```
-MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]
-```
-
-- **MAJOR**: Incompatible API changes (breaking changes)
-- **MINOR**: Backward-compatible functionality (features)
-- **PATCH**: Backward-compatible bug fixes
-- **PRERELEASE**: Optional prerelease identifiers (e.g., `-alpha.1`, `-rc.2`)
-- **BUILD**: Optional build metadata (e.g., `+build.123`, `+sha.abc123`)
-
-### Version Rules
-
-- Leading zeros are prohibited: `1.01.0` ❌, `1.1.0` ✅
-- Numeric prerelease identifiers must not have leading zeros: `1.0.0-01` ❌, `1.0.0-1` ✅
-- Version `0.y.z` indicates initial development; anything may change at any time
-- A version tag may optionally use a `v` prefix: `v1.0.0` or `1.0.0`
-
-### Release Process
-
-1. Development occurs on `main` branch
-2. When ready to release, create a version tag:
-   ```bash
-   git tag -a v1.2.0 -m "Release v1.2.0"
-   git push origin v1.2.0
-   ```
-3. The tag triggers the version validation workflow
-4. Releases are immutable; any change requires a new version
-
-### Tag Validation Scope and Limits
-
-CI validates tag *format*, not tag *creation*: by the time the workflow runs,
-GitHub has already created the ref, so a failed check cannot delete the tag.
-The workflow is a guardrail that fails loudly for malformed tags; enforcing the
-naming policy at creation time additionally requires a repository ruleset with
-tag name patterns (a repository settings change outside CI's reach). Tags on
-historical commits that predate this workflow may also skip CI entirely, since
-GitHub evaluates tag-push workflows from the tagged revision. Finally, GitHub
-does not create push events when more than three tags are pushed at once, so
-batch pushes such as `git push --tags` may bypass validation for some tags;
-release automation should validate tags explicitly before pushing them.
+Validate each tag before pushing it. GitHub checks the tag after creation using the workflow at the tagged revision. Older revisions can lack that workflow, and pushes of more than three tags can skip the event. A failed check leaves the tag in place.
 
 ### Deprecation Policy
 
@@ -207,33 +70,12 @@ The task plan includes repository, application, database, quality, static analys
   - `python3 scripts/ci/commitlint.py --version-tag "<tag>"`
 - Exit codes: `0` = valid, `1` = invalid, `2` = usage error
 
-## Validation
-
-Run the validator locally before committing:
-
-```bash
-# Validate a commit message file
-python3 scripts/ci/commitlint.py COMMIT_MSG_FILE
-
-# Validate a PR title
-python3 scripts/ci/commitlint.py --pr-title "feat: add new feature"
-
-# Validate a version tag
-python3 scripts/ci/commitlint.py --version-tag "v1.2.0"
-```
-
-The CI workflow (`.github/workflows/conventional-commits.yml`) enforces:
-- PR title format
-- All commit messages in the PR (excluding merge commits)
-- Version tag format on tag pushes
-
 ## Repository checks
 
 Run these checks from the repository root before opening a pull request:
 
 ```bash
 git diff --check
-python3 scripts/ci/test-contract.py
 python3 scripts/ci/check-repository.py
 bash -n scripts/ci/run.sh
 ./scripts/testing/run.sh quality
@@ -273,13 +115,13 @@ A private source hash proves provenance, not publication safety. Do not commit t
 
 ## Architecture decisions
 
-Start with `PROJECT_SPEC.md`, its "Open decisions" section, `docs/architecture/migration-decisions.md`, and `docs/architecture/configuration-profiles.md`. Current `main` contains the initial ADR set merged in PR #73, with operator acceptance recorded in `docs/adr/acceptance-2026-10-03.json`. That is existing approval, not a new acceptance. Read [the ADR index](docs/adr/index.md) and applicable accepted records before adding a proposal.
-
-For a concrete proposal that changes a binding boundary, explain the problem, options, safety effect, compatibility effect, and proposed result in the pull request. Check existing ADRs, then reuse `docs/adr/template.md` and `docs/adr/index.md` with the existing `ADR-NNNN` numbering and status vocabulary. New concrete proposals remain `Proposed` until explicit operator approval with recorded provenance and merge. Do not infer acceptance from writing a record, passing tests, or existing approval of a different decision. Reconcile conflicting planning text without presenting the proposal as effective. Do not add speculative templates, a new numbering scheme, or a duplicate ADR set.
+Check the [decision register](docs/adr/index.md) for an existing decision. If a change needs a new decision, use the [proposal template](docs/adr/template.md) in the pull request. Keep the proposal at `Proposed` until the operator explicitly approves it, the approval is recorded and the change merges.
 
 ## Documentation changes
 
-Reuse repository vocabulary and exact commands. Keep planning, implemented behavior, and future support claims distinct. From a Git checkout, run `python3 -B -m unittest discover -s tests -p test_docs_links.py -v` to check repository links, heading anchors, and documented command references offline. Hosted repository-contract CI runs the documentation fixtures. The full tracked-file audit requires a Git checkout. Run every documented command against the same candidate tree. Do not add a link-check dependency for a documentation-only change. Record the exact candidate revision, checked commands and links, and any unverified paths in the pull request. Source-only checks do not satisfy application release-candidate acceptance; issue #62 remains incomplete until a release candidate exists and its commands and links are verified.
+Distinguish planned behavior, implemented behavior and verified support. From a Git checkout, run `python3 -B -m unittest discover -s tests -p test_docs_links.py -v` to check tracked links, heading anchors and command references offline. The repository CI image checks local Markdown links and runs the documentation fixtures.
+
+Run the documented commands against the same candidate. Record the revision, checked commands and links, and any gaps in the pull request. Issue #62 still requires verification against a release candidate.
 
 ## Ordinary CI and hardware-in-the-loop
 
@@ -294,29 +136,9 @@ Hardware-in-the-loop work follows the [separate procedure](docs/operations/hardw
 - Line length: 100 characters
 - Indentation: 4 spaces for Python and 2 spaces for YAML
 
-## Pull request evidence
+## Pull requests
 
-Use a Conventional Commit title and include:
-
-- the issue number and a short description of the resolved behavior;
-- files changed and the architecture boundary affected, or `none`;
-- exact commands run and their pass or fail results;
-- compatibility and public-contract changes;
-- security, privacy, and redaction review results;
-- fixture names, provenance, canonical-hash validation, and second reviewer when fixtures change;
-- whether hardware-in-the-loop was not run, or the separate authorization record and redacted result when it was;
-- rollback or recovery notes for changes that affect releases, persistence, firmware, or device state.
-
-Do not attach private diagnostic material to a public pull request. Follow [SECURITY.md](SECURITY.md) for sensitive findings.
-
-## Workflow
-
-1. Create a feature branch from `main`.
-2. Make focused changes with Conventional Commits.
-3. Run the applicable checks and review the diff for secrets and unsupported claims.
-4. Push the branch and open a pull request with a Conventional Commit title and the required evidence.
-5. Address review feedback without weakening exact-target, evidence, redaction, or final-pause rules.
-6. Squash-merge after required CI and review pass.
+Complete the [pull request template](.github/pull_request_template.md) with the issue, results, risks and any recovery steps. Keep sensitive evidence private under the [security policy](SECURITY.md). Squash after required review and CI pass.
 
 ## Reporting issues
 

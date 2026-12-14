@@ -16,6 +16,7 @@ Head SHA:
 <!-- Name applicable accepted ADRs, or NONE. New proposals are not effective decisions. -->
 Architecture boundaries:
 Public-contract or compatibility changes:
+Documentation impact and updated guides:
 
 ## Commands and results
 

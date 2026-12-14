@@ -1,5 +1,7 @@
 module.exports = {
   testDir: './tests/Browser',
+  forbidOnly: true,
+  failOnFlakyTests: true,
   workers: 1,
   projects: [
     { name: 'onboarding', testMatch: 'onboarding.spec.cjs' },

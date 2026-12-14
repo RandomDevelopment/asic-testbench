@@ -4,7 +4,6 @@ This index is the entry point for the initial architecture decision set. Nick Fo
 
 ## Current state
 
-- Eleven ADRs are present in this branch.
 - Every ADR has status `Accepted`.
 - Operator acceptance is recorded in [the acceptance record](acceptance-2026-10-03.json).
 - Issue #4 was explicitly waived/not planned after operator review; PR #71 was closed without merging. It is not a prerequisite, and no sanitizer or security verification is claimed.
@@ -18,20 +17,7 @@ This index is the entry point for the initial architecture decision set. Nick Fo
 - `Deprecated`: retained but no longer recommended for new work.
 - `Rejected`: considered and explicitly not adopted.
 
-An autonomous agent must not accept an ADR on its own authority. Status changes require operator review and an explicit record of the approving decision. Accepted metadata must agree with the recorded operator, date, decision set, and reviewed revision. Static validation checks that recorded provenance is consistent; it does not authenticate an operator or grant approval. New proposals and the template remain Proposed.
-
-## Numbering and file rules
-
-- IDs use the form `ADR-NNNN`, with four ASCII digits and zero padding.
-- The first initial record is `ADR-0001`; numbers increase by one with no gaps.
-- The filename begins with the same ID: `ADR-NNNN-kebab-case-title.md`.
-- IDs are never reused, even when an ADR is rejected or superseded.
-- The heading, filename, index row, and metadata status must agree.
-- New records are added at the next unused number and linked from this index in numeric order.
-
-## Index contract
-
-This index must link each ADR exactly once, in numeric order. ADR links, local document links, status metadata, required sections, dependency references, and numbering are checked by `scripts/validate-adrs.py`.
+Only the operator can approve a decision or change its status. Keep the approval record and never reuse an ID. Run `python3 scripts/validate-adrs.py` to check the decision set and references.
 
 | ID | ADR | Status | Dependencies and dependent work |
 |---|---|---|---|

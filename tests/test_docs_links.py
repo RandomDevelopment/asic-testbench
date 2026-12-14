@@ -14,7 +14,8 @@ from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 validate_link = runpy.run_path(str(ROOT / "scripts/validate-adrs.py"))["validate_link"]
-TOP_LEVEL_DOCS = {
+PRODUCT_DOCS = {"PROJECT_SPEC.md", "FEATURES.md", "MANIFESTO.md"}
+TOP_LEVEL_DOCS = PRODUCT_DOCS | {
     "README.md", "CONTRIBUTING.md", "SUPPORT.md", "SECURITY.md",
     "THIRD_PARTY.md", "ROADMAP.md", "AGENTS.md",
 }
@@ -22,8 +23,6 @@ TOP_LEVEL_DOCS = {
 EXCLUDED = ("docs/adr/", "docs/development/evidence/", "docs/development/acceptance/")
 # These code spans name optional, generated, or historical inputs outside the source tree.
 NON_SOURCE_PATHS = {
-    "AGENTS.md": {"CONTEXT.md"},
-    "docs/agents/domain.md": {"CONTEXT.md"},
     "docs/development/appliance-operations.md": {
         "storage/app/private/releases/FOLDER", "storage/app/private/backups",
     },
@@ -308,10 +307,15 @@ def command_errors(code, known_paths, roots, scripts, ci_tasks):
 
 
 def documentation_errors(root, tracked):
+    # The CI image includes the product guides and docs, but only part of the source tree.
+    markdown_only = tracked is None
+    if markdown_only:
+        tracked = {p.relative_to(root).as_posix() for p in root.rglob("*.md") if p.is_file()}
     documents = sorted(
         name for name in tracked
         if name.endswith(".md") and (name in TOP_LEVEL_DOCS or name.startswith(("docs/", ".github/")))
         and not name.startswith(EXCLUDED)
+        and (not markdown_only or name in PRODUCT_DOCS or name.startswith("docs/"))
     )
     directories = {parent.as_posix() for name in tracked for parent in Path(name).parents}
     paths = tracked | directories
@@ -328,6 +332,8 @@ def documentation_errors(root, tracked):
     def check_link(name, number, target, contact=False):
         target = html.unescape(re.sub(r"\\([^\w\s])", r"\1", target))
         url = urlsplit(target)
+        if markdown_only and (url.scheme or url.netloc or (url.path and not unquote(url.path).endswith(".md"))):
+            return
         location = f"{name}:{number}"
         local_target = target
         repo = None
@@ -376,6 +382,8 @@ def documentation_errors(root, tracked):
                 check_link(name, number, target)
             else:
                 errors.append(f"{name}:{number}: missing link reference definition: {missing_label}")
+        if markdown_only:
+            continue
         for number, line, language, _ in lines:
             if language in SHELL_FENCES and not line.lstrip().startswith("#"):
                 code_spans.append((number, line))
@@ -395,12 +403,10 @@ def documentation_errors(root, tracked):
 
 class TestRepositoryDocumentation(unittest.TestCase):
     def test_tracked_documentation_references(self):
-        if os.environ.get("CI") == "true" and not (ROOT / ".git").exists():
-            # Issue #62: The repository-contract image has a partial tree and no Git index.
-            print("Tracked documentation audit requires a checkout. Hosted CI runs the documentation fixtures.")
-            return
-        files = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
-        tracked = set(os.fsdecode(files).split("\0")) - {""}
+        tracked = None
+        if os.environ.get("CI") != "true" or (ROOT / ".git").exists():
+            files = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+            tracked = set(os.fsdecode(files).split("\0")) - {""}
         errors = documentation_errors(ROOT, tracked)
         self.assertFalse(errors, "\n" + "\n".join(errors))
 
@@ -540,6 +546,16 @@ class TestDocumentationReferences(unittest.TestCase):
             "# Real heading\n\n~~~markdown\n# Fake heading\n~~~\n\n[Fake](#fake-heading)",
             "missing heading anchor", "#fake-heading",
         )
+
+    def test_product_guides_check_links_in_checkout_and_partial_ci_image(self):
+        self.write("FEATURES.md", "# Available features")
+        self.write("PROJECT_SPEC.md", "[Gone](docs/gone.md)\n[Section](FEATURES.md#missing)")
+        for tracked in (self.tracked, None):
+            with self.subTest(checkout=tracked is not None):
+                errors = documentation_errors(self.root, tracked)
+                self.assertEqual(2, len(errors), errors)
+                self.assertIn("docs/gone.md", errors[0])
+                self.assertIn("missing heading anchor: FEATURES.md#missing", errors[1])
 
     def test_github_blob_requires_a_tracked_file(self):
         url = "https://github.com/RandomDevelopment/asic-testbench/blob/main/docs/missing.md"

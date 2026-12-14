@@ -252,6 +252,11 @@ class DevelopmentUpdateTest(unittest.TestCase):
                     self.assertEqual(recovered.state['post_update_pending'], REVISION)
                     self.assertEqual(public['post_update_pending'], REVISION)
                     (root / 'update-preferences/preferences.json').write_text(json.dumps({
+                        'automatic': False, 'acknowledged_revision': 'b' * 40,
+                    }))
+                    recovered.run()
+                    self.assertEqual(self.updater(root).state['post_update_pending'], REVISION)
+                    (root / 'update-preferences/preferences.json').write_text(json.dumps({
                         'automatic': False, 'acknowledged_revision': REVISION,
                     }))
                     recovered.run()

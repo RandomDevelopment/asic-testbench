@@ -173,15 +173,17 @@ for template in (
     assert all(
         link.startswith(repository_url) for link in re.findall(r"]\(([^)]+)\)", template)
     )
-bug_front_matter = bug_template.split("---", 2)[1]
-compatibility_front_matter = compatibility_template.split("---", 2)[1]
-documentation_front_matter = documentation_template.split("---", 2)[1]
-support_front_matter = support_template.split("---", 2)[1]
-assert "labels: bug, needs-triage" in bug_front_matter
-assert "labels: enhancement, needs-triage" in compatibility_front_matter
-assert "labels: documentation, needs-triage" in documentation_front_matter
-assert "labels: question, needs-triage" in support_front_matter
-assert "labels: support" not in support_front_matter
+for template, category in (
+    (bug_template, "bug"), (compatibility_template, "enhancement"),
+    (documentation_template, "documentation"), (support_template, "question"),
+):
+    front_matter = template.split("---", 2)[1]
+    labels = re.findall(r"^labels: (.+)$", front_matter, re.M)
+    assert labels == [f"{category}, needs-triage"], f"{category}: unexpected issue labels {labels}"
+    assert not re.search(r"^\s*assignees?\s*:", front_matter, re.M), f"{category}: remove automatic assignments"
+for path in (ROOT / "tests/Browser").rglob("*"):
+    if path.is_file() and re.fullmatch(r"\.[cm]?[jt]sx?", path.suffix):
+        assert not re.search(r"\.\s*waitForTimeout\s*\(", path.read_text()), f"{path}: wait for a condition"
 for template in (bug_template, compatibility_template, documentation_template, support_template):
     assert "reproducible, redacted evidence" in template
     assert "private security reports" in template
@@ -255,28 +257,13 @@ for required_hil_rule in (
     assert required_hil_rule in hil
 
 contributing = (ROOT / "CONTRIBUTING.md").read_text()
-assert (
-    "For every mutation, require an exact target, an owned live per-miner lease and "
-    "an owned live per-slot lease, immediate identity readback, and post-operation verification."
-) in contributing
 assert "--source-hash tests/fixtures/<category>/<fixture>.json" in contributing
-adr_guidance = contributing.split("## Architecture decisions", 1)[1].split(
-    "## Documentation changes", 1
-)[0]
-for required_adr_guidance in (
-    "reuse `docs/adr/template.md` and `docs/adr/index.md`",
-    "existing `ADR-NNNN` numbering and status vocabulary",
-    "Read [the ADR index](docs/adr/index.md) and applicable accepted records",
-    "New concrete proposals remain `Proposed`",
-    "explicit operator approval with recorded provenance and merge",
-    "Do not infer acceptance",
-    "speculative templates",
-    "duplicate ADR set",
+guides = set(re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", contributing))
+for name in (
+    "docs/adr/index.md", "docs/adr/template.md", "docs/architecture/threat-model.md",
+    ".github/pull_request_template.md",
 ):
-    assert required_adr_guidance in adr_guidance, required_adr_guidance
-assert "This historical branch" not in adr_guidance
-assert "Add an ADR only for a concrete decision the project has accepted" not in adr_guidance
-assert "Do not create blank ADR directories, templates, numbering schemes" not in adr_guidance
+    assert name in guides and (ROOT / name).is_file(), f"missing contributor reference: {name}"
 
 runner = (ROOT / "scripts/ci/run.sh").read_text()
 assert '--entrypoint python3' in runner
