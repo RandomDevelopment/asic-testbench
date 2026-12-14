@@ -46,7 +46,7 @@ The development OVA packaging command also uses host tools. The verification hos
 
 The 2026-11-28 check used the historical dev.5 candidate at source SHA `87f9e78c784002844d5b14864fb266ac3779ba16`. See the [candidate record](../development/evidence/mvp/artifact-verification-dev5.json) for artifact identities.
 
-- The source tar contained the existing project notice, Laravel skeleton notice, PDF provenance and font notices. The web image contained Composer package licenses and a copy of that revision's lockfile. Four Symfony package pins in the current lock differ from dev.5.
+- The source tar contained the existing project notice, Laravel skeleton notice, PDF provenance and font notices. The web image contained Composer package licenses and a copy of that revision's lockfile. The November 28 review recorded four Symfony package pins that differed from dev.5.
 - The dev.5 OVA manifest passed digest validation. Read-only extraction of the disk showed its Compose input, image IDs, Debian package database and copyright files. Its package database matched the retained rootfs tar. The historical Compose input and OVA ship without the consolidated notice file.
 - The development web Docker archive contains the image config identified by that Compose input. The historical images lack the consolidated notice file. No check here booted or deployed an appliance.
 - Current source archives carry the notice catalog. The local release image builder embeds the generated file in each role image, and new development OVA builds embed it next to their Compose input. The file records source licenses and historical package evidence. It cannot establish the actual package closure of a future image or appliance.

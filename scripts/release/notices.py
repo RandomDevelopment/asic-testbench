@@ -166,6 +166,12 @@ def render(root):
     if set(records) != set(dependencies) | set(cargo):
         raise ValueError('dependency notice catalog does not match the lockfiles')
     needs_exception = {key for key, item in dependencies.items() if item['license'] not in PERMISSIVE}
+    # The package MIT license excludes the bundled OASIS and W3C schemas.
+    translation = 'composer:symfony/translation'
+    if translation in dependencies:
+        needs_exception.add(translation)
+        if 'Resources/schemas/LICENSE.txt' not in records[translation]['files']:
+            raise ValueError('missing Symfony schema notice')
     for key, locked in cargo.items():
         license_expression = records[key]['lock']['license']
         dependencies[key] = {**locked, 'license': license_expression}
