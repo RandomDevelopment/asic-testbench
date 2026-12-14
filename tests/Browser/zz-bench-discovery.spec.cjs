@@ -22,6 +22,10 @@ test('bench discovery keeps Stop available while discovery is pending', async ({
   await expect(discovery.getByRole('button', { name: 'Rescan' })).toBeDisabled();
   const address = page.getByLabel('Exact miner IPv4 address');
   await address.fill('192.0.2.8');
+  const addressUpdate = page.waitForResponse(response => response.request().headers()['x-livewire'] !== undefined
+    && response.request().postData()?.includes('192.0.2.8'));
+  await address.blur();
+  await addressUpdate;
   await page.getByLabel('Physical bench slot').selectOption({ index: 1 });
   await expect(page.getByRole('checkbox', { name: /authorize the test/ })).toHaveCount(0);
   const start = page.getByRole('button', { name: 'Start', exact: true });
