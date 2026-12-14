@@ -2,6 +2,7 @@
 """Render the appliance console banner with an offline QR code and publish live URLs."""
 import argparse
 import fcntl
+import http.client
 import ipaddress
 import json
 import math
@@ -417,26 +418,25 @@ def _wrap_lines(lines, width):
     return wrapped
 
 
-def render_banner(hostname, urls, service_lines, max_width=80):
-    """Render the VM console banner side-by-side with its QR code (or text-only without IPv4)."""
+def render_banner(hostname, urls, service_lines, *, ready, max_width=80):
+    """Show the appliance address and add a QR code when it is ready to browse."""
     clean_host = sanitize_console_text(hostname).strip() or 'asic-testbench'
     info_lines = [
         'ASIC Testbench development appliance',
         f'Appliance host name: {clean_host}',
-        'Open a browser on the same trusted LAN:',
     ]
     if urls:
+        info_lines.append('Open a browser on the same trusted LAN:' if ready else 'Assigned guest address:')
         for url in urls:
             info_lines.append(f'  {url}')
-        if len(urls) > 1:
+        if ready and len(urls) > 1:
             info_lines.append(f'QR encodes: {urls[0]}')
     else:
         info_lines.append('Network: waiting for an IPv4 address.')
     info_lines.append('Use bridged networking in VirtualBox for access to your miner LAN.')
     info_lines.extend(service_lines)
-    info_lines.append('Open the browser to configure access or sign in.')
 
-    if not urls:
+    if not ready:
         return '\n'.join(_wrap_lines(info_lines, max_width))
 
     qr_lines, qr_width = render_qr_lines(urls[0])
@@ -454,15 +454,33 @@ def render_banner(hostname, urls, service_lines, max_width=80):
     return '\n'.join(combined)
 
 
-def collect_service_lines(instance):
+def collect_service_lines(instance, address, port):
+    web_wait = [
+        'Service: waiting for the web service.',
+        'See the testbench.service journal if startup stalls.',
+    ]
+    connection = http.client.HTTPConnection(address, port, timeout=2)
+    try:
+        connection.request('GET', '/health')
+        response = connection.getresponse()
+        if response.status != 200 or response.read(64) != b'{"status":"ok"}':
+            print(f'The console HTTP health check failed (HTTP {response.status}).', file=sys.stderr)
+            return False, web_wait
+    except (OSError, http.client.HTTPException) as failure:
+        print(f'The console HTTP health check failed ({type(failure).__name__}).', file=sys.stderr)
+        return False, web_wait
+    finally:
+        connection.close()
+
     env_file = instance / 'instance.env'
     compose_file = instance / 'compose.json'
-    if not (env_file.is_file() and compose_file.is_file()):
-        return ['Application initialization is still in progress.']
     fallback = [
-        'Service: could not check setup and database status from the console.',
-        'Check the web address or the testbench-console service journal.',
+        'Service: waiting for the database and setup status.',
+        'See the testbench-console.service journal if startup stalls.',
     ]
+    if not (env_file.is_file() and compose_file.is_file()):
+        print('The appliance instance files are missing.', file=sys.stderr)
+        return False, fallback
     try:
         listed = subprocess.run(
             ['docker', 'ps', '--filter', f'label=com.docker.compose.project.config_files={compose_file}',
@@ -472,22 +490,24 @@ def collect_service_lines(instance):
         container = listed.stdout.strip()
         if listed.returncode != 0 or not re.fullmatch(r'[0-9a-f]{12,64}', container):
             print('The console could not identify one running appliance web container.', file=sys.stderr)
-            return fallback
+            return False, fallback
+        # Stopping the Docker client does not stop PHP inside the container.
         result = subprocess.run(
-            ['docker', 'exec', '--workdir', '/workspace', container, 'php', 'artisan',
+            ['docker', 'exec', '--workdir', '/workspace', container, 'timeout', '-k', '1', '10', 'php', 'artisan',
              'app:setup-status', '--no-ansi', '--no-interaction'],
             capture_output=True, text=True, timeout=10, check=False,
         )
     except (OSError, subprocess.SubprocessError) as failure:
         print(f'The console setup status check failed ({type(failure).__name__}).', file=sys.stderr)
-        return fallback
+        return False, fallback
     if result.returncode != 0:
         print(f'The console setup status command exited with status {result.returncode}.', file=sys.stderr)
-        return fallback
+        return False, fallback
     status = result.stdout.strip()
     if status not in ('Setup complete.', 'Setup incomplete. Open the browser wizard.'):
-        return fallback
-    return ['Service: application and database available.', status]
+        print('The console setup status command returned an unexpected result.', file=sys.stderr)
+        return False, fallback
+    return True, ['Service: ready to browse.', status]
 
 
 def atomic_write(path, content, mode=0o644, group=None):
@@ -532,7 +552,6 @@ def refresh(
     serial_path=Path('/dev/ttyS0'),
     force_tty=False,
     addresses=None,
-    service_lines=None,
     hostname=None,
 ):
     if addresses is None:
@@ -545,8 +564,8 @@ def refresh(
     publish_address(address_file, urls)
 
     resolved_host = socket.gethostname() if hostname is None else hostname
-    resolved_service = collect_service_lines(instance) if service_lines is None else service_lines
-    banner = render_banner(resolved_host, urls, resolved_service)
+    ready, service_lines = collect_service_lines(instance, resolved_addresses[0], port) if urls else (False, [])
+    banner = render_banner(resolved_host, urls, service_lines, ready=ready)
     issue_content = banner + '\n'
 
     previous = None

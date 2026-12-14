@@ -1,4 +1,7 @@
+import hashlib
+import http.client
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -60,7 +63,40 @@ class AppliancePackageTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Composer lock does not match'):
                 mvp.verify_web_image('image-id', version)
 
-    def test_console_checks_running_web_even_when_saved_compose_is_unreadable(self):
+    def test_bundled_images_pin_the_ids_loaded_by_the_guest(self):
+        legacy_config = b'{"architecture":"amd64","os":"linux","config":{}}'
+        legacy_id = hashlib.sha256(legacy_config).hexdigest()
+        oci_config = b'{"architecture":"amd64","os":"linux","config":{"User":"101"}}'
+        oci_id = hashlib.sha256(oci_config).hexdigest()
+        oci_manifest = json.dumps({'config': {'digest': f'sha256:{oci_id}'}}).encode()
+        manifest_id = hashlib.sha256(oci_manifest).hexdigest()
+        files = {
+            f'{legacy_id}.json': legacy_config,
+            f'blobs/sha256/{oci_id}': oci_config,
+            f'blobs/sha256/{manifest_id}': oci_manifest,
+            'manifest.json': json.dumps([
+                {'Config': f'{legacy_id}.json', 'RepoTags': None, 'Layers': []},
+                {'Config': f'blobs/sha256/{oci_id}', 'RepoTags': None, 'Layers': []},
+            ]).encode(),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'initial-images.tar'
+            with tarfile.open(archive, 'w') as tar:
+                for name, payload in files.items():
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(payload)
+                    tar.addfile(entry, io.BytesIO(payload))
+
+            self.assertEqual(
+                mvp.bundled_image_ids(archive, {'web': f'sha256:{legacy_id}', 'proxy': f'sha256:{manifest_id}'}),
+                {'web': f'sha256:{legacy_id}', 'proxy': f'sha256:{oci_id}'},
+            )
+            with self.assertRaisesRegex(ValueError, 'proxy'):
+                mvp.bundled_image_ids(archive, {'proxy': 'sha256:' + '0' * 64})
+
+    def test_first_boot_console_waits_for_ipv4_http_and_database(self):
+        import console_banner
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'bench-config').mkdir()
@@ -75,25 +111,60 @@ case "$1" in
     [[ "$5" == 'label=com.docker.compose.service=web' ]]
     echo a0009cf3abcd ;;
   exec)
-    [[ "$*" == 'exec --workdir /workspace a0009cf3abcd php artisan app:setup-status --no-ansi --no-interaction' ]]
+    [[ "$*" == 'exec --workdir /workspace a0009cf3abcd timeout -k 1 10 php artisan app:setup-status --no-ansi --no-interaction' ]]
     [[ "${{STATUS_EXIT:-0}}" == 0 ]] || exit "$STATUS_EXIT"
     echo 'Setup complete.' ;;
   *) exit 2 ;;
 esac
 ''')
             docker.chmod(0o755)
-            command = [
-                'python3', '-B', str(APPLIANCE_DIR / 'console_banner.py'),
-                '--instance', str(root), '--address-file', str(root / 'address.json'),
-                '--issue', str(root / 'issue'), '--tty', str(root / 'tty1'), '--serial', str(root / 'ttyS0'),
-            ]
-            env = {**os.environ, 'PATH': f'{root}:{os.environ["PATH"]}'}
-            subprocess.run(command, env=env, check=True, capture_output=True)
-            self.assertIn('Setup complete.', (root / 'issue').read_text())
-            self.assertIn('links', json.loads((root / 'bench-config/network.json').read_bytes()))
-            failed = subprocess.run(command, env={**env, 'STATUS_EXIT': '5'}, check=True, capture_output=True, text=True)
-            self.assertIn('setup status command exited with status 5', failed.stderr)
-            self.assertNotIn('Setup complete.', (root / 'issue').read_text())
+
+            def refresh():
+                return console_banner.refresh(
+                    instance=root, address_file=root / 'address.json',
+                    issue_path=root / 'issue', tty_path=root / 'tty1', serial_path=root / 'ttyS0',
+                    hostname='asic-testbench',
+                )['banner']
+
+            address = '192.0.2.41'
+            with (
+                patch.dict(os.environ, {'PATH': f'{root}:{os.environ["PATH"]}', 'STATUS_EXIT': '0'}),
+                patch.object(console_banner, 'collect_ipv4_links', return_value={}) as links,
+                patch.object(http.client, 'HTTPConnection') as connect,
+                patch.object(sys, 'stderr', new_callable=io.StringIO) as journal,
+            ):
+                self.assertIn('Network: waiting for an IPv4 address.', refresh())
+                connect.assert_not_called()
+
+                links.return_value = {address: {'address': address, 'prefix': 24}}
+                connection = connect.return_value
+                connection.request.side_effect = ConnectionRefusedError
+                waiting = refresh()
+                self.assertIn('Service: waiting for the web service.', waiting)
+                self.assertIn(f'http://{address}/', waiting)
+                self.assertNotIn('Open a browser', waiting)
+                self.assertNotIn('█', waiting)
+                self.assertEqual(json.loads((root / 'address.json').read_text())['url'], f'http://{address}/')
+                self.assertEqual(json.loads((root / 'bench-config/network.json').read_text())['links'], list(links.return_value.values()))
+                self.assertEqual(connect.call_args.args, (address, 80))
+                connection.request.assert_called_with('GET', '/health')
+
+                connection.request.side_effect = None
+                response = connection.getresponse.return_value
+                response.status = 504
+                self.assertIn('Service: waiting for the web service.', refresh())
+                self.assertIn('HTTP 504', journal.getvalue())
+
+                response.status = 200
+                response.read.return_value = b'{"status":"ok"}'
+                with patch.dict(os.environ, {'STATUS_EXIT': '5'}):
+                    self.assertIn('Service: waiting for the database and setup status.', refresh())
+                self.assertIn('setup status command exited with status 5', journal.getvalue())
+
+                ready = refresh()
+                self.assertIn('Service: ready to browse.', ready)
+                self.assertIn('Setup complete.', ready)
+                self.assertIn('Open a browser', ready)
 
     def create_host_bridge_root(self, host_root):
         (host_root / 'usr/sbin').mkdir(parents=True, exist_ok=True)
@@ -859,7 +930,11 @@ esac
             self.assertEqual(width, expected_size + 8)
             self.assertEqual(self._decode_console_qr(qr_lines, expected_size), url)
 
-        with tempfile.TemporaryDirectory() as temporary:
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(console_banner, 'collect_service_lines',
+                         return_value=(True, ['Service: ready to browse.', 'Setup incomplete. Open the browser wizard.'])) as service,
+        ):
             root = Path(temporary)
             instance = root / 'instance'
             instance.mkdir()
@@ -875,7 +950,6 @@ esac
                 instance=instance, address_file=address_file, issue_path=issue_file,
                 tty_path=tty_file, serial_path=serial_file,
                 addresses=['127.0.0.1', '10.0.3.116', '169.254.4.5'],
-                service_lines=['Service: application and database available.', 'Setup incomplete. Open the browser wizard.'],
                 hostname='asic-testbench',
             )
             self.assertEqual(first['urls'], ['http://10.0.3.116/'])
@@ -896,18 +970,17 @@ esac
                 instance=instance, address_file=address_file, issue_path=issue_file,
                 tty_path=tty_file, serial_path=serial_file,
                 addresses=['10.0.3.116'],
-                service_lines=['Service: application and database available.', 'Setup incomplete. Open the browser wizard.'],
                 hostname='asic-testbench',
             )
             self.assertEqual(tty_file.read_text(), 'marker')
             self.assertEqual(serial_file.read_text(), 'marker')
 
             # DHCP renewal / bridged vs NAT address change refreshes both address.json and console QR.
+            service.return_value = (True, ['Service: ready to browse.', 'Setup complete.'])
             console_banner.refresh(
                 instance=instance, address_file=address_file, issue_path=issue_file,
                 tty_path=tty_file, serial_path=serial_file,
                 addresses=['192.168.50.25'],
-                service_lines=['Service: application and database available.', 'Setup complete.'],
                 hostname='asic-testbench',
             )
             self.assertEqual(json.loads(address_file.read_text()), {'url': 'http://192.168.50.25/', 'urls': ['http://192.168.50.25/']})
@@ -921,7 +994,6 @@ esac
                 instance=instance, address_file=address_file, issue_path=issue_file,
                 tty_path=tty_file, serial_path=serial_file,
                 addresses=['127.0.0.1', '169.254.1.2'],
-                service_lines=['Application initialization is still in progress.'],
                 hostname='asic-testbench',
             )
             self.assertEqual(json.loads(address_file.read_text()), {'url': None, 'urls': []})
@@ -937,10 +1009,10 @@ esac
                 instance=instance, address_file=address_file, issue_path=issue_file,
                 tty_path=tty_file, serial_path=serial_file,
                 addresses=['10.0.3.116'],
-                service_lines=['Service: application and database available.'],
                 hostname='asic-testbench',
             )
             self.assertEqual(custom_port['urls'], ['http://10.0.3.116:8080/'])
+            service.assert_called_with(instance, '10.0.3.116', 8080)
             self.assertEqual(self._decode_console_qr(issue_file.read_text().splitlines(), 25), 'http://10.0.3.116:8080/')
             for bad_port in ('0', '99999', 'abc'):
                 (instance / 'instance.env').write_text(f'TESTBENCH_HTTP_PORT={bad_port}\n')
