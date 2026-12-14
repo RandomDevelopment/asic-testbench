@@ -62,7 +62,7 @@
         <p>Configure a physical bench slot before starting a test.</p>
     @endif
     <form wire:submit="start">
-        <div class="bench-actions">
+        <div class="bench-actions" x-on:keydown.enter="if ($event.target.matches('input')) $event.preventDefault()">
             <div>
                 <label for="observation-address">Exact miner IPv4 address</label>
                 <input id="observation-address" wire:model.live.blur="address" inputmode="decimal" maxlength="15" required>

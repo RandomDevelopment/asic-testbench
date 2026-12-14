@@ -75,6 +75,7 @@ class BenchTestTest extends TestCase
         $component = Livewire::actingAs($actor)->test(Observation::class)
             ->set('address', $address)->set('slot', $slot)
             ->assertDontSee('authorize the test')
+            ->call('recall')->assertHasNoErrors()->assertSet('identityPreview.mac', $identity['mac'])
             ->call('selectDiscovered', $address, (string) Str::ulid())->assertHasErrors('address')
             ->assertSet('discoverySelection', null)
             ->call('selectDiscovered', $address, $scan)->assertDontSee('authorize the test');

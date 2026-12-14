@@ -24,7 +24,12 @@ test('bench discovery keeps Stop available while discovery is pending', async ({
   await address.fill('192.0.2.8');
   await page.getByLabel('Physical bench slot').selectOption({ index: 1 });
   await expect(page.getByRole('checkbox', { name: /authorize the test/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  await expect(start).toBeEnabled();
+  await start.evaluate(button => button.form.addEventListener('submit', () => { window.submitted = true; }));
+  await page.getByLabel('Owner', { exact: true }).press('Enter');
+  expect(await page.evaluate(() => window.submitted)).toBeUndefined();
+  await start.press('Enter');
   const stop = page.getByRole('button', { name: 'Stop test', exact: true });
   await expect(stop).toBeEnabled();
   await stop.click();
