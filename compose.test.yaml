@@ -36,6 +36,9 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [test]
   web:
+    networks:
+      test:
+        aliases: [web.test]
     <<: *application-test
     init: true
     environment:
