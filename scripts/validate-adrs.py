@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Validate the initial ADRs, acceptance provenance and local documentation links."""
+"""Validate the initial ASIC Testbench ADR set and recorded acceptance provenance."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ID_RE = re.compile(r"^ADR-(\d{4})$")
@@ -77,11 +78,10 @@ def fail(errors: list[str], message: str) -> None:
 
 
 def local_link_target(link: str) -> str | None:
-    target = unquote(link.strip())
-    parsed = urlparse(target)
-    if parsed.scheme or parsed.netloc or target.startswith("#"):
+    parsed = urlsplit(link.strip())
+    if parsed.scheme or parsed.netloc:
         return None
-    return parsed.path.split("?", 1)[0].split("#", 1)[0]
+    return unquote(parsed.path)
 
 
 def read_metadata(text: str, path: Path, errors: list[str]) -> tuple[str | None, str | None]:
@@ -99,25 +99,31 @@ def read_metadata(text: str, path: Path, errors: list[str]) -> tuple[str | None,
     return heading_id, status
 
 
-def validate_link(link: str, source: Path, root: Path, errors: list[str]) -> None:
+def validate_link(
+    link: str, source: Path, root: Path, errors: list[str], *, tracked: set[str] | None = None,
+) -> Path | None:
     target = local_link_target(link)
-    if not target and not link.startswith("#"):
-        return
-    destination = (source.parent / target).resolve() if target else source
+    if target is None or (not target and tracked is None):
+        return None
+    destination = (root / target.lstrip("/")) if target.startswith("/") and tracked is not None else (
+        source.parent / target if target else source
+    )
     try:
-        destination.relative_to(root.resolve())
+        destination.resolve().relative_to(root.resolve())
+        relative = Path(posixpath.normpath(destination)).relative_to(root)
     except ValueError:
         fail(errors, f"{source}: link escapes documentation root: {link}")
-        return
-    if not destination.exists():
-        fail(errors, f"{source}: missing local link target: {link}")
-    elif destination.is_dir():
+        return None
+    if destination.is_dir():
         fail(errors, f"{source}: local link target is a directory: {link}")
-    elif destination.suffix == ".md" and "#" in link:
-        fragment = unquote(link.partition("#")[2])
-        headings = re.findall(r"^#{1,6} (.+)$", destination.read_text(encoding="utf-8"), re.MULTILINE)
-        if fragment not in {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}:
-            fail(errors, f"{source}: missing section: {link}")
+        return None
+    if tracked is not None and relative.as_posix() not in tracked:
+        fail(errors, f"{source}: untracked link target: {link}")
+        return None
+    if not destination.is_file():
+        fail(errors, f"{source}: missing local link target: {link}")
+        return None
+    return relative
 
 
 def validate_adr_file(path: Path, root: Path, errors: list[str]) -> str | None:
@@ -306,12 +312,6 @@ def validate_repository(root: Path) -> list[str]:
         validate_index(index, adr_files, root, errors)
     if template.is_file():
         validate_template(template, errors)
-    for path in [root / "PROJECT_SPEC.md", root / "FEATURES.md", *(root / "docs").rglob("*.md")]:
-        if path.parent == adr_dir or not path.is_file():
-            continue
-        for link in LINK_RE.findall(path.read_text(encoding="utf-8")):
-            if link.startswith("#") or (local_link_target(link) or "").endswith(".md"):
-                validate_link(link, path, root, errors)
     return errors
 
 

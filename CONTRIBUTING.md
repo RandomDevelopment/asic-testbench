@@ -119,7 +119,9 @@ Check the [decision register](docs/adr/index.md) for an existing decision. If a 
 
 ## Documentation changes
 
-Distinguish planned behavior, implemented behavior and verified support. Check changed commands and links against the candidate and record any gaps in the pull request. Issue #62 still requires release-candidate verification.
+Distinguish planned behavior, implemented behavior and verified support. From a Git checkout, run `python3 -B -m unittest discover -s tests -p test_docs_links.py -v` to check tracked links, heading anchors and command references offline. The repository CI image checks local Markdown links and runs the documentation fixtures.
+
+Run the documented commands against the same candidate. Record the revision, checked commands and links, and any gaps in the pull request. Issue #62 still requires verification against a release candidate.
 
 ## Ordinary CI and hardware-in-the-loop
 

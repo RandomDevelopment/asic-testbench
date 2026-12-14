@@ -41,6 +41,31 @@ def verify_web_image(image, version):
     return revision.strip()
 
 
+def bundled_image_ids(image_tar, build_ids):
+    with tarfile.open(image_tar, 'r:') as archive:
+        config_ids = set()
+        for entry in json.load(archive.extractfile('manifest.json')):
+            with archive.extractfile(entry['Config']) as config:
+                config_ids.add('sha256:' + hashlib.file_digest(config, 'sha256').hexdigest())
+
+        guest_ids = {}
+        for role, image_id in build_ids.items():
+            if image_id in config_ids:
+                guest_ids[role] = image_id
+                continue
+            # Newer build daemons can identify images by the OCI manifest. The guest loads the config ID.
+            try:
+                with archive.extractfile('blobs/' + image_id.replace(':', '/', 1)) as manifest:
+                    raw = manifest.read()
+                config_id = json.loads(raw)['config']['digest']
+            except (KeyError, ValueError, TypeError) as failure:
+                raise ValueError(f'Bundled Docker archive has no loadable image ID for {role}') from failure
+            if image_id != 'sha256:' + hashlib.sha256(raw).hexdigest() or config_id not in config_ids:
+                raise ValueError(f'Bundled Docker archive has no loadable image ID for {role}')
+            guest_ids[role] = config_id
+        return guest_ids
+
+
 def descriptor(size):
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <Envelope xmlns="http://schemas.dmtf.org/ovf/envelope/1" xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1" xmlns:rasd="http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/CIM_ResourceAllocationSettingData" xmlns:vssd="http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/CIM_VirtualSystemSettingData">
@@ -379,14 +404,18 @@ def build(args):
              '-f', str(ROOT / 'compose.dhcp.yaml'), 'config', '--no-interpolate', '--format', 'json'],
             env={**os.environ, 'COMPOSE_PROJECT_NAME': 'asic-testbench'},
         ))
-        ids = {}
         sources = {'web': args.web_image, 'proxy': args.proxy_image, 'observation-agent': args.observation_image,
                    'database': args.database_image or 'mariadb:11.4@sha256:1292844148b311e4ed4300022a996d39083f415a963e970cf47cad1b3b18e3a6'}
-        for role, source in sources.items():
-            ids[role] = subprocess.check_output(['docker', 'image', 'inspect', source, '--format', '{{.Id}}']).decode().strip()
-        compose = build_compose(base, ids)
+        build_ids = {
+            role: subprocess.check_output(['docker', 'image', 'inspect', source, '--format', '{{.Id}}'], text=True).strip()
+            for role, source in sources.items()
+        }
         version = re.search(r"'version' => '([^']+)'", (ROOT / 'config/development.php').read_text()).group(1)
-        image_revision = verify_web_image(ids['web'], version)
+        image_revision = verify_web_image(build_ids['web'], version)
+        image_tar = app / 'initial-images.tar'
+        run(['docker', 'save', '-o', str(image_tar), *sorted(set(build_ids.values()))])
+        ids = bundled_image_ids(image_tar, build_ids)
+        compose = build_compose(base, ids)
         metadata = {'version': version, 'source_sha': subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD']).decode().strip(), 'source_dirty': bool(subprocess.check_output(['git', '-C', str(ROOT), 'status', '--porcelain'])), 'images': ids}
         if not metadata['source_dirty'] and image_revision == metadata['source_sha']:
             metadata['sequence'] = int(subprocess.check_output(['git', '-C', str(ROOT), 'rev-list', '--first-parent', '--count', metadata['source_sha']]))
@@ -394,7 +423,6 @@ def build(args):
         (app / 'build.json').write_text(json.dumps(metadata, indent=2))
         (app / 'compose.json').write_text(json.dumps(compose, indent=2))
         (app / 'notices.txt').write_bytes(source_notices)
-        run(['docker', 'save', '-o', str(app / 'initial-images.tar'), *sorted(set(ids.values()))])
         shutil.copyfile(ROOT / 'scripts/release/notices.py', root / 'usr/lib/testbench-release/notices.py')
         shutil.copyfile(ROOT / 'scripts/appliance/update.py', root / 'usr/lib/testbench-release/update.py')
         shutil.copyfile(ROOT / 'scripts/appliance/feed.py', root / 'usr/lib/testbench-release/feed.py')
