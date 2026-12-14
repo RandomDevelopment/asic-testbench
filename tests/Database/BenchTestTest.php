@@ -421,6 +421,16 @@ class BenchTestTest extends TestCase
             ->assertSeeInOrder(['Discovery scans without credentials', 'at this address identified '.$label, strtoupper($stock['mac']), 'Start a test'])
             ->assertDontSee('Use '.$address)
             ->call('selectDiscovered', $address, $scan)->assertHasErrors('address')->assertSet('authorized', false);
+
+        $at = now()->addMinutes(22);
+        DB::table('observation_runs')->insert(array_replace($newer[20], [
+            'id' => (string) Str::ulid($at), 'started_at' => $at, 'ended_at' => $at,
+            'bench_progress' => CanonicalJson::encode(['outcome' => 'UNSUPPORTED', 'safety' => 'no_effect',
+                'installed' => ['label' => null, 'mac' => '02:00:00:00:00:ab', 'family' => 'AntMiner Stock']]),
+        ]));
+        Livewire::test(Observation::class)
+            ->assertSeeInOrder(['at this address identified unknown model', '02:00:00:00:00:AB', 'Start a test'])
+            ->assertDontSee('at this address identified '.$label)->assertDontSee('Use '.$address);
         Http::assertSentCount(3);
     }
 

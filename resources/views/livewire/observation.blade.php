@@ -36,7 +36,7 @@
                                         <strong>{{ $miner['address'] }} · {{ $miner['firmware'] }}</strong> · Reachable<br>
                                         Discovery scans without credentials. Enter the address manually to identify the miner with Start.
                                         @php($previous = $previousIdentities[$miner['address']] ?? null)
-                                        @if(isset($previous->unit['label'], $previous->unit['mac']))
+                                        @if(isset($previous->unit['mac']))
                                             <br>The run that started at {{ $previous->started_at }} UTC at this address identified {{ \App\Domain\BenchTimeline::detected($previous->unit) }}.
                                             MAC {{ strtoupper($previous->unit['mac']) }}. Verify the current miner before starting.
                                         @endif
