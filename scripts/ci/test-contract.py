@@ -181,8 +181,9 @@ for template, category in (
     labels = re.findall(r"^labels: (.+)$", front_matter, re.M)
     assert labels == [f"{category}, needs-triage"], f"{category}: unexpected issue labels {labels}"
     assert not re.search(r"^\s*assignees?\s*:", front_matter, re.M), f"{category}: remove automatic assignments"
-for path in (ROOT / "tests/Browser").rglob("*.cjs"):
-    assert not re.search(r"\.\s*waitForTimeout\s*\(", path.read_text()), f"{path}: wait for a condition"
+for path in (ROOT / "tests/Browser").rglob("*"):
+    if path.is_file() and re.fullmatch(r"\.[cm]?[jt]sx?", path.suffix):
+        assert not re.search(r"\.\s*waitForTimeout\s*\(", path.read_text()), f"{path}: wait for a condition"
 for template in (bug_template, compatibility_template, documentation_template, support_template):
     assert "reproducible, redacted evidence" in template
     assert "private security reports" in template
