@@ -175,7 +175,10 @@ class PrintingTest extends TestCase
             }
         };
         $this->app->instance(PrinterBackend::class, $backend);
-        $bench = Livewire::actingAs($actor)->test(Observation::class)->call('printReport', $run)->assertHasNoErrors();
+        $bench = Livewire::actingAs($actor)->test(Observation::class)
+            ->assertSeeHtml("wire:click=\"printReport('$run')\"")
+            ->call('printReport', $run)->assertHasNoErrors()
+            ->assertDontSeeHtml("wire:click=\"printReport('$run')\"");
         $job = DB::table('print_jobs')->sole();
         self::assertSame($run, $job->observation_run_id);
         self::assertSame($job->id, $printing->request($actor, $alternate, null, observationRun: $run));

@@ -6,6 +6,8 @@ This document defines the contribution workflow, commit conventions, versioning 
 
 Use Bash, Docker Engine and the Docker Compose plugin for the [application checks](docs/development/application.md). The repository runner uses the Python standard library. Python 3.12 and later also report individual test durations. The [release tools](docs/development/releases.md) also need OpenSSL with Ed25519 support. Ordinary checks use offline fixtures.
 
+Read the issue and comments for scope and dependencies. Leave issues unassigned and request reviews only from Nick or a bot. Avoid unnecessary notifications. Keep scratch files outside the checkout.
+
 Base feature branches on `main`. See the [physical workflow](docs/operations/current-workflow.md) for the product baseline and [fixture guide](tests/fixtures/docs.md) for capture requirements.
 
 Do not run files under `previous-work/` as current tooling. They are migration evidence, and several are unsafe prototypes.
@@ -118,6 +120,8 @@ A private source hash proves provenance, not publication safety. Do not commit t
 Check the [decision register](docs/adr/index.md) for an existing decision. If a change needs a new decision, use the [proposal template](docs/adr/template.md) in the pull request. Keep the proposal at `Proposed` until the operator explicitly approves it, the approval is recorded and the change merges.
 
 ## Documentation changes
+
+Update affected guides and report the impact. Preserve historical records. Use real bench data in operator screens and screenshots.
 
 Distinguish planned behavior, implemented behavior and verified support. From a Git checkout, run `python3 -B -m unittest discover -s tests -p test_docs_links.py -v` to check tracked links, heading anchors and command references offline. The repository CI image checks local Markdown links and runs the documentation fixtures.
 
