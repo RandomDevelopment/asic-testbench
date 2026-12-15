@@ -12,10 +12,9 @@ external CUPS queue that exposes the same IPP contract can also be configured as
 
 ## Discovering printers in first-run setup
 
-The Printer step browses `_ipp._tcp` and `_ipps._tcp` in the mDNS `local` domain and
-lists queues from the appliance CUPS Unix socket. The appliance host resolves
-service records locally and keeps advertised IPs on the wired interface's
-subnets. Selecting an entry fills its name and URI. Use manual entry for
+The Printer step lists local CUPS queues and nearby IPP and IPPS printers.
+Connect the appliance to the printer's wired subnet for discovery.
+Selecting an entry fills its name and URI. Use manual entry for
 printers that do not advertise a compatible address and resource path, or
 when discovery is unavailable. IPPS still requires a certificate valid for
 the selected address. The scan does not test printer capabilities or submit jobs.
