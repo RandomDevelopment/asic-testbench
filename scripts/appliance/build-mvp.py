@@ -291,6 +291,12 @@ def require_admitted_cups(root):
         raise ValueError('Build the development rootfs with the repository CUPS admission patch')
 
 
+def require_printer_discovery(root):
+    for dependency in ('usr/bin/avahi-browse', 'usr/lib/x86_64-linux-gnu/libnss_systemd.so.2'):
+        if not (root / dependency).is_file():
+            raise ValueError(f'Rebuild the development rootfs with printer discovery dependencies (missing {dependency})')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--rootfs', type=Path)
@@ -395,8 +401,7 @@ def build(args):
         with tarfile.open(args.rootfs) as archive:
             archive.extractall(root, filter='fully_trusted')
         require_admitted_cups(root)
-        if not (root / 'usr/bin/avahi-browse').is_file():
-            raise ValueError('Rebuild the development rootfs with printer discovery dependencies')
+        require_printer_discovery(root)
         app = root / 'opt/testbench'
         app.mkdir(parents=True)
         base = json.loads(subprocess.check_output(

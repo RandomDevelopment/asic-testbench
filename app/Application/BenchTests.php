@@ -28,7 +28,7 @@ class BenchTests
 
     public function __construct(private VnishBenchAgent $agent, private WorkflowLeases $leases) {}
 
-    /** @param array{owner:string,rating:string,minutes:int,keep_running:?bool,authorized:bool} $input
+    /** @param array{owner:string,rating:string,minutes:int,keep_running:?bool} $input
      * @param  array<string,mixed>|null  $preview
      * @param  array{address:string,mac:?string,serial:?string}|null  $selection
      */
@@ -60,9 +60,6 @@ class BenchTests
                 if ($selection !== null && $discovered === null) {
                     throw ValidationException::withMessages(['address' => 'Discovery results changed. Choose the miner again or enter its address manually.']);
                 }
-                if (! $input['authorized'] && ! $this->matchesSlot($discovered, $slot)) {
-                    throw ValidationException::withMessages(['authorized' => 'Confirm you have identified the miner in the selected slot.']);
-                }
                 if ($this->leases->liveConflicts([$slot], [])->exists() || $this->leases->incompleteRuns([], [$slot])->exists() ||
                     DB::table('observation_runs')->where('address', $address)->whereIn('state', ['active', 'safety_attention'])->exists()) {
                     throw ValidationException::withMessages(['slot' => 'A run already owns this slot or miner address. Resolve it before starting another.']);
@@ -93,33 +90,6 @@ class BenchTests
         }
 
         return $id;
-    }
-
-    /** @param array<string,mixed>|null $discovered */
-    public function matchesSlot(?array $discovered, string $slot): bool
-    {
-        if ($discovered === null || (! isset($discovered['mac']) && ! isset($discovered['serial']))) {
-            return false;
-        }
-
-        $slotRecord = DB::table('bench_slots')->where('id', $slot)->first();
-        if ($slotRecord === null || $slotRecord->bench_placement_run_id === null) {
-            return false;
-        }
-
-        $atSlot = $this->verifiedRuns()->where(['id' => $slotRecord->bench_placement_run_id, 'bench_slot_id' => $slot])->first();
-        $latest = $this->latestPlacementEvidence($slot);
-        if ($atSlot === null || $latest === null || $latest->verified_mac !== $atSlot->mac || $latest->verified_serial !== $atSlot->serial
-            || ! $this->matchesDiscovered(['mac' => $atSlot->mac, 'serial' => $atSlot->serial], $discovered)) {
-            return false;
-        }
-        try {
-            $this->verifyRegistry($atSlot, $slotRecord);
-        } catch (LeaseFailure) {
-            return false;
-        }
-
-        return true;
     }
 
     /** @param array<string,mixed> $identity */
@@ -217,12 +187,9 @@ class BenchTests
     /** @param array<string,mixed>|null $discovered
      * @return array<string,mixed>
      */
-    public function recall(User $actor, string $address, bool $authorized, ?array $discovered = null): array
+    public function recall(User $actor, string $address, ?array $discovered = null): array
     {
         Gate::forUser($actor)->authorize('workflow-approval');
-        if (! $authorized) {
-            throw ValidationException::withMessages(['authorized' => 'Confirm you have identified this physical miner first.']);
-        }
         $this->admit($address);
         $id = (string) Str::ulid();
         $this->agent->event('Read saved details clicked', $id, ['operator_id' => $actor->getKey(), 'address' => $address]);

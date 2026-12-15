@@ -43,7 +43,7 @@ class BenchDiscoveryTest extends TestCase
         $finish = static function (): void {
             Queue::pushed(ScanBenchNetwork::class)->last()->handle(app(BenchDiscovery::class), app(OperatorSetup::class));
         };
-        $bench->set('address', '192.0.2.5')->set('authorized', true)->call('discover')->assertSee('Scanning the reviewed miner network');
+        $bench->set('address', '192.0.2.5')->call('discover')->assertSee('Scanning the reviewed miner network');
         $bench->call('discover', true);
         Queue::assertPushedOn('discovery', ScanBenchNetwork::class);
         Queue::assertPushed(ScanBenchNetwork::class, 1);
@@ -55,7 +55,7 @@ class BenchDiscoveryTest extends TestCase
             ->assertSee('Identity unavailable. Enter the address manually.')
             ->call('selectDiscovered', '192.0.2.9', $scan)->assertHasErrors('address')->assertSet('address', '192.0.2.5')
             ->call('selectDiscovered', '192.0.2.8', $scan)->assertSet('address', '192.0.2.8')
-            ->assertSet('discoveredSerial', null)->assertSet('authorized', false);
+            ->assertSet('discoveredSerial', null);
         Http::assertSent(fn (Request $request): bool => $request->data() === ['scope' => '192.0.2.0/28'] && $request->hasHeader('X-Testbench-Signature'));
 
         $bench->call('discover', true);

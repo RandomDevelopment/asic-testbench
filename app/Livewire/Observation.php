@@ -66,8 +66,6 @@ class Observation extends Component
     #[Locked]
     public ?array $identityPreview = null;
 
-    public bool $authorized = false;
-
     public function discover(BenchDiscovery $discovery, OperatorSetup $setup, bool $force = false): void
     {
         abort_if($setup->pending(), 403);
@@ -105,8 +103,7 @@ class Observation extends Component
             return;
         }
         try {
-            $history = $tests->recall($this->actor(), trim($this->address), $this->authorized
-                || $tests->matchesSlot($discovered, $this->slot), $discovered);
+            $history = $tests->recall($this->actor(), trim($this->address), $discovered);
             $this->identityPreview = $history['identity'];
             $this->owner = $history['owner'] ?? '';
             $this->rating = $history['rating'] === null ? $this->rating : (string) $history['rating'];
@@ -117,12 +114,7 @@ class Observation extends Component
 
     public function updatedAddress(): void
     {
-        $this->reset('identityPreview', 'owner', 'rating', 'authorized', 'discoverySelection', 'discoveredSerial');
-    }
-
-    public function updatedSlot(): void
-    {
-        $this->authorized = false;
+        $this->reset('identityPreview', 'owner', 'rating', 'discoverySelection', 'discoveredSerial');
     }
 
     /** @return array<string,mixed>|null */
@@ -138,7 +130,7 @@ class Observation extends Component
         try {
             $tests->start($this->actor(), trim($this->address), $this->slot, [
                 'owner' => trim($this->owner), 'rating' => trim($this->rating), 'minutes' => $this->minutes,
-                'keep_running' => $this->keepMining === 'site' ? null : $this->keepMining === 'keep', 'authorized' => $this->authorized,
+                'keep_running' => $this->keepMining === 'site' ? null : $this->keepMining === 'keep',
             ], $this->identityPreview, $this->discoverySelection, $this->keepMiningSite);
             session()->put($this->keepMiningKey(), $this->keepMining);
             $this->reset('address');
@@ -224,7 +216,6 @@ class Observation extends Component
             'benchSlots' => $site === null ? collect() : DB::table('bench_slots')->where('site_id', $site->id)->orderBy('name')->pluck('name', 'id'),
             'scope' => $control->miner_scope, 'benchEnabled' => config('development.live_enabled') && config('development.bench_enabled') && $control->miner_scope !== null,
             'discoveryDisabled' => $discoveryDisabled,
-            'requiresConfirmation' => ! app(BenchTests::class)->matchesSlot($this->discoveredMiner($discovery, $setup), $this->slot),
             'discoveryScan' => $scan,
             'previousIdentities' => $discovery->previousIdentities($scan),
             'printer' => DB::table('printers')->where(['id' => $this->printerId($setup), 'backend' => 'direct_ipp'])->value('name'),

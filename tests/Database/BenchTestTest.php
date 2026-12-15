@@ -26,7 +26,7 @@ class BenchTestTest extends TestCase
 {
     use ReusesDatabaseSchema;
 
-    public function test_discovered_slot_match_authorizes_start_and_binds_the_live_identity(): void
+    public function test_start_without_confirmation_binds_the_discovered_identity(): void
     {
         [$actor, $slot] = $this->setupBench();
         $site = DB::table('bench_slots')->where('id', $slot)->value('site_id');
@@ -44,7 +44,7 @@ class BenchTestTest extends TestCase
             return Http::response(['data' => $data, 'error' => null, 'events' => []]);
         }]);
         $schedule = fn (string $address, string $position): string => $service->start($actor, $address, $position, [
-            'owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false, 'authorized' => true,
+            'owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false,
         ], null);
         $verifyInSlot = function (string $position, ?string $run = null) use ($service, $schedule, $identity, $actor): string {
             $run ??= $schedule($identity['address'], $position);
@@ -75,12 +75,11 @@ class BenchTestTest extends TestCase
 
         $component = Livewire::actingAs($actor)->test(Observation::class)
             ->set('address', $address)->set('slot', $slot)
-            ->assertSee('authorize the test')->call('start')->assertHasErrors('authorized')
+            ->assertDontSee('authorize the test')
+            ->call('recall')->assertHasNoErrors()->assertSet('identityPreview.mac', $identity['mac'])
             ->call('selectDiscovered', $address, (string) Str::ulid())->assertHasErrors('address')
             ->assertSet('discoverySelection', null)
-            ->call('selectDiscovered', $address, $scan)->set('slot', $otherSlot)
-            ->assertSee('authorize the test')->call('start')->assertHasErrors('authorized')
-            ->set('slot', $slot)->assertSee('authorize the test')->call('start')->assertHasErrors('authorized');
+            ->call('selectDiscovered', $address, $scan)->assertDontSee('authorize the test');
         $this->get('/settings/slots')->assertOk()->assertSee('Confirm '.$identity['mac']);
         $this->post('/settings/slots', [
             'settings_revision' => '0', 'expected_site' => $site, 'slot_placements' => [$slot => $prior],
@@ -98,7 +97,6 @@ class BenchTestTest extends TestCase
             'settings_revision' => '1', 'expected_site' => $site, 'slot_placements' => [$slot => 'clear'],
         ])->assertRedirect('/settings/slots');
         Cache::put($cacheKey(2), $scanResult);
-        $component->call('start')->assertHasErrors('authorized');
         $this->post('/settings/slots', [
             'settings_revision' => '2', 'expected_site' => $site, 'slot_placements' => [$slot => $prior],
         ])->assertRedirect('/settings/slots');
@@ -128,8 +126,6 @@ class BenchTestTest extends TestCase
         $readback = $identity;
         $returned = $verifyInSlot($slot);
         self::assertSame($identity['mac'], $this->runRow($returned)->mac);
-        $component->call('selectDiscovered', $address, $rescan)
-            ->assertSee('authorize the test')->call('start')->assertHasErrors('authorized');
 
         $verifyInSlot($otherSlot);
         $this->from('/settings/slots')->post('/settings/slots', [
@@ -187,15 +183,15 @@ class BenchTestTest extends TestCase
 
         $otherSlot = app(Benches::class)->createSlot($actor, $site, 'Position 2');
         Livewire::actingAs($actor)->test(Observation::class)
-            ->set('address', '192.168.20.10')->set('slot', $slot)->set('authorized', true)
+            ->set('address', '192.168.20.10')->set('slot', $slot)
             ->call('start')->assertHasNoErrors()
-            ->set('address', '192.168.20.11')->set('slot', $otherSlot)->set('authorized', true)
+            ->set('address', '192.168.20.11')->set('slot', $otherSlot)
             ->set('keepMining', 'stop')->call('start')->assertHasNoErrors()->assertSet('keepMining', 'stop');
         $oldTab = Livewire::actingAs($actor)->test(Observation::class)->assertSet('keepMining', 'stop');
         $newSite = app(Benches::class)->createSite($actor, 'Second site', 'UTC');
         $newSlot = app(Benches::class)->createSlot($actor, $newSite, 'Position 1');
         DB::table('appliance_control')->where('id', 1)->update(['bench_site_id' => $newSite]);
-        $oldTab->set('address', '192.168.20.12')->set('slot', $newSlot)->set('authorized', true)
+        $oldTab->set('address', '192.168.20.12')->set('slot', $newSlot)
             ->call('start')->assertHasErrors('slot');
         Livewire::actingAs($actor)->test(Observation::class)->assertSet('keepMining', 'site');
         self::assertSame(2, DB::table('observation_runs')->count());
@@ -228,7 +224,7 @@ class BenchTestTest extends TestCase
             return Http::response(['data' => $data, 'error' => null, 'events' => []]);
         }]);
         $service = app(BenchTests::class);
-        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => false, 'authorized' => true];
+        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => false];
         $run = $service->start($actor, '192.168.20.10', $slot, $input, null);
         $service->advance($run);
         $this->travel(14)->seconds();
@@ -329,7 +325,7 @@ class BenchTestTest extends TestCase
             ->push(['data' => ['identity' => array_replace($this->identity(), ['mac' => '02:d8:47:2b:0a:aa'])]])
             ->push(['data' => ['identity' => array_replace($this->identity(), ['supported' => false, 'brand' => 'other-vnish-build'])]])]);
         $service = app(BenchTests::class);
-        $input = ['owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false, 'authorized' => true];
+        $input = ['owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false];
         $run = $service->start($actor, $address, $slot, $input, null);
         $service->advance($run);
         $this->travel(15)->seconds();
@@ -353,7 +349,7 @@ class BenchTestTest extends TestCase
         Http::fake(['http://observation-agent:8082/v1/bench' => Http::response(['data' => null, 'error' => 'auth_failed'], 422)]);
         $service = app(BenchTests::class);
         $run = $service->start($actor, '192.168.20.10', $slot, [
-            'owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false, 'authorized' => true,
+            'owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false,
         ], null);
         $service->advance($run);
         $row = $this->runRow($run);
@@ -382,7 +378,7 @@ class BenchTestTest extends TestCase
             ->push(['data' => ['identity' => $stock]])]);
         $service = app(BenchTests::class);
         $run = $service->start($actor, '192.168.20.10', $slot, [
-            'owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false, 'authorized' => true,
+            'owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false,
         ], null);
         $service->advance($run);
         $this->travel(15)->seconds();
@@ -420,7 +416,7 @@ class BenchTestTest extends TestCase
         Livewire::test(Observation::class)
             ->assertSeeInOrder(['Discovery scans without credentials', 'at this address identified '.$label, strtoupper($stock['mac']), 'Start a test'])
             ->assertDontSee('Use '.$address)
-            ->call('selectDiscovered', $address, $scan)->assertHasErrors('address')->assertSet('authorized', false);
+            ->call('selectDiscovered', $address, $scan)->assertHasErrors('address')->assertSet('address', '')->assertSet('discoverySelection', null);
 
         $newMac = '00:00:5e:00:53:ab';
         $at = now()->addMinutes(22);
@@ -448,7 +444,7 @@ class BenchTestTest extends TestCase
             ->push(['error' => 'miner_unavailable'], 422)
             ->push(['data' => ['sample' => $this->sample(90, 0, true)]])]);
         $run = $service->start($actor, '192.168.20.10', $slot,
-            ['owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false, 'authorized' => true], null);
+            ['owner' => '', 'rating' => '', 'minutes' => 30, 'keep_running' => false], null);
         $service->advance($run);
         $this->travel(15)->seconds();
         $service->advance($run);
