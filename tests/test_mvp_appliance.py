@@ -476,6 +476,17 @@ esac
         self.assertIn('/var/lib/testbench/instance/bench-config:/run/testbench-bench:ro',
                       compose['services']['observation-agent']['volumes'])
 
+    def test_printer_discovery_requires_avahi_and_dynamic_user_resolution(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for dependency in ('usr/bin/avahi-browse', 'usr/lib/x86_64-linux-gnu/libnss_systemd.so.2'):
+                with self.assertRaisesRegex(ValueError, re.escape(dependency)):
+                    mvp.require_printer_discovery(root)
+                path = root / dependency
+                path.parent.mkdir(parents=True)
+                path.touch()
+            mvp.require_printer_discovery(root)
+
     def test_install_printer_bridge_writes_cups_config_and_enables_units(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
