@@ -123,6 +123,32 @@ class VnishBenchTest extends TestCase
         $agent->execute(['operation' => 'prepared', 'misc_digest' => $sensors['misc_digest']] + $command, 'offline-test');
     }
 
+    #[TestWith([null, 'x'])]
+    #[TestWith(['pool:delivery', 'offline-test-only'])]
+    public function test_saved_profile_verification_rejects_a_password_only_mismatch(?string $reference, string $expected): void
+    {
+        $this->networkEnvironment['VNISH_POOL_SECRETS'] = getenv('VNISH_POOL_SECRETS');
+        putenv('VNISH_POOL_SECRETS={"pool:delivery":"offline-test-only"}');
+        $info = $this->info();
+        $model = $this->model();
+        $identity = VnishReadback::identity('192.168.20.10', $info, $model);
+        $pools = array_map(fn ($i) => ['url' => 'pool'.$i.'.example.invalid:3333', 'user' => 'delivery.02d8472b0ade'], [1, 2, 3]);
+        $saved = array_map(fn ($pool) => $pool + ['pass' => $expected], $pools);
+        $agent = new VnishBench(static fn () => null, static function ($endpoint) use ($info, $model, &$saved) {
+            return match ($endpoint) {
+                'info' => $info, 'model' => $model, 'unlock' => ['token' => 'test-auth-token'], 'settings' => ['miner' => ['pools' => $saved]],
+            };
+        });
+        $command = ['operation' => 'verify_pools', 'identity' => $identity, 'address' => '192.168.20.10',
+            'deadline_ms' => (int) floor(microtime(true) * 1000) + 20000, 'slot' => '01M6Z5DYG3X031Q1FRGV08N2V2',
+            'mac_fence' => 1, 'slot_fence' => 1, 'actor' => 1,
+            'pools' => array_map(fn ($pool) => $pool + ['secret_reference' => $reference], $pools)];
+        self::assertTrue($agent->execute($command, 'offline-test')['verified']);
+        $saved[1]['pass'] = 'stale';
+        $this->expectExceptionMessage('pool_readback_mismatch');
+        $agent->execute($command, 'offline-test');
+    }
+
     public function test_original_pool_snapshot_is_opaque_and_bound_to_the_run(): void
     {
         $info = $this->info();

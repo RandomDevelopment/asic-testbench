@@ -53,7 +53,7 @@ final class VnishBench
 
         $snapshot = $command['pool_snapshot'] ?? null;
         $pools = $snapshot === null
-            ? $this->pools($command['pools'] ?? [], $identity['mac'], in_array($operation, ['pools', 'prepared'], true))
+            ? $this->pools($command['pools'] ?? [], $identity['mac'], in_array($operation, ['pools', 'prepared', 'verify_pools'], true))
             : $this->openPoolSnapshot($snapshot, $identity);
         $unlock = function () use ($address, $deadline, $password): string {
             if ($password === '') {
@@ -119,15 +119,16 @@ final class VnishBench
 
             return $this->request($address, $deadline, $endpoint, $body, $token, true);
         };
-        $verifyPools = function (array $saved) use ($pools, $snapshot): void {
-            if (! array_is_list($saved) || count($saved) !== 3) {
+        $verifyPasswords = $snapshot !== null || $operation === 'verify_pools';
+        $verifyPools = function (array $saved) use ($pools, $verifyPasswords): void {
+            if (count($pools) !== 3 || ! array_is_list($saved) || count($saved) !== 3) {
                 throw new RuntimeException('pool_readback_mismatch');
             }
             foreach ($pools as $i => $pool) {
                 $matchesUrl = $pool['url'] === '' ? ($saved[$i]['url'] ?? null) === ''
                     : VnishReadback::poolUrl($saved[$i]['url'] ?? null) === VnishReadback::poolUrl($pool['url']);
                 if (! $matchesUrl ||
-                    ($saved[$i]['user'] ?? null) !== $pool['user'] || ($snapshot !== null && ($saved[$i]['pass'] ?? null) !== $pool['pass'])) {
+                    ($saved[$i]['user'] ?? null) !== $pool['user'] || ($verifyPasswords && ($saved[$i]['pass'] ?? null) !== $pool['pass'])) {
                     throw new RuntimeException('pool_readback_mismatch');
                 }
             }
