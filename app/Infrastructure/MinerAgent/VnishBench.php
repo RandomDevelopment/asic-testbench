@@ -12,7 +12,8 @@ final class VnishBench
 {
     private const WRITES = ['pools', 'sensors', 'restart', 'reboot', 'resume', 'pause'];
 
-    public function __construct(private Closure $log, private ?Closure $transport = null, private ?AsicRsClient $asicRs = null) {}
+    public function __construct(private Closure $log, private ?Closure $transport = null, private ?AsicRsClient $asicRs = null,
+        private ?string $runId = null, private ?string $snapshotKey = null) {}
 
     /** @param array<string,mixed> $command
      * @return array<string,mixed>
@@ -25,7 +26,7 @@ final class VnishBench
         $wallClock = (int) floor(microtime(true) * 1000);
         if (! is_string($address) || filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false ||
             ! is_int($deadline) || $deadline <= $wallClock || $deadline > $wallClock + 30000 ||
-            ! in_array($operation, ['identify', 'sample', 'prepared', ...self::WRITES], true)) {
+            ! in_array($operation, ['identify', 'sample', 'prepared', 'capture_pools', 'verify_pools', ...self::WRITES], true)) {
             throw new RuntimeException('invalid_command');
         }
         $deadline = self::clock() + ($deadline - $wallClock);
@@ -50,7 +51,10 @@ final class VnishBench
             throw new RuntimeException('identity_changed');
         }
 
-        $pools = $this->pools($command['pools'] ?? [], $identity['mac'], $operation === 'pools' || $operation === 'prepared');
+        $snapshot = $command['pool_snapshot'] ?? null;
+        $pools = $snapshot === null
+            ? $this->pools($command['pools'] ?? [], $identity['mac'], in_array($operation, ['pools', 'prepared'], true))
+            : $this->openPoolSnapshot($snapshot, $identity);
         $unlock = function () use ($address, $deadline, $password): string {
             if ($password === '') {
                 throw new RuntimeException('agent_unconfigured');
@@ -115,17 +119,32 @@ final class VnishBench
 
             return $this->request($address, $deadline, $endpoint, $body, $token, true);
         };
-        $verifyPools = function (array $saved) use ($pools): void {
+        $verifyPools = function (array $saved) use ($pools, $snapshot): void {
             if (! array_is_list($saved) || count($saved) !== 3) {
                 throw new RuntimeException('pool_readback_mismatch');
             }
             foreach ($pools as $i => $pool) {
-                if (VnishReadback::poolUrl($saved[$i]['url'] ?? null) !== VnishReadback::poolUrl($pool['url']) ||
-                    ($saved[$i]['user'] ?? null) !== $pool['user']) {
+                $matchesUrl = $pool['url'] === '' ? ($saved[$i]['url'] ?? null) === ''
+                    : VnishReadback::poolUrl($saved[$i]['url'] ?? null) === VnishReadback::poolUrl($pool['url']);
+                if (! $matchesUrl ||
+                    ($saved[$i]['user'] ?? null) !== $pool['user'] || ($snapshot !== null && ($saved[$i]['pass'] ?? null) !== $pool['pass'])) {
                     throw new RuntimeException('pool_readback_mismatch');
                 }
             }
         };
+
+        if ($operation === 'capture_pools') {
+            $original = $settings()['miner']['pools'] ?? null;
+            $requireSame();
+
+            return ['snapshot' => $this->sealPoolSnapshot($original, $identity)];
+        }
+        if ($operation === 'verify_pools') {
+            $verifyPools($settings()['miner']['pools'] ?? []);
+            $requireSame();
+
+            return ['verified' => true];
+        }
 
         if ($operation === 'pools') {
             if (count($pools) !== 3) {
@@ -153,17 +172,21 @@ final class VnishBench
                 throw new RuntimeException('sensor_setting_unavailable');
             }
             $old = $misc['ignore_broken_sensors'];
-            $misc['ignore_broken_sensors'] = true;
+            $desired = $command['ignore_broken_sensors'] ?? true;
+            if (! is_bool($desired)) {
+                throw new RuntimeException('invalid_command');
+            }
+            $misc['ignore_broken_sensors'] = $desired;
             $digest = hash('sha256', CanonicalJson::encode($misc));
             if ($operation === 'prepared') {
-                if (! $old || $digest !== ($command['misc_digest'] ?? null)) {
+                if ($old !== $desired || $digest !== ($command['misc_digest'] ?? null)) {
                     throw new RuntimeException('sensor_readback_mismatch');
                 }
                 $requireSame();
 
                 return ['apply' => null, 'misc_digest' => $digest];
             }
-            if ($old) {
+            if ($old === $desired) {
                 $requireSame();
 
                 return ['apply' => null, 'misc_digest' => $digest];
@@ -279,6 +302,58 @@ final class VnishBench
         }
 
         return $pools;
+    }
+
+    /** @param array<string,mixed> $identity */
+    private function sealPoolSnapshot(mixed $original, array $identity): string
+    {
+        if (! is_array($original) || ! array_is_list($original) || count($original) !== 3 || $this->snapshotKey === null || $this->runId === null) {
+            throw new RuntimeException('pool_snapshot_unavailable');
+        }
+        $pools = [];
+        foreach ($original as $pool) {
+            $url = $pool['url'] ?? null;
+            $user = $pool['user'] ?? null;
+            $pass = $pool['pass'] ?? null;
+            // Empty slots round-trip. Masked or unreadable credentials cannot be restored.
+            if ($url === '' && $user === '' && $pass === '') {
+                $pools[] = ['url' => '', 'user' => '', 'pass' => ''];
+
+                continue;
+            }
+            if (VnishReadback::poolUrl($url) === null || strlen($url) > 300 || ! is_string($user) || ! preg_match('/^[^\x00-\x20\x7f*]{1,128}$/D', $user)
+                || ! is_string($pass) || strlen($pass) > 255 || preg_match('/^\*+$/D', $pass)) {
+                throw new RuntimeException('pool_snapshot_unavailable');
+            }
+            $pools[] = ['url' => $url, 'user' => $user, 'pass' => $pass];
+        }
+        $nonce = random_bytes(12);
+        $tag = '';
+        $sealed = openssl_encrypt(CanonicalJson::encode($pools), 'aes-256-gcm', $this->snapshotKey, OPENSSL_RAW_DATA,
+            $nonce, $tag, CanonicalJson::encode([$this->runId, $identity]));
+        if ($sealed === false) {
+            throw new RuntimeException('pool_snapshot_unavailable');
+        }
+
+        return base64_encode($nonce.$tag.$sealed);
+    }
+
+    /** @param array<string,mixed> $identity
+     * @return list<array{url:string,user:string,pass:string}>
+     */
+    private function openPoolSnapshot(mixed $snapshot, array $identity): array
+    {
+        $sealed = is_string($snapshot) ? base64_decode($snapshot, true) : false;
+        if ($sealed === false || strlen($sealed) <= 28 || $this->snapshotKey === null || $this->runId === null) {
+            throw new RuntimeException('pool_snapshot_unavailable');
+        }
+        $opened = openssl_decrypt(substr($sealed, 28), 'aes-256-gcm', $this->snapshotKey, OPENSSL_RAW_DATA,
+            substr($sealed, 0, 12), substr($sealed, 12, 16), CanonicalJson::encode([$this->runId, $identity]));
+        if ($opened === false) {
+            throw new RuntimeException('pool_snapshot_unavailable');
+        }
+
+        return CanonicalJson::decode($opened);
     }
 
     /** @param array<string,mixed> $response */

@@ -91,12 +91,7 @@ final class BenchDiscovery
             return null;
         }
 
-        $miner = $scan['miners'][$address];
-        if (! isset($miner['mac']) && ! isset($miner['serial'])) {
-            return null;
-        }
-
-        return $miner + ['run' => $scan['run']];
+        return $scan['miners'][$address] + ['run' => $scan['run']];
     }
 
     /** @param array{address:string,mac:?string,serial:?string}|null $selection

@@ -114,10 +114,50 @@ class VnishBenchTest extends TestCase
         self::assertTrue($settings['misc']['ignore_broken_sensors']);
         self::assertNull($agent->execute(['operation' => 'prepared', 'misc_digest' => $sensors['misc_digest']] + $command, 'offline-test')['apply']);
         self::assertSame([['pools'], ['misc']], $writes);
+        $strict = $agent->execute(['operation' => 'sensors', 'ignore_broken_sensors' => false] + $command, 'offline-test');
+        self::assertFalse($settings['misc']['ignore_broken_sensors']);
+        self::assertNull($agent->execute(['operation' => 'prepared', 'ignore_broken_sensors' => false, 'misc_digest' => $strict['misc_digest']] + $command, 'offline-test')['apply']);
 
         $settings['pools'][1]['user'] = 'stale-worker';
         $this->expectExceptionMessage('pool_readback_mismatch');
         $agent->execute(['operation' => 'prepared', 'misc_digest' => $sensors['misc_digest']] + $command, 'offline-test');
+    }
+
+    public function test_original_pool_snapshot_is_opaque_and_bound_to_the_run(): void
+    {
+        $info = $this->info();
+        $model = $this->model();
+        $address = '192.168.20.10';
+        $identity = VnishReadback::identity($address, $info, $model);
+        $command = ['identity' => $identity, 'address' => $address, 'deadline_ms' => (int) floor(microtime(true) * 1000) + 20000,
+            'slot' => '01M6Z5DYG3X031Q1FRGV08N2V2', 'mac_fence' => 1, 'slot_fence' => 1, 'actor' => 1];
+        $original = [
+            ['url' => 'original.example.invalid:3333', 'user' => 'original.worker', 'pass' => 'offline-test-only'],
+            ['url' => '', 'user' => '', 'pass' => ''],
+            ['url' => '', 'user' => '', 'pass' => ''],
+        ];
+        $saved = $original;
+        $transport = static function ($endpoint, $body) use (&$saved, $info, $model) {
+            if ($endpoint === 'settings' && $body !== null) {
+                $saved = $body['miner']['pools'];
+
+                return ['restart_required' => false, 'reboot_required' => false];
+            }
+
+            return match ($endpoint) {
+                'info' => $info, 'model' => $model, 'unlock' => ['token' => 'test-auth-token'], 'settings' => ['miner' => ['pools' => $saved]],
+            };
+        };
+        $agent = fn (string $run) => new VnishBench(static fn () => null, $transport, runId: $run, snapshotKey: str_repeat('k', 32));
+        $snapshot = $agent('run-1')->execute(['operation' => 'capture_pools'] + $command, 'offline-test')['snapshot'];
+        self::assertStringNotContainsString($original[0]['pass'], base64_decode($snapshot, true));
+        $saved[0]['user'] = 'bench.worker';
+        $restore = ['operation' => 'pools', 'pool_snapshot' => $snapshot] + $command;
+        $agent('run-1')->execute($restore, 'offline-test');
+        self::assertEquals($original[0], array_intersect_key($saved[0], $original[0]));
+        self::assertEquals($original[1], array_intersect_key($saved[1], $original[1]));
+        $this->expectExceptionMessage('pool_snapshot_unavailable');
+        $agent('run-2')->execute($restore, 'offline-test');
     }
 
     public function test_pool_verification_sample_unlocks_summary_when_unauthenticated_users_are_masked(): void

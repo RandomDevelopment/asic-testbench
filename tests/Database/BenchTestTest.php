@@ -203,6 +203,10 @@ class BenchTestTest extends TestCase
     public function test_full_interval_remembers_early_underperformance_and_waits_for_stopped_readback(): void
     {
         [$actor, $slot] = $this->setupBench();
+        $configuration = config('profiles.defaults');
+        $configuration['pools'] = array_map(fn ($port) => ['url' => 'stratum+tcp://delivery.example.invalid:'.$port, 'worker_template' => 'delivery.{{miner}}'], [3333, 3334, 3335]);
+        $profile = app(Profiles::class)->create($actor, 'Delivery', $configuration);
+        $version = DB::table('profile_versions')->where('profile_id', $profile)->value('id');
         $operations = [];
         $measuring = false;
         $stopped = false;
@@ -214,9 +218,16 @@ class BenchTestTest extends TestCase
             $operation = $input['operation'];
             $operations[] = $operation;
             $age = now()->timestamp - $begin;
+            if (in_array($operation, ['sensors', 'prepared'], true)) {
+                self::assertFalse($input['ignore_broken_sensors']);
+            }
+            if ($operation === 'verify_pools') {
+                self::assertSame('stratum+tcp://delivery.example.invalid:3333', $input['pools'][0]['url']);
+            }
             $data = match ($operation) {
                 'identify' => ['identity' => $this->identity()],
                 'pools', 'sensors', 'prepared' => ['apply' => null, 'misc_digest' => hash('sha256', 'test')],
+                'verify_pools' => ['verified' => true],
                 'resume' => ['already' => false],
                 'pause', 'sample' => ['sample' => $this->sample($age, $measuring && $below ? 160 : 200, $stopped)],
             };
@@ -224,7 +235,7 @@ class BenchTestTest extends TestCase
             return Http::response(['data' => $data, 'error' => null, 'events' => []]);
         }]);
         $service = app(BenchTests::class);
-        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => false];
+        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => false, 'poolOutcome' => $version, 'ignore_broken_sensors' => false];
         $run = $service->start($actor, '192.168.20.10', $slot, $input, null);
         $service->advance($run);
         $this->travel(14)->seconds();
@@ -260,6 +271,10 @@ class BenchTestTest extends TestCase
             $this->travel(10)->seconds();
             $service->advance($run);
         }
+        self::assertSame('closeout_pools', $this->runRow($run)->stage);
+        $service->advance($run);
+        self::assertSame('closeout_verify', $this->runRow($run)->stage);
+        $service->advance($run);
         self::assertSame('pause', $this->runRow($run)->stage);
         self::assertNull($this->runRow($run)->report);
         $service->advance($run);
@@ -342,6 +357,34 @@ class BenchTestTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_restore_refuses_to_replace_pools_when_snapshot_is_unavailable(): void
+    {
+        [$actor, $slot] = $this->setupBench();
+        Http::preventStrayRequests();
+        Http::fake(['http://observation-agent:8082/v1/bench' => Http::sequence()
+            ->push(['data' => ['identity' => $this->identity()]])
+            ->push(['data' => ['identity' => $this->identity()]])
+            ->push(['data' => null, 'error' => 'pool_snapshot_unavailable'], 422)]);
+        $service = app(BenchTests::class);
+        $run = $service->start($actor, '192.168.20.10', $slot, [
+            'owner' => 'Recent Owner', 'rating' => '188', 'minutes' => 30, 'keep_running' => true, 'poolOutcome' => 'restore',
+        ], null);
+        $service->advance($run);
+        $this->travel(15)->seconds();
+        $service->advance($run);
+        self::assertSame('capture_pools', $this->runRow($run)->stage);
+        $service->advance($run);
+        $row = $this->runRow($run);
+        $progress = CanonicalJson::decode($row->bench_progress);
+        self::assertSame('complete', $row->state);
+        self::assertSame('no_effect', $progress['safety']);
+        self::assertSame('pool_snapshot_unavailable', $progress['error_code']);
+        Http::assertSentCount(3);
+
+        $this->actingAs($actor)->get('/bench')->assertOk()->assertSeeHtml('<option value="Recent Owner"></option>')
+            ->assertSee('Restore pre-test pools')->assertSee('Saved pool configurations');
+    }
+
     public function test_auth_failure_blocks_the_run_and_explains_what_to_check_on_bench(): void
     {
         [$actor, $slot] = $this->setupBench();
@@ -416,7 +459,8 @@ class BenchTestTest extends TestCase
         Livewire::test(Observation::class)
             ->assertSeeInOrder(['Discovery scans without credentials', 'at this address identified '.$label, strtoupper($stock['mac']), 'Start a test'])
             ->assertDontSee('Use '.$address)
-            ->call('selectDiscovered', $address, $scan)->assertHasErrors('address')->assertSet('address', '')->assertSet('discoverySelection', null);
+            ->assertSee(route('bench.miner', ['mac' => $stock['mac']]), false)
+            ->call('selectDiscovered', $address, $scan)->assertHasNoErrors()->assertSet('address', $address)->assertSet('discoverySelection', null);
 
         $newMac = '00:00:5e:00:53:ab';
         $at = now()->addMinutes(22);
@@ -429,6 +473,10 @@ class BenchTestTest extends TestCase
             ->assertSeeInOrder(['at this address identified unknown model', strtoupper($newMac), 'Start a test'])
             ->assertDontSee('at this address identified '.$label)->assertDontSee('Use '.$address);
         Http::assertSentCount(3);
+        $this->get('/bench')->assertOk()->assertSee(route('bench.miner', ['mac' => $newMac]), false);
+        $this->get(route('bench.miner', ['mac' => strtoupper($stock['mac'])]))->assertOk()
+            ->assertSee('Miner history · '.strtoupper($stock['mac']))->assertSee($run)->assertDontSee('Start a test');
+        $this->get(route('bench.miner', ['mac' => '00:00:5e:00:53:ab']))->assertOk()->assertDontSee($run);
     }
 
     public function test_interrupted_pool_intent_requires_independent_pause_and_missing_metadata_refuses_print(): void

@@ -1,6 +1,9 @@
 <div wire:poll.3s>
-    <h2>Bench</h2>
+    <h2>{{ $historyMac === null ? 'Bench' : 'Miner history · '.strtoupper($historyMac) }}</h2>
     <x-feedback />
+    @if($historyMac !== null)
+        <p><a href="{{ route('bench') }}">Back to Bench</a></p>
+    @else
     @if($site)
         <p>{{ $site->name }} · {{ $site->timezone }}</p>
     @endif
@@ -34,22 +37,24 @@
                                 <li wire:key="discovered-{{ $miner['address'] }}">
                                     @if(($miner['auth_required'] ?? false) && $miner['reachable'])
                                         <strong>{{ $miner['address'] }} · {{ $miner['firmware'] }}</strong> · Reachable<br>
-                                        Discovery scans without credentials. Enter the address manually to identify the miner with Start.
+                                        Discovery scans without credentials. Select the address below to identify the miner with Start.
                                         @php($previous = $previousIdentities[$miner['address']] ?? null)
                                         @if(isset($previous->unit['mac']))
                                             <br>The run that started at {{ $previous->started_at }} UTC at this address identified {{ \App\Domain\BenchTimeline::detected($previous->unit) }}.
-                                            MAC {{ strtoupper($previous->unit['mac']) }}. Verify the current miner before starting.
+                                            MAC <a href="{{ route('bench.miner', ['mac' => strtolower($previous->unit['mac'])]) }}">{{ strtoupper($previous->unit['mac']) }}</a>. Verify the current miner before starting.
                                         @endif
                                     @else
                                         <strong>{{ $miner['model'] }}</strong> · {{ $miner['firmware'] }} {{ $miner['version'] }}<br>
-                                        {{ $miner['address'] }} · MAC {{ $miner['mac'] ?? 'Unavailable' }} · Hostname {{ $miner['hostname'] ?? 'Unavailable' }}<br>
+                                        {{ $miner['address'] }} · MAC
+                                        @if($mac = \App\Infrastructure\MinerAgent\VnishReadback::mac($miner['mac'] ?? null))
+                                            <a href="{{ route('bench.miner', ['mac' => $mac]) }}">{{ strtoupper($mac) }}</a>
+                                        @else
+                                            Unavailable
+                                        @endif
+                                        · Hostname {{ $miner['hostname'] ?? 'Unavailable' }}<br>
                                         @if($miner['reachable'])
                                             Reachable
-                                            @if(isset($miner['mac']) || isset($miner['serial']))
-                                                · <button type="button" wire:click="selectDiscovered('{{ $miner['address'] }}', '{{ $discoveryScan['run'] }}')" wire:loading.attr="disabled">Use {{ $miner['address'] }}</button>
-                                            @else
-                                                · Identity unavailable. Enter the address manually.
-                                            @endif
+                                            @unless(isset($miner['mac']) || isset($miner['serial'])) · Identity unavailable until Bench authenticates.@endunless
                                         @else
                                             Unreachable at last scan
                                         @endif
@@ -64,7 +69,7 @@
     </section>
 
     <h3>Start a test</h3>
-    <p>Bench identifies the miner first. On an Antminer S21, S19 Pro, or S19j Pro running MegaMiner VNish, it replaces the pools, runs the test, and verifies that mining has stopped.</p>
+    <p>Timed tests require an Antminer S21, S19 Pro, or S19j Pro running MegaMiner VNish. Bench verifies the installed firmware and applies the bench pools and supported sensor settings before warm-up.</p>
     @unless($benchEnabled)
         <p role="status">Live bench controls are unavailable. @can('administrative-configuration')<a href="{{ route('operator-settings', ['step' => 'network']) }}">Network settings</a>.@endcan</p>
     @endunless
@@ -72,6 +77,18 @@
         <p>Configure a physical bench slot before starting a test.</p>
     @endif
     <form wire:submit="start">
+        @php($reachable = ($discoveryScan['deadline'] ?? null) === null ? array_filter($discoveryScan['miners'] ?? [], fn ($miner) => $miner['reachable']) : [])
+        @if($reachable !== [])
+            <p wire:key="scan-picker-{{ $discoveryScan['run'] }}">
+                <label for="bench-discovered-miner">Discovered miner</label>
+                <select id="bench-discovered-miner" wire:change="selectDiscovered($event.target.value, '{{ $discoveryScan['run'] }}')" wire:loading.attr="disabled" wire:target="selectDiscovered">
+                    <option value="" disabled @selected(! isset($reachable[$address]))>Choose a miner</option>
+                    @foreach($reachable as $miner)
+                        <option value="{{ $miner['address'] }}" @selected($address === $miner['address'])>{{ $miner['address'] }} · {{ $miner['model'] }}</option>
+                    @endforeach
+                </select>
+            </p>
+        @endif
         <div class="bench-actions" x-on:keydown.enter="if ($event.target.matches('input')) $event.preventDefault()">
             <div>
                 <label for="observation-address">Exact miner IPv4 address</label>
@@ -91,24 +108,53 @@
             </div>
             <div>
                 <label for="bench-rating">Sticker TH/s</label>
-                <input id="bench-rating" wire:model="rating" type="number" min="0.01" max="10000" step="0.01">
+                <input id="bench-rating" wire:model="rating" type="number" min="0.01" max="10000" step="0.01" list="bench-sticker-ratings">
+                <datalist id="bench-sticker-ratings">
+                    @foreach([188, 200] as $ths)<option value="{{ $ths }}" label="Antminer S21"></option>@endforeach
+                    @foreach([105, 110] as $ths)<option value="{{ $ths }}" label="Antminer S19 Pro"></option>@endforeach
+                    @foreach([84, 88, 92, 96, 100, 104] as $ths)<option value="{{ $ths }}" label="Antminer S19j Pro"></option>@endforeach
+                </datalist>
             </div>
             <div>
                 <label for="bench-owner">Owner</label>
-                <input id="bench-owner" wire:model="owner" maxlength="80">
+                <input id="bench-owner" wire:model="owner" maxlength="80" list="bench-recent-owners">
+                <datalist id="bench-recent-owners">
+                    @foreach($recentOwners as $recentOwner)<option value="{{ $recentOwner }}"></option>@endforeach
+                </datalist>
             </div>
         </div>
         @if($printer && (! ($identityPreview['serial'] ?? $discoveredSerial) || $rating === '' || $owner === ''))
             <p>Printing requires the miner serial, sticker TH/s, and owner.</p>
         @endif
-        <p>
-            <label for="bench-keep-mining">After a completed test</label>
+        <fieldset>
+            <legend>Before the test</legend>
+            <label for="bench-sensor-setting">Ignore broken sensors</label>
+            <select id="bench-sensor-setting" wire:model="sensorSetting">
+                <option value="default">Bench default</option>
+                <option value="on">Enable</option>
+                <option value="off">Disable</option>
+            </select>
+            <p>Available on MegaMiner VNish 1.3.3 and 1.3.6. Install MegaMiner VNish before using Bench.</p>
+        </fieldset>
+        <fieldset>
+            <legend>After a completed test</legend>
+            <label for="bench-pool-outcome">Pools</label>
+            <select id="bench-pool-outcome" wire:model="poolOutcome">
+                <option value="keep">Keep bench pools</option>
+                <option value="restore">Restore pre-test pools</option>
+                @if($poolProfiles->isNotEmpty())
+                    <optgroup label="Saved pool configurations">
+                        @foreach($poolProfiles as $profile)<option value="{{ $profile->id }}">{{ $profile->name }} v{{ $profile->version }}</option>@endforeach
+                    </optgroup>
+                @endif
+            </select>
+            <label for="bench-keep-mining">Mining</label>
             <select id="bench-keep-mining" wire:model="keepMining">
                 <option value="site">Site default ({{ ($site->keep_mining_default ?? false) ? 'keep mining' : 'stop mining' }})</option>
                 <option value="stop">Stop mining</option>
                 <option value="keep">Keep mining</option>
             </select>
-        </p>
+        </fieldset>
         <button type="submit" wire:loading.attr="disabled" wire:target="start,recall,address,selectDiscovered" @disabled(! $benchEnabled || $benchSlots->isEmpty())>Start</button>
         <button type="button" wire:click="recall" wire:loading.attr="disabled" wire:target="start,recall,address,selectDiscovered" @disabled(! $benchEnabled)>Read saved details</button>
         <span wire:loading wire:target="start,recall" role="status">Checking miner…</span>
@@ -118,6 +164,7 @@
             <p>Serial {{ $discoveredSerial }}.</p>
         @endif
     </form>
+    @endif
 
     <h3>Runs and reports</h3>
     @if($printer && $printerAvailable)
@@ -167,9 +214,16 @@
                 @endif
                 @if($run->unit !== null)
                     <p>Detected {{ \App\Domain\BenchTimeline::detected($run->unit) }}.
-                        @if(isset($run->unit['mac'])) MAC {{ strtoupper($run->unit['mac']) }}.@endif
+                        @if($run->history_mac !== null)
+                            MAC @if($historyMac === null)<a href="{{ route('bench.miner', ['mac' => $run->history_mac]) }}">{{ strtoupper($run->history_mac) }}</a>@else{{ strtoupper($run->history_mac) }}@endif.
+                        @endif
                         Serial {{ $run->unit['serial'] ?? 'unavailable' }}.
                     </p>
+                @endif
+                @if(isset($run->test['pool_closeout_error']))
+                    <p role="alert">Bench could not finish the selected pool closeout. <code>{{ $run->test['pool_closeout_error'] }}</code>. Check the miner's pool settings.</p>
+                @elseif($run->test['pool_closeout_verified'] ?? false)
+                    <p>Bench verified the selected post-test pools.</p>
                 @endif
                 @if(($run->test['safety'] ?? null) === 'verified_stopped')
                     <p>Mining stopped. Readback confirmed zero hashrate.</p>
@@ -214,4 +268,5 @@
     @empty
         <p>No runs recorded.</p>
     @endforelse
+    @if($historyMac !== null){{ $runs->links() }}@endif
 </div>

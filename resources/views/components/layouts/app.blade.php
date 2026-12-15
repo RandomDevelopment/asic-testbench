@@ -53,7 +53,7 @@
 @auth
 @unless(request()->routeIs('operator-setup', 'operator-setup.post-update'))
     <nav aria-label="Application">
-        <a href="{{ route('bench') }}" @if(request()->routeIs('bench', 'observe')) aria-current="page" @endif>Bench</a>
+        <a href="{{ route('bench') }}" @if(request()->routeIs('bench', 'bench.miner', 'observe')) aria-current="page" @endif>Bench</a>
         <a href="{{ auth()->user()->administrator ? route('operator-settings') : route('firmware-planning') }}" @if(request()->routeIs('operator-settings', 'firmware-planning', 'observation-diagnostics.*')) aria-current="page" @endif>Settings</a>
     </nav>
 @endunless
@@ -62,7 +62,7 @@
 @endunless
 @endauth
 </header>
-@unless(request()->routeIs('observe', 'bench', 'bench.replay', 'profiles', 'inventory', 'firmware-catalog', 'firmware-planning', 'administration', 'reports', 'printers', 'appliance'))<x-feedback />@endunless
+@unless(request()->routeIs('observe', 'bench', 'bench.miner', 'bench.replay', 'profiles', 'inventory', 'firmware-catalog', 'firmware-planning', 'administration', 'reports', 'printers', 'appliance'))<x-feedback />@endunless
 <main id="main">{{ $slot }}</main>
 <footer><span>Build <code title="{{ config('app.revision') }}">{{ substr(config('app.revision'), 0, 12) }}</code></span>@auth @unless(request()->routeIs('operator-setup', 'operator-setup.post-update')) @php($footerApplianceAddress = app(\App\Application\ApplianceAddress::class)->resolve(request())) @if($footerApplianceAddress['url'] !== null)<details class="appliance-device-qr"><summary>Open on another device</summary><x-appliance-address-qr :url="$footerApplianceAddress['url']" :size="160" compact /></details>@endif @endunless @endauth</footer>
 <script>

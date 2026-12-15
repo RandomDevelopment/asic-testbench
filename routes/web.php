@@ -56,6 +56,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/{step}', [OperatorSetupController::class, 'store'])->name('operator-settings.save');
     });
     Route::get('/bench', Observation::class)->middleware(OperatorBenchReady::class)->name('bench');
+    Route::get('/bench/miners/{mac}', Observation::class)->where('mac', '(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}')
+        ->middleware(OperatorBenchReady::class)->name('bench.miner');
     Route::get('/observe', Observation::class)->middleware(OperatorBenchReady::class)->name('observe');
     Route::get('/observe/diagnostics', [ObservationExportController::class, 'diagnostics'])->middleware('can:report-export')->name('observation-diagnostics.export');
     Route::get('/observe/{run}/report', [ObservationExportController::class, 'report'])->whereUlid('run')->middleware('can:report-export');
