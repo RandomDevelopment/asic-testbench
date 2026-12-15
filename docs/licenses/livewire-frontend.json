@@ -1,6 +1,6 @@
 {
   "alpine_lock_sha256": "45b3d72b5a35b00f32c0c2da9d6b5455c8b0ae8b4da4ffb2214e938cf71cbaa2",
-  "composer_reference": "95088069cfd8f648769c4b326395a38b893bf5b0",
+  "composer_reference": "d51410aeccd61d16cf00ec584ca474ceb87195a9",
   "packages": {
     "node_modules/@alpinejs/anchor": {
       "dependencies": {
@@ -153,10 +153,10 @@
     }
   },
   "source_maps": {
-    "dist/livewire.csp.esm.js.map": "54fc6758e05e110b60fedc3254e13e960acde83c6148efdc8c2df3e24ec628fc",
-    "dist/livewire.csp.min.js.map": "cc6d57afe29193338d882eac38657d9604766aec5698dfefcd070d6ea661871c",
-    "dist/livewire.esm.js.map": "af8db6631fba94852402cce7dbc5e3ec3a00d101a5dde93b1a37bb8fe9de2f98",
-    "dist/livewire.min.js.map": "ecbd6b469b80f355c89b0350227bca969e5ecfc7f4366a6f9d3b8a8f246a8e3f"
+    "dist/livewire.csp.esm.js.map": "9ad55d9fa5b763ad4c4b9d16cda5f5272210bbdb51cbe323d025064d63426aff",
+    "dist/livewire.csp.min.js.map": "6170f9e94ac63b503a21b7623519b82a4dcf7f9fac83afeab1f5685271946e7c",
+    "dist/livewire.esm.js.map": "6e67c622859d079bb6806a6a1409358b7d8082c8754754570f3796f3e1739396",
+    "dist/livewire.min.js.map": "1245f1d42d34486777e72f4e401ec1d1022255d8757c0470ade26cee9cf4d484"
   },
   "upstream_lock_sha256": "4dc03979192112b389719377f14bd031a1e42102967d9a204c29df7544405139"
 }
