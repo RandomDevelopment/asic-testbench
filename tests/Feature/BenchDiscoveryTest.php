@@ -54,7 +54,8 @@ class BenchDiscoveryTest extends TestCase
             ->assertSee('Discovery scans without credentials')->assertDontSee('Use 192.0.2.7')
             ->assertSee('Discovered miner')->assertSee('Identity unavailable until Bench authenticates.')
             ->assertSee('192.0.2.9 · Antminer S19j Pro')
-            ->call('selectDiscovered', '192.0.2.9', $scan)->assertHasNoErrors()->assertSet('address', '192.0.2.9')->assertSet('discoverySelection', null)
+            ->call('selectDiscovered', '192.0.2.9', $scan)->assertHasNoErrors()->assertSet('address', '192.0.2.9')
+            ->assertSet('discoverySelection.mac', null)->assertSeeHtml('label="Antminer S19j Pro"')->assertDontSeeHtml('label="Antminer S21"')
             ->call('selectDiscovered', '192.0.2.8', $scan)->assertSet('address', '192.0.2.8')->assertSet('discoverySelection.mac', '02:00:00:00:AB:CD')
             ->assertSet('discoveredSerial', null);
         Http::assertSent(fn (Request $request): bool => $request->data() === ['scope' => '192.0.2.0/28'] && $request->hasHeader('X-Testbench-Signature'));

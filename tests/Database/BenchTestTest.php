@@ -101,7 +101,13 @@ class BenchTestTest extends TestCase
             'settings_revision' => '2', 'expected_site' => $site, 'slot_placements' => [$slot => $prior],
         ])->assertRedirect('/settings/slots');
         $rescan = (string) Str::ulid();
+        $changed = $scanResult;
+        $changed['run'] = (string) Str::ulid();
+        $changed['miners'][$address]['serial'] = 'REPLACEMENT';
+        Cache::put($cacheKey(3), $changed);
+        $component->call('start')->assertHasErrors('address')->assertSeeHtml('disabled selected>Choose a miner');
         Cache::put($cacheKey(3), array_replace($scanResult, ['run' => $rescan]));
+        $component->call('selectDiscovered', $address, $rescan)->assertHasNoErrors();
         self::assertSame(1, DB::table('observation_runs')->count());
 
         $printer = (string) Str::ulid();
@@ -200,7 +206,11 @@ class BenchTestTest extends TestCase
         self::assertFalse(CanonicalJson::decode($contexts['192.168.20.11'])['keep_running']);
     }
 
-    public function test_full_interval_remembers_early_underperformance_and_waits_for_stopped_readback(): void
+    #[TestWith(['stop'])]
+    #[TestWith(['cancel'])]
+    #[TestWith(['failed'])]
+    #[TestWith(['restore'])]
+    public function test_full_interval_remembers_early_underperformance_and_waits_for_stopped_readback(string $closeout): void
     {
         [$actor, $slot] = $this->setupBench();
         $configuration = config('profiles.defaults');
@@ -213,7 +223,7 @@ class BenchTestTest extends TestCase
         $below = true;
         $begin = now()->timestamp;
         Http::preventStrayRequests();
-        Http::fake(['http://observation-agent:8082/v1/bench' => function (Request $request) use (&$operations, &$measuring, &$stopped, &$below, $begin) {
+        Http::fake(['http://observation-agent:8082/v1/bench' => function (Request $request) use (&$operations, &$measuring, &$stopped, &$below, $begin, $closeout) {
             $input = $request->data();
             $operation = $input['operation'];
             $operations[] = $operation;
@@ -222,20 +232,28 @@ class BenchTestTest extends TestCase
                 self::assertFalse($input['ignore_broken_sensors']);
             }
             if ($operation === 'verify_pools') {
-                self::assertSame('stratum+tcp://delivery.example.invalid:3333', $input['pools'][0]['url']);
+                if ($closeout === 'failed') {
+                    return Http::response(['error' => 'pool_readback_mismatch'], 422);
+                }
+                if ($closeout === 'restore') {
+                    self::assertSame('opaque-snapshot', $input['pool_snapshot']);
+                } else {
+                    self::assertSame('stratum+tcp://delivery.example.invalid:3333', $input['pools'][0]['url']);
+                }
             }
             $data = match ($operation) {
                 'identify' => ['identity' => $this->identity()],
                 'pools', 'sensors', 'prepared' => ['apply' => null, 'misc_digest' => hash('sha256', 'test')],
+                'capture_pools' => ['snapshot' => 'opaque-snapshot'],
                 'verify_pools' => ['verified' => true],
-                'resume' => ['already' => false],
+                'resume' => ['already' => false, 'sample' => $this->sample($age, 200, false)],
                 'pause', 'sample' => ['sample' => $this->sample($age, $measuring && $below ? 160 : 200, $stopped)],
             };
 
             return Http::response(['data' => $data, 'error' => null, 'events' => []]);
         }]);
         $service = app(BenchTests::class);
-        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => false, 'poolOutcome' => $version, 'ignore_broken_sensors' => false];
+        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => $closeout !== 'stop', 'poolOutcome' => $closeout === 'restore' ? 'restore' : $version, 'ignore_broken_sensors' => false];
         $run = $service->start($actor, '192.168.20.10', $slot, $input, null);
         $service->advance($run);
         $this->travel(14)->seconds();
@@ -243,6 +261,10 @@ class BenchTestTest extends TestCase
         self::assertSame(['identify'], $operations);
         $this->travel(1)->seconds();
         $service->advance($run);
+        if ($closeout === 'restore') {
+            self::assertSame('capture_pools', $this->runRow($run)->stage);
+            $service->advance($run);
+        }
         self::assertSame('pools', $this->runRow($run)->stage);
         foreach (['pools', 'sensors', 'prepared', 'resume'] as $step) {
             $service->advance($run);
@@ -274,7 +296,20 @@ class BenchTestTest extends TestCase
         self::assertSame('closeout_pools', $this->runRow($run)->stage);
         $service->advance($run);
         self::assertSame('closeout_verify', $this->runRow($run)->stage);
-        $service->advance($run);
+        if ($closeout === 'cancel') {
+            Livewire::test(Observation::class)->assertSee('Stop test')->call('stop', $run)->assertHasNoErrors();
+        } else {
+            $service->advance($run);
+        }
+        if ($closeout === 'restore') {
+            self::assertSame('closeout_resume', $this->runRow($run)->stage);
+            $service->advance($run);
+            $progress = CanonicalJson::decode($this->runRow($run)->bench_progress);
+            self::assertSame('left_running', $progress['safety']);
+            self::assertArrayNotHasKey('pool_snapshot', $progress);
+
+            return;
+        }
         self::assertSame('pause', $this->runRow($run)->stage);
         self::assertNull($this->runRow($run)->report);
         $service->advance($run);
@@ -286,6 +321,13 @@ class BenchTestTest extends TestCase
 
         $row = $this->runRow($run);
         self::assertSame('complete', $row->state);
+        if ($closeout !== 'stop') {
+            self::assertEquals(0, $row->print_ready);
+            self::assertSame('verified_stopped', CanonicalJson::decode($row->bench_progress)['safety']);
+            self::assertSame(1, array_count_values($operations)['resume']);
+
+            return;
+        }
         self::assertEquals(1, $row->print_ready);
         $identity = $this->identity();
         $discovered = ['mac' => strtoupper($identity['mac']), 'serial' => $identity['serial']];
@@ -460,7 +502,8 @@ class BenchTestTest extends TestCase
             ->assertSeeInOrder(['Discovery scans without credentials', 'at this address identified '.$label, strtoupper($stock['mac']), 'Start a test'])
             ->assertDontSee('Use '.$address)
             ->assertSee(route('bench.miner', ['mac' => $stock['mac']]), false)
-            ->call('selectDiscovered', $address, $scan)->assertHasNoErrors()->assertSet('address', $address)->assertSet('discoverySelection', null);
+            ->call('selectDiscovered', $address, $scan)->assertHasNoErrors()->assertSet('address', $address)
+            ->assertSet('discoverySelection', ['address' => $address, 'mac' => null, 'serial' => null]);
 
         $newMac = '00:00:5e:00:53:ab';
         $at = now()->addMinutes(22);

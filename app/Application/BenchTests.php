@@ -249,7 +249,11 @@ class BenchTests
             }
             $p = CanonicalJson::decode($run->bench_progress);
             $p['abort'] = true;
-            $this->save($run, $run->stage, $p, $run->step_token === null ? now()->toDateTimeString() : $run->due_at, $run->step_token);
+            if ($run->step_token === null && str_starts_with($run->stage, 'closeout_')) {
+                $this->cancelPoolCloseout($run, $p);
+            } else {
+                $this->save($run, $run->stage, $p, $run->step_token === null ? now()->toDateTimeString() : $run->due_at, $run->step_token);
+            }
             $this->agent->event('Abort clicked', $id, ['operator_id' => $actor->getKey()]);
         });
     }
@@ -388,6 +392,8 @@ class BenchTests
                 $this->identify($run, $p, $context, $result['identity'] ?? null, $error);
             } elseif (($p['abort'] ?? false) && ! isset($p['outcome'])) {
                 $this->terminal($run, $p, $context, 'ABORTED', 'Operator stopped the test.');
+            } elseif (($p['abort'] ?? false) && str_starts_with($run->stage, 'closeout_')) {
+                $this->cancelPoolCloseout($run, $p);
             } elseif ($error !== null) {
                 $this->failure($run, $p, $context, $error);
             } else {
@@ -800,6 +806,13 @@ class BenchTests
     }
 
     /** @param array<string,mixed> $p */
+    private function cancelPoolCloseout(stdClass $run, array $p): void
+    {
+        $p['pool_closeout_error'] = 'operator_stopped';
+        $this->beginStop($run, BenchTimeline::finish($p, 'Stopped', now()->getTimestampMs()));
+    }
+
+    /** @param array<string,mixed> $p */
     private function beginStop(stdClass $run, array $p): void
     {
         unset($p['pool_snapshot']);
@@ -848,7 +861,7 @@ class BenchTests
             $updates['report'] = CanonicalJson::encode($report);
         }
         if ($run->mac !== null) {
-            $updates['print_ready'] = $safety !== 'attention' && $context['identity']['serial'] !== null && $context['rating'] !== null &&
+            $updates['print_ready'] = $safety !== 'attention' && ! isset($p['pool_closeout_error']) && $context['identity']['serial'] !== null && $context['rating'] !== null &&
                 $context['owner'] !== null && in_array($p['outcome'], ['PASS', 'FAIL'], true);
         }
 

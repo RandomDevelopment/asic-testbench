@@ -102,9 +102,7 @@ class Observation extends Component
         $this->resetErrorBag();
         $this->address = $address;
         $this->updatedAddress();
-        if (isset($miner['mac']) || isset($miner['serial'])) {
-            $this->discoverySelection = ['address' => $address, 'mac' => $miner['mac'] ?? null, 'serial' => $miner['serial'] ?? null];
-        }
+        $this->discoverySelection = ['address' => $address, 'mac' => $miner['mac'] ?? null, 'serial' => $miner['serial'] ?? null];
         $this->discoveredSerial = $miner['serial'] ?? null;
         $this->rating = (string) (app(BenchTests::class)->discoveredRating($miner) ?? '');
         BenchLog::record('discovered miner selected', $miner['run'], ['operator_id' => $actor->getKey(), 'address' => $address]);
@@ -235,7 +233,11 @@ class Observation extends Component
         $discoveryDisabled = $discovery->disabled($control->miner_scope);
         $scan = $discoveryDisabled === null ? $discovery->latest($control) : null;
 
+        $model = VnishReadback::model($this->identityPreview['model'] ?? $this->identityPreview['label'] ?? $scan['miners'][$this->address]['model'] ?? null);
+
         return view('livewire.observation', [
+            'ratingModel' => $model,
+            'selectedAddress' => $discovery->currentSelection($control, $this->address, $this->discoverySelection)['address'] ?? null,
             'runs' => $runs, 'latest' => $latest, 'site' => $site, 'recentOwners' => $recentOwners,
             'poolProfiles' => $this->historyMac === null ? BenchTests::poolProfiles()->get() : collect(),
             'benchSlots' => $site === null ? collect() : DB::table('bench_slots')->where('site_id', $site->id)->orderBy('name')->pluck('name', 'id'),

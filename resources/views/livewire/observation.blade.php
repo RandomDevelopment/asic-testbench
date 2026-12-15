@@ -39,9 +39,9 @@
                                         <strong>{{ $miner['address'] }} · {{ $miner['firmware'] }}</strong> · Reachable<br>
                                         Discovery scans without credentials. Select the address below to identify the miner with Start.
                                         @php($previous = $previousIdentities[$miner['address']] ?? null)
-                                        @if(isset($previous->unit['mac']))
+                                        @if($previousMac = \App\Infrastructure\MinerAgent\VnishReadback::mac($previous->unit['mac'] ?? null))
                                             <br>The run that started at {{ $previous->started_at }} UTC at this address identified {{ \App\Domain\BenchTimeline::detected($previous->unit) }}.
-                                            MAC <a href="{{ route('bench.miner', ['mac' => strtolower($previous->unit['mac'])]) }}">{{ strtoupper($previous->unit['mac']) }}</a>. Verify the current miner before starting.
+                                            MAC <a href="{{ route('bench.miner', ['mac' => $previousMac]) }}">{{ strtoupper($previous->unit['mac']) }}</a>. Verify the current miner before starting.
                                         @endif
                                     @else
                                         <strong>{{ $miner['model'] }}</strong> · {{ $miner['firmware'] }} {{ $miner['version'] }}<br>
@@ -82,9 +82,9 @@
             <p wire:key="scan-picker-{{ $discoveryScan['run'] }}">
                 <label for="bench-discovered-miner">Discovered miner</label>
                 <select id="bench-discovered-miner" wire:change="selectDiscovered($event.target.value, '{{ $discoveryScan['run'] }}')" wire:loading.attr="disabled" wire:target="selectDiscovered">
-                    <option value="" disabled @selected(! isset($reachable[$address]))>Choose a miner</option>
+                    <option value="" disabled @selected($selectedAddress === null)>Choose a miner</option>
                     @foreach($reachable as $miner)
-                        <option value="{{ $miner['address'] }}" @selected($address === $miner['address'])>{{ $miner['address'] }} · {{ $miner['model'] }}</option>
+                        <option value="{{ $miner['address'] }}" @selected($selectedAddress === $miner['address'])>{{ $miner['address'] }} · {{ $miner['model'] }}</option>
                     @endforeach
                 </select>
             </p>
@@ -110,9 +110,15 @@
                 <label for="bench-rating">Sticker TH/s</label>
                 <input id="bench-rating" wire:model="rating" type="number" min="0.01" max="10000" step="0.01" list="bench-sticker-ratings">
                 <datalist id="bench-sticker-ratings">
-                    @foreach([188, 200] as $ths)<option value="{{ $ths }}" label="Antminer S21"></option>@endforeach
-                    @foreach([105, 110] as $ths)<option value="{{ $ths }}" label="Antminer S19 Pro"></option>@endforeach
-                    @foreach([84, 88, 92, 96, 100, 104] as $ths)<option value="{{ $ths }}" label="Antminer S19j Pro"></option>@endforeach
+                    @if($ratingModel === null || $ratingModel === 's21')
+                        @foreach([188, 200] as $ths)<option value="{{ $ths }}" label="Antminer S21"></option>@endforeach
+                    @endif
+                    @if($ratingModel === null || $ratingModel === 's19pro')
+                        @foreach([105, 110] as $ths)<option value="{{ $ths }}" label="Antminer S19 Pro"></option>@endforeach
+                    @endif
+                    @if($ratingModel === null || $ratingModel === 's19jpro')
+                        @foreach([84, 88, 92, 96, 100, 104] as $ths)<option value="{{ $ths }}" label="Antminer S19j Pro"></option>@endforeach
+                    @endif
                 </datalist>
             </div>
             <div>
@@ -209,7 +215,8 @@
                             {{ $run->test['reason'] ?? '' }}
                         @endif
                     </p>
-                @elseif(! ($run->test['abort'] ?? false) && $run->state === 'active')
+                @endif
+                @if(! ($run->test['abort'] ?? false) && $run->state === 'active' && ! in_array($run->stage, ['pause', 'verify_stop'], true))
                     <button type="button" wire:click="stop('{{ $run->id }}')" wire:loading.attr="disabled">Stop test</button>
                 @endif
                 @if($run->unit !== null)
