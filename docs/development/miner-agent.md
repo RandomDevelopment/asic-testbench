@@ -12,6 +12,12 @@ Start the service with `docker compose --profile replay-agent up -d --build mine
 
 The PHP built-in server serializes replay requests and is limited to this internal development service. Replace the HTTP server and review rate, concurrency, transport encryption, and cancellation behavior before enabling a live adapter. This issue does not authorize such an adapter.
 
+### Rotating a token used by the Bench observation agent
+
+The observation agent derives the pool snapshot encryption key from `MINER_AGENT_TOKEN`. A replacement token cannot open earlier snapshots. Before planned rotation, finish active runs and check retained runs for `bench_progress.pool_snapshot`. If any remain, preserve the outgoing token version in the restricted secret store and record which run IDs use that version. Preserve each run's original identity and encrypted snapshot. Keep secrets out of tickets, reports and logs.
+
+Rotate the live token as described above. Never reactivate an old token for recovery. Separately authorized offline recovery requires the original token version, run ID and identity. Retire the archived secret only once those snapshots are no longer needed.
+
 ## Request schema
 
 `Contract::request` is the executable schema used by both sides. All listed fields are required; extra fields and type coercion are rejected. JSON nesting is limited to 16 levels and request bodies to 32,768 bytes.

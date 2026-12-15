@@ -38,6 +38,15 @@ class Observations
             ->orderByDesc('id');
     }
 
+    public static function liveRunsForMac(string $mac): Builder
+    {
+        return DB::table('observation_runs')->where('mode', 'live')
+            ->where(fn (Builder $runs) => $runs->where('mac', $mac)->orWhere('verified_mac', $mac)
+                ->orWhere(fn (Builder $legacy) => $legacy->whereNull('mac')->whereNull('verified_mac')
+                    ->whereRaw("LOWER(JSON_UNQUOTE(JSON_EXTRACT(bench_progress, '$.installed.mac'))) = ?", [$mac])))
+            ->orderByDesc('id');
+    }
+
     public function start(User $actor, string $mode, string $address, int $minutes, bool $authorized): string
     {
         Gate::forUser($actor)->authorize('workflow-approval');

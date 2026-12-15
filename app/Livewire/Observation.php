@@ -13,6 +13,7 @@ use App\Domain\BenchTimeline;
 use App\Domain\BenchTiming;
 use App\Domain\CanonicalJson;
 use App\Domain\DestinationDenied;
+use App\Infrastructure\MinerAgent\VnishReadback;
 use App\Infrastructure\Printing\DirectIpp;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -23,12 +24,18 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 use RuntimeException;
 
 #[Layout('components.layouts.app')]
 #[Title('Bench')]
 class Observation extends Component
 {
+    use WithPagination;
+
+    #[Locked]
+    public ?string $historyMac = null;
+
     public string $address = '';
 
     public int $minutes = 30;
@@ -41,6 +48,10 @@ class Observation extends Component
 
     public string $keepMining = 'site';
 
+    public string $poolOutcome = 'keep';
+
+    public string $sensorSetting = 'default';
+
     #[Locked]
     public string $keepMiningSite = '';
 
@@ -51,8 +62,12 @@ class Observation extends Component
     #[Locked]
     public ?string $discoveredSerial = null;
 
-    public function mount(OperatorSetup $setup): void
+    public function mount(OperatorSetup $setup, ?string $mac = null): void
     {
+        if ($mac !== null) {
+            $this->historyMac = VnishReadback::mac($mac);
+            abort_if($this->historyMac === null, 404);
+        }
         $this->keepMiningSite = (string) $setup->control()->value('bench_site_id');
         $this->keepMining = session()->get($this->keepMiningKey(), 'site');
     }
@@ -80,7 +95,7 @@ class Observation extends Component
         $control = $setup->control()->first();
         $miner = $discovery->selectedMiner($control, $address, $run);
         if ($miner === null) {
-            $this->addError('address', 'Choose an identified miner from the current scan or enter its IPv4 address manually.');
+            $this->addError('address', 'Choose a reachable miner from the current scan or enter its IPv4 address manually.');
 
             return;
         }
@@ -126,11 +141,13 @@ class Observation extends Component
     public function start(BenchTests $tests): void
     {
         $this->resetErrorBag();
-        $this->validate(['keepMining' => 'required|in:site,stop,keep']);
+        $this->validate(['keepMining' => 'required|in:site,stop,keep', 'sensorSetting' => 'required|in:default,on,off']);
         try {
             $tests->start($this->actor(), trim($this->address), $this->slot, [
                 'owner' => trim($this->owner), 'rating' => trim($this->rating), 'minutes' => $this->minutes,
                 'keep_running' => $this->keepMining === 'site' ? null : $this->keepMining === 'keep',
+                'poolOutcome' => $this->poolOutcome,
+                'ignore_broken_sensors' => $this->sensorSetting === 'default' ? null : $this->sensorSetting === 'on',
             ], $this->identityPreview, $this->discoverySelection, $this->keepMiningSite);
             session()->put($this->keepMiningKey(), $this->keepMining);
             $this->reset('address');
@@ -189,7 +206,10 @@ class Observation extends Component
     public function render(OperatorSetup $setup, BenchDiscovery $discovery): View
     {
         $control = $setup->control()->first();
-        $runs = Observations::listedLiveRuns()->get(['id', 'address', 'state', 'started_at', 'duration_seconds', 'bench_slot_id', 'stage', 'step_token', 'bench_context', 'bench_progress', 'print_ready', DB::raw('report IS NOT NULL as has_report'), DB::raw("JSON_UNQUOTE(JSON_EXTRACT(report, '$.text_report.status')) as report_status")]);
+        $columns = ['id', 'address', 'state', 'started_at', 'duration_seconds', 'bench_slot_id', 'stage', 'step_token', 'mac', 'verified_mac', 'bench_context', 'bench_progress', 'print_ready', DB::raw('report IS NOT NULL as has_report'), DB::raw("JSON_UNQUOTE(JSON_EXTRACT(report, '$.text_report.status')) as report_status")];
+        $runs = $this->historyMac === null
+            ? Observations::listedLiveRuns()->get($columns)
+            : Observations::liveRunsForMac($this->historyMac)->simplePaginate(20, $columns);
         $latest = [];
         foreach ($runs as $run) {
             $sample = DB::table('observation_samples')->where('run_id', $run->id)->whereIn('mode', ['live', 'unsupported', 'unavailable'])->orderByDesc('id')->first();
@@ -197,6 +217,7 @@ class Observation extends Component
             $run->test = $run->bench_progress === null ? null : CanonicalJson::decode($run->bench_progress);
             $run->unit = ($run->bench_context === null ? null : (CanonicalJson::decode($run->bench_context)['identity'] ?? null))
                 ?? $run->test['installed'] ?? null;
+            $run->history_mac = VnishReadback::mac($run->mac ?? $run->verified_mac ?? $run->unit['mac'] ?? null);
             $run->timeline = $run->test['timeline'] ?? [];
             if ($run->test !== null && $run->state === 'active' && $run->timeline === []) {
                 $run->timeline[] = ['stage' => $run->stage, 'status' => $run->step_token === null ? 'Pending' : 'In progress'];
@@ -208,11 +229,17 @@ class Observation extends Component
             ];
         }
         $site = $setup->site($control);
+        $recentOwners = $site === null || $this->historyMac !== null ? [] : app(BenchTests::class)->recentOwners($site->id);
         $discoveryDisabled = $discovery->disabled($control->miner_scope);
         $scan = $discoveryDisabled === null ? $discovery->latest($control) : null;
 
+        $model = VnishReadback::model($this->identityPreview['model'] ?? $this->identityPreview['label'] ?? $scan['miners'][$this->address]['model'] ?? null);
+
         return view('livewire.observation', [
-            'runs' => $runs, 'latest' => $latest, 'site' => $site,
+            'ratingModel' => $model,
+            'selectedAddress' => $discovery->currentSelection($control, $this->address, $this->discoverySelection)['address'] ?? null,
+            'runs' => $runs, 'latest' => $latest, 'site' => $site, 'recentOwners' => $recentOwners,
+            'poolProfiles' => $this->historyMac === null ? BenchTests::poolProfiles()->get() : collect(),
             'benchSlots' => $site === null ? collect() : DB::table('bench_slots')->where('site_id', $site->id)->orderBy('name')->pluck('name', 'id'),
             'scope' => $control->miner_scope, 'benchEnabled' => config('development.live_enabled') && config('development.bench_enabled') && $control->miner_scope !== null,
             'discoveryDisabled' => $discoveryDisabled,

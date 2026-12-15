@@ -50,7 +50,8 @@ try {
             if (! is_array($command)) {
                 throw new RuntimeException('invalid_command');
             }
-            $data = (new VnishBench($log, asicRs: new AsicRsClient(runId: $run)))->execute($command, VnishBenchConfig::password());
+            $data = (new VnishBench($log, asicRs: new AsicRsClient(runId: $run), runId: $run,
+                snapshotKey: hash_hkdf('sha256', $configured, 32, 'asic-testbench bench pool snapshot v1')))->execute($command, VnishBenchConfig::password());
             $response = ['data' => $data, 'error' => null];
         } catch (Throwable $failure) {
             $code = $failure->getMessage();

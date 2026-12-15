@@ -24,11 +24,11 @@ use Throwable;
 
 class BenchTests
 {
-    private const WRITES = ['pools', 'sensors', 'restart', 'reboot', 'resume', 'pause'];
+    private const WRITES = ['pools', 'sensors', 'restart', 'reboot', 'resume', 'pause', 'closeout_pools', 'closeout_restart', 'closeout_reboot', 'closeout_resume'];
 
     public function __construct(private VnishBenchAgent $agent, private WorkflowLeases $leases) {}
 
-    /** @param array{owner:string,rating:string,minutes:int,keep_running:?bool} $input
+    /** @param array{owner:string,rating:string,minutes:int,keep_running:?bool,poolOutcome?:string,ignore_broken_sensors?:?bool} $input
      * @param  array<string,mixed>|null  $preview
      * @param  array{address:string,mac:?string,serial:?string}|null  $selection
      */
@@ -41,6 +41,7 @@ class BenchTests
             Validator::make($input + ['address' => $address, 'slot' => $slot], [
                 'address' => 'required|ipv4', 'slot' => 'required|ulid', 'minutes' => 'required|integer|min:30|max:1440',
                 'rating' => 'nullable|numeric|min:0.01|max:10000', 'keep_running' => 'nullable|boolean',
+                'poolOutcome' => 'sometimes|required|string|max:26', 'ignore_broken_sensors' => 'nullable|boolean',
                 'owner' => ['nullable', 'string', 'max:80', 'regex:/^[\pL\pN ._()-]+$/uD'],
             ])->validate();
 
@@ -70,11 +71,17 @@ class BenchTests
                 }
 
                 $profile = $site->profile_version_id;
+                $poolOutcome = $input['poolOutcome'] ?? 'keep';
+                if (! in_array($poolOutcome, ['keep', 'restore'], true)
+                    && (! Str::isUlid($poolOutcome) || ! self::poolProfiles()->where('profile_versions.id', $poolOutcome)->exists())) {
+                    throw ValidationException::withMessages(['poolOutcome' => 'Choose a published profile with three pools.']);
+                }
                 DB::table('observation_runs')->insert(['id' => $id, 'user_id' => $actor->getKey(), 'mode' => 'live', 'address' => $address,
                     'bench_slot_id' => $slot, 'bench_profile_id' => $profile, 'state' => 'active', 'stage' => 'identify',
                     'started_at' => now(), 'due_at' => now(), 'duration_seconds' => $input['minutes'] * 60,
                     'bench_context' => CanonicalJson::encode(['owner' => $input['owner'] === '' ? null : trim($input['owner']),
                         'rating' => $input['rating'] === '' ? null : (float) $input['rating'], 'keep_running' => $input['keep_running'] ?? (bool) $site->keep_mining_default,
+                        'pool_outcome' => $poolOutcome, 'ignore_broken_sensors' => $input['ignore_broken_sensors'] ?? null,
                         'timezone' => $site->timezone, 'protocol' => BenchTiming::VERSION, 'preview' => $preview,
                         'discovered_identity' => $discovered === null ? null : ['mac' => $discovered['mac'] ?? null, 'serial' => $discovered['serial'] ?? null]]),
                     'bench_progress' => CanonicalJson::encode(BenchTimeline::advance(['identity_reads' => 0], 'identify', now()->getTimestampMs()))]);
@@ -170,6 +177,25 @@ class BenchTests
         return null;
     }
 
+    /** @return list<string> */
+    public function recentOwners(string $site): array
+    {
+        $runs = DB::table('observation_runs')->join('bench_slots', 'observation_runs.bench_slot_id', '=', 'bench_slots.id')
+            ->where('bench_slots.site_id', $site)->where('observation_runs.mode', 'live')
+            ->selectRaw("observation_runs.id, JSON_VALUE(observation_runs.bench_context, '$.owner') as owner");
+
+        return DB::query()->fromSub($runs, 'bench_owners')->whereNotNull('owner')->where('owner', '!=', '')
+            ->groupBy('owner')->orderByRaw('MAX(id) DESC')->limit(12)->pluck('owner')->all();
+    }
+
+    public static function poolProfiles(): Builder
+    {
+        return DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')
+            ->whereRaw("JSON_LENGTH(profile_versions.configuration, '$.pools') = 3")
+            ->select('profile_versions.id', 'profiles.name', 'profile_versions.version')
+            ->orderBy('profiles.name')->orderByDesc('profile_versions.version');
+    }
+
     /** @param array<string,mixed> $identity
      * @param  array<string,mixed>  $discovered
      */
@@ -223,7 +249,11 @@ class BenchTests
             }
             $p = CanonicalJson::decode($run->bench_progress);
             $p['abort'] = true;
-            $this->save($run, $run->stage, $p, $run->step_token === null ? now()->toDateTimeString() : $run->due_at, $run->step_token);
+            if ($run->step_token === null && str_starts_with($run->stage, 'closeout_')) {
+                $this->cancelPoolCloseout($run, $p);
+            } else {
+                $this->save($run, $run->stage, $p, $run->step_token === null ? now()->toDateTimeString() : $run->due_at, $run->step_token);
+            }
             $this->agent->event('Abort clicked', $id, ['operator_id' => $actor->getKey()]);
         });
     }
@@ -299,18 +329,33 @@ class BenchTests
                 }
                 $command += ['identity' => $context['identity'], 'slot' => $run->bench_slot_id,
                     'actor' => $run->user_id, 'mac_fence' => $lease['mac_fence'], 'slot_fence' => $lease['slot_fence'],
-                    'pools' => in_array($run->stage, ['pause', 'verify_stop'], true) ? [] : ($context['pools'] ?? []),
+                    'pools' => match ($run->stage) {
+                        'closeout_pools', 'closeout_verify', 'closeout_resume', 'closeout_sample' => $context['final_pools'] ?? [],
+                        'pause', 'verify_stop', 'capture_pools', 'closeout_restart', 'closeout_reboot' => [],
+                        default => $context['pools'] ?? [],
+                    },
                     'misc_digest' => $p['misc_digest'] ?? null, 'resume_at' => $p['resume_at'] ?? null];
+                if (isset($context['ignore_broken_sensors']) && in_array($run->stage, ['sensors', 'verify_preparation'], true)) {
+                    $command['ignore_broken_sensors'] = $context['ignore_broken_sensors'];
+                }
+                if (isset($p['pool_snapshot']) && in_array($run->stage, ['closeout_pools', 'closeout_verify', 'closeout_resume', 'closeout_sample'], true)) {
+                    $command['pool_snapshot'] = $p['pool_snapshot'];
+                }
             }
             if (! $due) {
                 return null;
             }
             $command['operation'] = match ($run->stage) {
-                'warm_up', 'measuring', 'verify_stop' => 'sample',
+                'warm_up', 'measuring', 'verify_stop', 'closeout_sample' => 'sample',
                 'verify_preparation' => 'prepared',
+                'closeout_pools' => 'pools',
+                'closeout_verify' => 'verify_pools',
+                'closeout_restart' => 'restart',
+                'closeout_reboot' => 'reboot',
+                'closeout_resume' => 'resume',
                 default => $run->stage,
             };
-            if ($run->stage === 'resume') {
+            if (in_array($run->stage, ['resume', 'closeout_resume'], true)) {
                 $p['resume_at'] = now()->timestamp;
             }
             $command['deadline_ms'] = (int) floor(microtime(true) * 1000) + 25000;
@@ -347,6 +392,8 @@ class BenchTests
                 $this->identify($run, $p, $context, $result['identity'] ?? null, $error);
             } elseif (($p['abort'] ?? false) && ! isset($p['outcome'])) {
                 $this->terminal($run, $p, $context, 'ABORTED', 'Operator stopped the test.');
+            } elseif (($p['abort'] ?? false) && str_starts_with($run->stage, 'closeout_')) {
+                $this->cancelPoolCloseout($run, $p);
             } elseif ($error !== null) {
                 $this->failure($run, $p, $context, $error);
             } else {
@@ -406,7 +453,23 @@ class BenchTests
 
                 return;
             }
-            $pools = $this->profilePools($run, $identity['mac']);
+            $pools = DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')
+                ->where('profile_versions.id', $run->bench_profile_id)->value('profiles.name') === 'MegaMiner'
+                ? $this->profilePools($run->bench_profile_id, $identity['mac']) : [];
+            $poolOutcome = $context['pool_outcome'] ?? 'keep';
+            if (! in_array($poolOutcome, ['keep', 'restore'], true)) {
+                $context['final_pools'] = $this->profilePools($poolOutcome, $identity['mac']);
+                if ($context['final_pools'] === []) {
+                    $this->terminal($run, $p, $context, 'BLOCKED', 'The selected post-test pool profile needs three valid pools with MAC-based workers.');
+
+                    return;
+                }
+            }
+            if (isset($context['ignore_broken_sensors']) && ! in_array($identity['version'], ['1.3.3', '1.3.6'], true)) {
+                $this->terminal($run, $p, $context, 'BLOCKED', 'The installed firmware does not support the selected sensor setting. Use the bench default or install a compatible build.');
+
+                return;
+            }
             $context['identity'] = $identity;
             $context['pools'] = $pools;
             $context['owner'] ??= $this->history($identity)['owner'];
@@ -436,7 +499,7 @@ class BenchTests
                 $this->terminal($run, $p, $context, ($p['abort'] ?? false) ? 'ABORTED' : 'BLOCKED',
                     ($p['abort'] ?? false) ? 'Operator stopped the test.' : 'Select a MegaMiner profile with three configured pools.');
             } else {
-                $this->save($run, 'pools', $p);
+                $this->save($run, $poolOutcome === 'restore' ? 'capture_pools' : 'pools', $p);
             }
 
             return;
@@ -460,6 +523,14 @@ class BenchTests
     private function transition(stdClass $run, array $p, array $context, array $result): void
     {
         switch ($run->stage) {
+            case 'capture_pools':
+                if (! is_string($result['snapshot'] ?? null) || $result['snapshot'] === '' || strlen($result['snapshot']) > 6000) {
+                    $this->failure($run, $p, $context, 'pool_snapshot_unavailable');
+                    break;
+                }
+                $p['pool_snapshot'] = $result['snapshot'];
+                $this->save($run, 'pools', $p);
+                break;
             case 'pools':
                 $p['apply'] = $result['apply'];
                 $this->save($run, 'sensors', $p);
@@ -490,6 +561,41 @@ class BenchTests
             case 'warm_up':
             case 'measuring':
                 $this->observe($run, $p, $context, $result['sample']);
+                break;
+            case 'closeout_pools':
+                $apply = $result['apply'] ?? null;
+                if (! array_key_exists('apply', $result) || ! in_array($apply, [null, 'restart', 'reboot'], true)) {
+                    $this->failure($run, $p, $context, 'settings_acknowledgement_invalid');
+                    break;
+                }
+                $this->save($run, $apply === null ? 'closeout_verify' : 'closeout_'.$apply, $p);
+                break;
+            case 'closeout_restart':
+            case 'closeout_reboot':
+                $this->save($run, 'closeout_verify', $p, now()->addSeconds(10)->toDateTimeString());
+                break;
+            case 'closeout_verify':
+                if (($result['verified'] ?? false) !== true) {
+                    $this->failure($run, $p, $context, 'pool_readback_mismatch');
+                    break;
+                }
+                $p['pool_closeout_verified'] = true;
+                if ($context['keep_running']) {
+                    $this->save($run, 'closeout_resume', $p);
+                } else {
+                    $this->beginStop($run, $p);
+                }
+                break;
+            case 'closeout_resume':
+            case 'closeout_sample':
+                $sample = $result['sample'];
+                if ($sample['faults'] !== [] || now()->timestamp >= $p['pool_closeout_deadline']) {
+                    $this->failure($run, $p, $context, 'pool_closeout_mining_unverified');
+                } elseif (BenchTiming::hashing($sample) && $sample['active_pool']) {
+                    $this->complete($run, $p, $context, 'left_running');
+                } else {
+                    $this->save($run, 'closeout_sample', $p, now()->addSeconds(10)->toDateTimeString());
+                }
                 break;
             case 'pause':
             case 'verify_stop':
@@ -610,6 +716,26 @@ class BenchTests
     private function failure(stdClass $run, array $p, array $context, string $code): void
     {
         $this->agent->event('step failed', $run->id, ['stage' => $run->stage, 'error_code' => $code]);
+        if ($run->stage === 'capture_pools') {
+            $p['outcome'] = 'BLOCKED';
+            $p['error_code'] = $code;
+            $p['reason'] = 'Bench could not save the original pools for restoration. No bench pools were applied.';
+            $this->complete($run, BenchTimeline::finish($p, 'Failed', now()->getTimestampMs()), $context, 'no_effect');
+
+            return;
+        }
+        if (str_starts_with($run->stage, 'closeout_')) {
+            if (in_array($run->stage, ['closeout_verify', 'closeout_sample'], true) && now()->timestamp < $p['pool_closeout_deadline']
+                && in_array($code, ['miner_unavailable', 'miner_request_rejected', 'auth_failed', 'authentication_failed'], true)) {
+                $this->save($run, $run->stage, $p, now()->addSeconds(10)->toDateTimeString());
+
+                return;
+            }
+            $p['pool_closeout_error'] = $code;
+            $this->beginStop($run, BenchTimeline::finish($p, 'Failed', now()->getTimestampMs()));
+
+            return;
+        }
         if (in_array($run->stage, ['pause', 'verify_stop'], true)) {
             $p['safety_error_code'] = $code;
             if (in_array($code, ['identity_changed', 'lease_or_identity_lost'], true)) {
@@ -666,14 +792,31 @@ class BenchTests
         $this->agent->event('outcome determined', $run->id, ['outcome' => $outcome, 'reason' => $reason,
             'measured_seconds' => $p['elapsed'] ?? 0, 'below_target_samples' => $p['low_samples'] ?? 0]);
 
-        if ($run->bench_claim_id === null) {
+        $completed = in_array($outcome, ['PASS', 'FAIL', 'UNRATED'], true) && ! ($p['critical_fault'] ?? false) && ($p['elapsed'] ?? 0) >= $run->duration_seconds;
+        if ($run->bench_claim_id === null || $run->stage === 'capture_pools') {
             $this->complete($run, $p, $context, 'no_effect');
-        } elseif ($context['keep_running'] && in_array($outcome, ['PASS', 'FAIL', 'UNRATED'], true) && ! ($p['critical_fault'] ?? false) && ($p['elapsed'] ?? 0) >= $run->duration_seconds) {
+        } elseif ($completed && ($context['pool_outcome'] ?? 'keep') !== 'keep') {
+            $p['pool_closeout_deadline'] = now()->timestamp + 180;
+            $this->save($run, 'closeout_pools', $p);
+        } elseif ($completed && $context['keep_running']) {
             $this->complete($run, $p, $context, 'left_running');
         } else {
-            $p['stop_deadline'] = now()->timestamp + 120;
-            $this->save($run, 'pause', $p);
+            $this->beginStop($run, $p);
         }
+    }
+
+    /** @param array<string,mixed> $p */
+    private function cancelPoolCloseout(stdClass $run, array $p): void
+    {
+        $p['pool_closeout_error'] = 'operator_stopped';
+        $this->beginStop($run, BenchTimeline::finish($p, 'Stopped', now()->getTimestampMs()));
+    }
+
+    /** @param array<string,mixed> $p */
+    private function beginStop(stdClass $run, array $p): void
+    {
+        $p['stop_deadline'] = now()->timestamp + 120;
+        $this->save($run, 'pause', $p);
     }
 
     /** @param array<string,mixed> $p
@@ -693,6 +836,9 @@ class BenchTests
      */
     private function complete(stdClass $run, array $p, array $context, string $safety): void
     {
+        if ($p['pool_closeout_verified'] ?? false) {
+            unset($p['pool_snapshot']);
+        }
         $p = BenchTimeline::finish($p, $safety === 'attention' ? 'Failed' : 'Complete', now()->getTimestampMs());
         $p['safety'] = $safety;
         if ($safety !== 'attention') {
@@ -704,7 +850,7 @@ class BenchTests
             $lease = DB::table('workflow_lease_claims')->where('id', $run->bench_claim_id)->first();
             $this->leases->release($lease->id, $lease->mac_fence, $lease->slot_fence);
         }
-        if ($run->mac !== null && $run->report === null) {
+        if ($run->mac !== null && $run->report === null && $safety !== 'no_effect') {
             $identity = $context['identity'];
             $data = isset($p['last_sample_id']) ? DB::table('observation_samples')->where(['id' => $p['last_sample_id'], 'run_id' => $run->id])->value('data') : null;
             $report = ['schema_version' => 2, 'protocol' => BenchTiming::VERSION, 'id' => $run->id, 'mode' => 'live',
@@ -716,7 +862,7 @@ class BenchTests
             $updates['report'] = CanonicalJson::encode($report);
         }
         if ($run->mac !== null) {
-            $updates['print_ready'] = $safety !== 'attention' && $context['identity']['serial'] !== null && $context['rating'] !== null &&
+            $updates['print_ready'] = $safety !== 'attention' && ! isset($p['pool_closeout_error']) && $context['identity']['serial'] !== null && $context['rating'] !== null &&
                 $context['owner'] !== null && in_array($p['outcome'], ['PASS', 'FAIL'], true);
         }
 
@@ -832,15 +978,10 @@ class BenchTests
     }
 
     /** @return list<array{url:string,user:string,secret_reference:?string}> */
-    private function profilePools(stdClass $run, string $mac): array
+    private function profilePools(string $version, string $mac): array
     {
-        $profile = DB::table('profile_versions')->join('profiles', 'profiles.id', '=', 'profile_versions.profile_id')
-            ->where('profile_versions.id', $run->bench_profile_id)->value('profiles.name');
-        if ($profile !== 'MegaMiner') {
-            return [];
-        }
         try {
-            $configuration = app(Profiles::class)->configuration($run->bench_profile_id);
+            $configuration = app(Profiles::class)->configuration($version);
         } catch (ValidationException) {
             return [];
         }
