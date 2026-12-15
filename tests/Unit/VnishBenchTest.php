@@ -12,6 +12,7 @@ use App\Infrastructure\MinerAgent\VnishBench;
 use App\Infrastructure\MinerAgent\VnishBenchConfig;
 use App\Infrastructure\MinerAgent\VnishHttp;
 use App\Infrastructure\MinerAgent\VnishReadback;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 class VnishBenchTest extends TestCase
@@ -71,9 +72,12 @@ class VnishBenchTest extends TestCase
         $identity = VnishReadback::identity('192.168.20.10', $info, $model);
         self::assertSame('02:d8:47:2b:0a:de', $identity['mac']);
         self::assertSame('s21', $identity['model']);
-        foreach (['S21 Pro', 'S21 XP', 'S19j', 'S19k Pro'] as $other) {
+        foreach (['S21 Pro', 'S21 XP', 'S19j', 'S19k Pro', 'S19 Pro+'] as $other) {
             self::assertFalse(VnishReadback::identity('192.168.20.10', array_replace($info, ['model' => $other]), $model)['supported']);
         }
+        $pro = VnishReadback::identity('192.168.20.10', array_replace($info, ['model' => 'Antminer S19 Pro']), array_replace($model, ['model' => 'S19Pro']));
+        self::assertSame('s19pro', $pro['model']);
+        self::assertSame('Bitmain Antminer S19 Pro', $pro['label']);
         self::assertSame('s19jpro', VnishReadback::identity('192.168.20.10', array_replace($info, ['model' => 'S19j Pro']), array_replace($model, ['model' => 'S19JPRO']))['model']);
         self::assertFalse(VnishReadback::identity('192.168.20.10', array_replace($info, ['build_name' => 'another']), $model)['supported']);
         $this->expectExceptionMessage('identity_unverified');
@@ -285,7 +289,9 @@ class VnishBenchTest extends TestCase
         }
     }
 
-    public function test_identify_delegates_to_asic_rs_for_non_vnish_and_auth_failed(): void
+    #[TestWith(['Antminer S21', 's21'])]
+    #[TestWith(['S19Pro', 's19pro'])]
+    public function test_identify_delegates_to_asic_rs_for_non_vnish_and_auth_failed(string $label, string $code): void
     {
         $names = ['VNISH_BENCH_NETWORK', 'VNISH_BENCH_DENIED_NETWORKS'];
         $prior = [];
@@ -295,14 +301,14 @@ class VnishBenchTest extends TestCase
         putenv('VNISH_BENCH_NETWORK=192.0.2.0/28');
         putenv('VNISH_BENCH_DENIED_NETWORKS=127.0.0.0/8');
         try {
-            $stockAgent = new VnishBench(static fn () => null, null, new AsicRsClient(static function (string $path): array {
+            $stockAgent = new VnishBench(static fn () => null, null, new AsicRsClient(static function (string $path) use ($label): array {
                 self::assertSame('/identify', $path);
 
                 return [
                     'identity' => [
                         'address' => '192.0.2.10',
                         'make' => 'AntMiner',
-                        'model' => 'Antminer S21',
+                        'model' => $label,
                         'firmware' => 'AntMiner Stock',
                         'firmware_family' => 'stock',
                         'distributor' => null,
@@ -318,8 +324,8 @@ class VnishBenchTest extends TestCase
             $result = $stockAgent->execute(['operation' => 'identify', 'address' => '192.0.2.10', 'deadline_ms' => $deadline], '');
             self::assertFalse($result['identity']['supported']);
             self::assertSame('AntMiner Stock', $result['identity']['family']);
-            self::assertSame('Antminer S21', $result['identity']['label']);
-            self::assertSame('s21', $result['identity']['model']);
+            self::assertSame($label, $result['identity']['label']);
+            self::assertSame($code, $result['identity']['model']);
             self::assertSame('SER001', $result['identity']['serial']);
 
             foreach (['sn123' => 'SN123', 'unknown' => null, 'invalid serial' => null] as $serial => $expectedSerial) {

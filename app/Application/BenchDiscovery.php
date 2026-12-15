@@ -11,6 +11,7 @@ use App\Models\User;
 use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -55,6 +56,30 @@ final class BenchDiscovery
         }
 
         return $scan;
+    }
+
+    /**
+     * @param  ScanStatus|null  $scan
+     * @return array<string, stdClass>
+     */
+    public function previousIdentities(?array $scan): array
+    {
+        $addresses = array_keys(array_filter($scan['miners'] ?? [], static fn ($miner) => $miner['reachable'] && ($miner['auth_required'] ?? false)));
+        if ($addresses === []) {
+            return [];
+        }
+
+        $latest = DB::table('observation_runs')->where('mode', 'live')->whereIn('address', $addresses)
+            ->where(fn ($query) => $query->whereNotNull('bench_context->identity->mac')->orWhereNotNull('bench_progress->installed->mac'))
+            ->groupBy('address')->selectRaw('MAX(id)');
+        $history = [];
+        foreach (DB::table('observation_runs')->whereIn('id', $latest)->get(['address', 'started_at', 'bench_context', 'bench_progress']) as $run) {
+            $unit = ($run->bench_context === null ? null : (CanonicalJson::decode($run->bench_context)['identity'] ?? null))
+                ?? CanonicalJson::decode($run->bench_progress)['installed'] ?? null;
+            $history[$run->address] = (object) ['started_at' => $run->started_at, 'unit' => $unit];
+        }
+
+        return $history;
     }
 
     /** @return array<string, mixed>|null */
@@ -205,7 +230,7 @@ final class BenchDiscovery
                     || ! $scope->overlaps(new DiscoveryScope($address, 1000))) {
                     throw new RuntimeException('invalid_agent_response');
                 }
-                $miner = ['address' => $address, 'reachable' => true];
+                $miner = ['address' => $address, 'reachable' => true, 'auth_required' => ($row['auth_status'] ?? null) === 'auth_required'];
                 foreach (['mac', 'model', 'firmware', 'version', 'hostname'] as $field) {
                     $value = $row[$field] ?? null;
                     $miner[$field] = is_string($value) && strlen($value) <= 80 ? $value : null;

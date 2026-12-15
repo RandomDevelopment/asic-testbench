@@ -379,13 +379,13 @@ class BenchTests
 
             return;
         }
-        $stockCandidate = ($identity['family'] ?? null) === 'AntMiner Stock' && in_array($identity['model'] ?? null, ['s21', 's19jpro'], true);
+        $stockCandidate = ($identity['family'] ?? null) === 'AntMiner Stock' && in_array($identity['model'] ?? null, ['s21', 's19pro', 's19jpro'], true);
         if ($identity !== null && ! ($identity['supported'] ?? false) && ! $stockCandidate) {
             $p['installed'] = $identity;
             $p['error_code'] = isset($identity['label']) && ! isset($identity['model']) ? 'unsupported_model' : 'unsupported_firmware';
             $p['identity_confirmations'] = 1;
             $p['identity_required'] = 1;
-            $this->terminal($run, $p, $context, 'UNSUPPORTED', 'Detected '.BenchTimeline::detected($identity).'. Use a supported Antminer S21 or S19j Pro with MegaMiner VNish.');
+            $this->terminal($run, $p, $context, 'UNSUPPORTED', 'Detected '.BenchTimeline::detected($identity).'. Use a supported Antminer S21, S19 Pro, or S19j Pro with MegaMiner VNish.');
 
             return;
         }

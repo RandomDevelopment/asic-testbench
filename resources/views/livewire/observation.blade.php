@@ -32,17 +32,27 @@
                         <ul>
                             @foreach($discoveryScan['miners'] as $miner)
                                 <li wire:key="discovered-{{ $miner['address'] }}">
-                                    <strong>{{ $miner['model'] }}</strong> · {{ $miner['firmware'] }} {{ $miner['version'] }}<br>
-                                    {{ $miner['address'] }} · MAC {{ $miner['mac'] ?? 'Unavailable' }} · Hostname {{ $miner['hostname'] ?? 'Unavailable' }}<br>
-                                    @if($miner['reachable'])
-                                        Reachable
-                                        @if(isset($miner['mac']) || isset($miner['serial']))
-                                            · <button type="button" wire:click="selectDiscovered('{{ $miner['address'] }}', '{{ $discoveryScan['run'] }}')" wire:loading.attr="disabled">Use {{ $miner['address'] }}</button>
-                                        @else
-                                            · Identity unavailable. Enter the address manually.
+                                    @if(($miner['auth_required'] ?? false) && $miner['reachable'])
+                                        <strong>{{ $miner['address'] }} · {{ $miner['firmware'] }}</strong> · Reachable<br>
+                                        Discovery scans without credentials. Enter the address manually to identify the miner with Start.
+                                        @php($previous = $previousIdentities[$miner['address']] ?? null)
+                                        @if(isset($previous->unit['mac']))
+                                            <br>The run that started at {{ $previous->started_at }} UTC at this address identified {{ \App\Domain\BenchTimeline::detected($previous->unit) }}.
+                                            MAC {{ strtoupper($previous->unit['mac']) }}. Verify the current miner before starting.
                                         @endif
                                     @else
-                                        Unreachable at last scan
+                                        <strong>{{ $miner['model'] }}</strong> · {{ $miner['firmware'] }} {{ $miner['version'] }}<br>
+                                        {{ $miner['address'] }} · MAC {{ $miner['mac'] ?? 'Unavailable' }} · Hostname {{ $miner['hostname'] ?? 'Unavailable' }}<br>
+                                        @if($miner['reachable'])
+                                            Reachable
+                                            @if(isset($miner['mac']) || isset($miner['serial']))
+                                                · <button type="button" wire:click="selectDiscovered('{{ $miner['address'] }}', '{{ $discoveryScan['run'] }}')" wire:loading.attr="disabled">Use {{ $miner['address'] }}</button>
+                                            @else
+                                                · Identity unavailable. Enter the address manually.
+                                            @endif
+                                        @else
+                                            Unreachable at last scan
+                                        @endif
                                     @endif
                                 </li>
                             @endforeach
@@ -54,7 +64,7 @@
     </section>
 
     <h3>Start a test</h3>
-    <p>Bench identifies the miner first. On an Antminer S21 or S19j Pro running MegaMiner VNish, it replaces the pools, runs the test, and verifies that mining has stopped.</p>
+    <p>Bench identifies the miner first. On an Antminer S21, S19 Pro, or S19j Pro running MegaMiner VNish, it replaces the pools, runs the test, and verifies that mining has stopped.</p>
     @unless($benchEnabled)
         <p role="status">Live bench controls are unavailable. @can('administrative-configuration')<a href="{{ route('operator-settings', ['step' => 'network']) }}">Network settings</a>.@endcan</p>
     @endunless

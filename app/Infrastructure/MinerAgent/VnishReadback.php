@@ -6,6 +6,8 @@ use RuntimeException;
 
 final class VnishReadback
 {
+    private const array MODELS = ['s21' => 'S21', 's19pro' => 'S19 Pro', 's19jpro' => 'S19j Pro'];
+
     /** @param array<string, mixed> $info
      * @param  array<string, mixed>  $model
      * @return array<string, mixed>
@@ -35,7 +37,7 @@ final class VnishReadback
             ($model['chain']['num_chains'] ?? null) !== 3 || ! in_array($unit, ['GH/s', 'MH/s'], true)) {
             throw new RuntimeException('identity_unverified');
         }
-        $identity['label'] = $code === 's21' ? 'Bitmain Antminer S21' : 'Bitmain Antminer S19j Pro';
+        $identity['label'] = 'Bitmain Antminer '.self::MODELS[$code];
 
         $metering = $model['overclock']['power_metering'] ?? null;
 
@@ -51,11 +53,9 @@ final class VnishReadback
         }
         $code = preg_replace('/^(?:bitmain[\s_-]+)?(?:antminer[\s_-]+)?/i', '', trim($value));
 
-        return match (strtolower(str_replace([' ', '-', '_'], '', $code ?? ''))) {
-            's21' => 's21',
-            's19jpro' => 's19jpro',
-            default => null,
-        };
+        $key = strtolower(str_replace([' ', '-', '_'], '', $code ?? ''));
+
+        return isset(self::MODELS[$key]) ? $key : null;
     }
 
     public static function mac(mixed $value): ?string
