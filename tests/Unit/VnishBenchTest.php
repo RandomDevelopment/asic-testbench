@@ -228,6 +228,21 @@ class VnishBenchTest extends TestCase
         self::assertSame(['info', 'model', 'unlock', 'info', 'model', 'mining/stop', 'summary', 'status', 'info', 'model'], $seen);
     }
 
+    public function test_empty_restored_slot_cannot_match_an_active_pool_without_a_valid_endpoint(): void
+    {
+        $info = $this->info();
+        $identity = VnishReadback::identity('192.168.20.10', $info, $this->model());
+        $status = ['miner_state' => 'mining', 'miner_state_time' => 600];
+        $configured = [['url' => 'pool.example.invalid:3333', 'user' => 'worker'], ['url' => '', 'user' => '']];
+        foreach ([[], ['url' => ''], ['url' => 'invalid']] as $endpoint) {
+            $pool = $endpoint + ['status' => 'active', 'pool_type' => 'UserPool', 'user' => ''];
+            $miner = ['miner_status' => $status, 'pools' => [$pool]];
+            $sample = VnishReadback::sample(['miner' => $miner], $status, $info, $identity, $configured);
+            self::assertFalse($sample['pools'][0]['configured_pool']);
+            self::assertFalse($sample['active_pool']);
+        }
+    }
+
     public function test_low_hashrate_is_a_measured_failure_and_chip_indicators_are_informational(): void
     {
         $info = $this->info();

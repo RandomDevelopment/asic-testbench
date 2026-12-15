@@ -815,7 +815,6 @@ class BenchTests
     /** @param array<string,mixed> $p */
     private function beginStop(stdClass $run, array $p): void
     {
-        unset($p['pool_snapshot']);
         $p['stop_deadline'] = now()->timestamp + 120;
         $this->save($run, 'pause', $p);
     }
@@ -837,7 +836,9 @@ class BenchTests
      */
     private function complete(stdClass $run, array $p, array $context, string $safety): void
     {
-        unset($p['pool_snapshot']);
+        if ($p['pool_closeout_verified'] ?? false) {
+            unset($p['pool_snapshot']);
+        }
         $p = BenchTimeline::finish($p, $safety === 'attention' ? 'Failed' : 'Complete', now()->getTimestampMs());
         $p['safety'] = $safety;
         if ($safety !== 'attention') {

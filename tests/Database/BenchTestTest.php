@@ -209,8 +209,10 @@ class BenchTestTest extends TestCase
     #[TestWith(['stop'])]
     #[TestWith(['cancel'])]
     #[TestWith(['failed'])]
-    #[TestWith(['restore'])]
-    public function test_full_interval_remembers_early_underperformance_and_waits_for_stopped_readback(string $closeout): void
+    #[TestWith(['cancel', true])]
+    #[TestWith(['failed', true])]
+    #[TestWith(['restore', true])]
+    public function test_full_interval_remembers_early_underperformance_and_waits_for_stopped_readback(string $closeout, bool $restore = false): void
     {
         [$actor, $slot] = $this->setupBench();
         $configuration = config('profiles.defaults');
@@ -223,7 +225,7 @@ class BenchTestTest extends TestCase
         $below = true;
         $begin = now()->timestamp;
         Http::preventStrayRequests();
-        Http::fake(['http://observation-agent:8082/v1/bench' => function (Request $request) use (&$operations, &$measuring, &$stopped, &$below, $begin, $closeout) {
+        Http::fake(['http://observation-agent:8082/v1/bench' => function (Request $request) use (&$operations, &$measuring, &$stopped, &$below, $begin, $closeout, $restore) {
             $input = $request->data();
             $operation = $input['operation'];
             $operations[] = $operation;
@@ -235,7 +237,7 @@ class BenchTestTest extends TestCase
                 if ($closeout === 'failed') {
                     return Http::response(['error' => 'pool_readback_mismatch'], 422);
                 }
-                if ($closeout === 'restore') {
+                if ($restore) {
                     self::assertSame('opaque-snapshot', $input['pool_snapshot']);
                 } else {
                     self::assertSame('stratum+tcp://delivery.example.invalid:3333', $input['pools'][0]['url']);
@@ -253,7 +255,7 @@ class BenchTestTest extends TestCase
             return Http::response(['data' => $data, 'error' => null, 'events' => []]);
         }]);
         $service = app(BenchTests::class);
-        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => $closeout !== 'stop', 'poolOutcome' => $closeout === 'restore' ? 'restore' : $version, 'ignore_broken_sensors' => false];
+        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => $closeout !== 'stop', 'poolOutcome' => $restore ? 'restore' : $version, 'ignore_broken_sensors' => false];
         $run = $service->start($actor, '192.168.20.10', $slot, $input, null);
         $service->advance($run);
         $this->travel(14)->seconds();
@@ -261,7 +263,7 @@ class BenchTestTest extends TestCase
         self::assertSame(['identify'], $operations);
         $this->travel(1)->seconds();
         $service->advance($run);
-        if ($closeout === 'restore') {
+        if ($restore) {
             self::assertSame('capture_pools', $this->runRow($run)->stage);
             $service->advance($run);
         }
@@ -311,6 +313,9 @@ class BenchTestTest extends TestCase
             return;
         }
         self::assertSame('pause', $this->runRow($run)->stage);
+        if ($restore) {
+            self::assertSame('opaque-snapshot', CanonicalJson::decode($this->runRow($run)->bench_progress)['pool_snapshot']);
+        }
         self::assertNull($this->runRow($run)->report);
         $service->advance($run);
         self::assertSame('verify_stop', $this->runRow($run)->stage);
@@ -321,6 +326,10 @@ class BenchTestTest extends TestCase
 
         $row = $this->runRow($run);
         self::assertSame('complete', $row->state);
+        if ($restore) {
+            self::assertSame('opaque-snapshot', CanonicalJson::decode($row->bench_progress)['pool_snapshot']);
+            self::assertStringNotContainsString('opaque-snapshot', $row->report);
+        }
         if ($closeout !== 'stop') {
             self::assertEquals(0, $row->print_ready);
             self::assertSame('verified_stopped', CanonicalJson::decode($row->bench_progress)['safety']);

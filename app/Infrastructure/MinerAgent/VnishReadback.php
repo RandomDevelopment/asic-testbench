@@ -139,9 +139,10 @@ final class VnishReadback
             $id = self::integer($pool['id'] ?? null);
             $type = self::identifier($pool['pool_type'] ?? null);
             $poolState = self::identifier($pool['status'] ?? null);
+            $url = self::poolUrl($pool['url'] ?? null);
             $known = false;
             foreach ($pools as $configured) {
-                $known = $known || (self::poolUrl($pool['url'] ?? null) === self::poolUrl($configured['url']) && ($pool['user'] ?? null) === $configured['user']);
+                $known = $known || ($url !== null && $url === self::poolUrl($configured['url']) && ($pool['user'] ?? null) === $configured['user']);
             }
             $activePool = $activePool || ($known && $type === 'UserPool' && $poolState === 'active');
             $poolStates[] = ['id' => $id, 'type' => $type, 'status' => $poolState, 'configured_pool' => $known,
