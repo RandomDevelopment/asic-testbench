@@ -374,6 +374,8 @@ class BenchTestTest extends TestCase
         $printing = app(Printing::class);
         $printer = $printing->configure($actor, ['name' => 'HP_DeskJet_2700', 'backend' => 'direct_ipp',
             'uri' => 'ipp://192.168.20.20:631/printers/HP_DeskJet_2700', 'replay_scenario' => 'ready']);
+        config(['printing.live_enabled' => true, 'printing.topology_reviewed' => true, 'printing.denied_networks' => ['127.0.0.0/8']]);
+        $this->actingAs($actor)->get('/bench')->assertOk()->assertSeeHtml("wire:click=\"printReport('$run')\"");
         $job = $printing->request($actor, $printer, null, observationRun: $run);
         self::assertSame($job, $printing->request($actor, $printer, null, observationRun: $run));
         self::assertSame('requested', DB::table('print_jobs')->where('id', $job)->value('state'));
@@ -569,6 +571,10 @@ class BenchTestTest extends TestCase
         $printing = app(Printing::class);
         $printer = $printing->configure($actor, ['name' => 'HP_DeskJet_2700', 'backend' => 'direct_ipp',
             'uri' => 'ipp://192.168.20.20:631/printers/HP_DeskJet_2700', 'replay_scenario' => 'ready']);
+        config(['printing.live_enabled' => true, 'printing.topology_reviewed' => true, 'printing.denied_networks' => ['127.0.0.0/8']]);
+        $this->actingAs($actor)->get('/bench')->assertOk()
+            ->assertSee('Print unavailable.')
+            ->assertDontSeeHtml("wire:click=\"printReport('$run')\"");
         $this->expectException(ValidationException::class);
         $printing->request($actor, $printer, null, observationRun: $run);
     }
