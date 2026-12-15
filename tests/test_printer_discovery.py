@@ -35,21 +35,21 @@ class PrinterDiscoveryTest(unittest.TestCase):
 
     @patch.object(discovery, 'MAX_RESULTS', 1)
     def test_only_the_first_eligible_endpoint_takes_the_available_slot(self):
-        networks = {b'eth0': [ip_network('192.168.1.0/24')]}
+        networks = {b'eth0': [ip_network('192.0.2.0/24')]}
         for service, scheme in discovery.SERVICES.items():
             with self.subTest(service=service):
                 records = b'\n'.join(
-                    f'=;eth0;IPv4;Lab;{service};local;lab.local;{ip};631;"rp=ipp/print"'.encode()
-                    for ip in ('192.168.2.1', '192.168.1.2', '192.168.1.3')
+                    f'=;eth0;IPv4;Lab;{service};local;printer.example;{ip};631;"rp=ipp/print"'.encode()
+                    for ip in ('198.51.100.1', '192.0.2.2', '192.0.2.3')
                 )
                 printers = discovery.parse_advertisements(records, service, networks)
-                self.assertEqual(list(printers), [f'{scheme}://192.168.1.2:631/ipp/print'])
+                self.assertEqual(list(printers), [f'{scheme}://192.0.2.2:631/ipp/print'])
 
     @patch.object(discovery, 'cups_queues', return_value={})
     @patch.object(discovery.subprocess, 'run')
     @patch.object(discovery.subprocess, 'check_output')
     def test_wireless_only_hosts_skip_lan_discovery(self, interfaces, browse, cups):
-        interfaces.return_value = b'[{"ifname":"wlan0","addr_info":[{"family":"inet","local":"192.168.1.1","prefixlen":24}]}]'
+        interfaces.return_value = b'[{"ifname":"wlan0","addr_info":[{"family":"inet","local":"192.0.2.1","prefixlen":24}]}]'
         outcome = discovery.scan()
         browse.assert_not_called()
         cups.assert_called_once_with()
