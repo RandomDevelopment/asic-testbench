@@ -62,7 +62,7 @@
         <p>Configure a physical bench slot before starting a test.</p>
     @endif
     <form wire:submit="start">
-        <div class="bench-actions">
+        <div class="bench-actions" x-on:keydown.enter="if ($event.target.matches('input')) $event.preventDefault()">
             <div>
                 <label for="observation-address">Exact miner IPv4 address</label>
                 <input id="observation-address" wire:model.live.blur="address" inputmode="decimal" maxlength="15" required>
@@ -70,7 +70,7 @@
             </div>
             <div>
                 <label for="bench-slot">Physical bench slot</label>
-                <select id="bench-slot" wire:model.live.change="slot" required>
+                <select id="bench-slot" wire:model="slot" required>
                     <option value="">Select a slot</option>
                     @foreach($benchSlots as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
                 </select>
@@ -91,9 +91,6 @@
         @if($printer && (! ($identityPreview['serial'] ?? $discoveredSerial) || $rating === '' || $owner === ''))
             <p>Printing requires the miner serial, sticker TH/s, and owner.</p>
         @endif
-        @if($requiresConfirmation)
-            <p><label><input wire:model="authorized" type="checkbox" wire:loading.attr="disabled" wire:target="address,slot,selectDiscovered" required> I confirm this address belongs to the miner in the selected slot and authorize the test.</label></p>
-        @endif
         <p>
             <label for="bench-keep-mining">After a completed test</label>
             <select id="bench-keep-mining" wire:model="keepMining">
@@ -102,8 +99,8 @@
                 <option value="keep">Keep mining</option>
             </select>
         </p>
-        <button type="submit" wire:loading.attr="disabled" wire:target="start,recall,address,slot,selectDiscovered" @disabled(! $benchEnabled || $benchSlots->isEmpty())>Start</button>
-        <button type="button" wire:click="recall" wire:loading.attr="disabled" wire:target="start,recall,address,slot,selectDiscovered" @disabled(! $benchEnabled)>Read saved details</button>
+        <button type="submit" wire:loading.attr="disabled" wire:target="start,recall,address,selectDiscovered" @disabled(! $benchEnabled || $benchSlots->isEmpty())>Start</button>
+        <button type="button" wire:click="recall" wire:loading.attr="disabled" wire:target="start,recall,address,selectDiscovered" @disabled(! $benchEnabled)>Read saved details</button>
         <span wire:loading wire:target="start,recall" role="status">Checking miner…</span>
         @if($identityPreview !== null)
             <p>{{ \App\Domain\BenchTimeline::detected($identityPreview) }}. Serial {{ $identityPreview['serial'] ?? 'unavailable' }}.</p>

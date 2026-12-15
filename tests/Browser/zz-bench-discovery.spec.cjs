@@ -22,11 +22,18 @@ test('bench discovery keeps Stop available while discovery is pending', async ({
   await expect(discovery.getByRole('button', { name: 'Rescan' })).toBeDisabled();
   const address = page.getByLabel('Exact miner IPv4 address');
   await address.fill('192.0.2.8');
+  const addressUpdate = page.waitForResponse(response => response.request().headers()['x-livewire'] !== undefined
+    && response.request().postData()?.includes('192.0.2.8'));
+  await address.blur();
+  await addressUpdate;
   await page.getByLabel('Physical bench slot').selectOption({ index: 1 });
-  const confirmation = page.getByRole('checkbox', { name: /authorize the test/ });
-  await expect(confirmation).not.toBeChecked();
-  await confirmation.check();
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: /authorize the test/ })).toHaveCount(0);
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  await expect(start).toBeEnabled();
+  await start.evaluate(button => button.form.addEventListener('submit', () => { window.submitted = true; }));
+  await page.getByLabel('Owner', { exact: true }).press('Enter');
+  expect(await page.evaluate(() => window.submitted)).toBeUndefined();
+  await start.press('Enter');
   const stop = page.getByRole('button', { name: 'Stop test', exact: true });
   await expect(stop).toBeEnabled();
   await stop.click();
