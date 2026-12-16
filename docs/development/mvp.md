@@ -30,7 +30,7 @@ In fresh appliance mode, open `/` and use the application immediately. Current s
 
 ## Import the appliance
 
-Download the current OVA and its matching checksum from the [public development release](https://github.com/RandomDevelopment/asic-testbench-public/releases/tag/development). Follow the [README checksum and import commands](../../README.md#download-the-ova) before starting the appliance.
+Download the current OVA and its matching checksum from the [development release](https://github.com/RandomDevelopment/asic-testbench/releases/tag/development). Follow the [README checksum and import commands](../../README.md#download-the-ova) before starting the appliance. An existing guest that still reads the archived public mirror needs the [updater kit or a new OVA](automatic-updates.md#appliance-feed-migration) before it follows this release.
 
 The AMD64 appliance uses BIOS boot, an AHCI disk controller, an E1000 network adapter, two virtual CPUs, 4 GiB RAM and a dynamically allocated 20 GiB virtual disk. Allow at least 8 GiB of free host disk space for initial use and more for retained results and backups. Use 4 GiB RAM. Application startup with 2 GiB has not been verified. No guest additions or SSH server are required.
 
@@ -71,7 +71,7 @@ Request `/health` and the browser URL from the guest over loopback and its assig
 
 ## Dev.5 candidate from accepted source
 
-The historical dev.5 artifact was 554,024,960 bytes with SHA-256 `a2f3c71b95efa5e9ae86f90991c5f85de557020aea5f30d77cbbac244f33cb1f`. Use the [public development release](https://github.com/RandomDevelopment/asic-testbench-public/releases/tag/development) for current builds.
+The historical dev.5 artifact was 554,024,960 bytes with SHA-256 `a2f3c71b95efa5e9ae86f90991c5f85de557020aea5f30d77cbbac244f33cb1f`. Use the [development release](https://github.com/RandomDevelopment/asic-testbench/releases/tag/development) for current builds.
 
 It was built from clean accepted source `87f9e78c784002844d5b14864fb266ac3779ba16`. The Debian filesystem was rebuilt from its pinned definition, including the current release helpers. Retained BIOS bootloader files were hash-verified against their recorded inputs and the new kernel. The [dev.5 verification record](evidence/mvp/artifact-verification-dev5.json) binds the source archive, all four new image identities, raw disk, VMDK, OVA, updater kit and actual rendered footer revision.
 

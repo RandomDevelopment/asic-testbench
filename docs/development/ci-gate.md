@@ -87,16 +87,17 @@ Manual dispatches are accepted only on the default branch. The plan and final ga
 reject other branches and tags before checking out or executing repository code.
 The default-branch commit at dispatch time is the immutable trust root for that run.
 
-A push to `main` in the private source repository runs Full CI on its exact commit. The
+A push to `main` runs Full CI on its exact commit. The
 [development release workflow](../../.github/workflows/development-release.yml)
-checks the successful gate for the same run, attempt and revision and checks that
-the commit remains in private and public `main` history. It fetches that commit
-anonymously from the public mirror and passes the verified OVA, checksum and update
-bundle to a separate publisher job. Publication uses
-`PUBLIC_MIRROR_RELEASE_TOKEN` with write access to release contents on the mirror.
-The source Actions token has read permissions. The publisher rejects stale
-sequences and keeps the current and previous assets once available. See the
-[credential setup and retry instructions](automatic-updates.md#publication).
+checks the successful gate for the same run, attempt and revision, checks that
+this repository is public, and checks that the commit remains on its `main`
+history. It fetches that commit anonymously from this repository and passes the
+verified OVA, checksum and update bundle to a separate publisher job. Publication
+uses this repository's `GITHUB_TOKEN` with contents write on that job only. The
+pull-request dry run has contents read and does not publish. The publisher
+rejects a private target and stale sequences, and it keeps the current and
+previous assets once available. See the
+[publication instructions](automatic-updates.md#publication).
 
 ## Temporary evidence and verified statuses
 

@@ -188,9 +188,7 @@ class GithubUpdateFeedTest(unittest.TestCase):
                 with patch.object(client, 'request', return_value=raw) as request, \
                      self.assertRaisesRegex(ValueError, '^invalid_update_feed$'):
                     client.fetch(incoming, {}, self.fail, lambda **_: self.fail('Status changed'))
-                request.assert_called_once_with(
-                    'https://api.github.com/repos/RandomDevelopment/asic-testbench-public/releases/tags/development',
-                    feed.MAX_DOCUMENT)
+                request.assert_called_once_with(feed.RELEASE_URL, feed.MAX_DOCUMENT)
                 self.assertFalse(incoming.exists())
 
     def test_digest_tamper_never_extracts_or_promotes_candidate(self):
@@ -249,6 +247,11 @@ class GithubUpdateFeedTest(unittest.TestCase):
                 client.request(feed.API_ROOT + '/releases/assets/1', 1024, io.BytesIO())
             response.read1.assert_called_once()
             connection.return_value.close.assert_called_once()
+
+    def test_development_feed_reads_this_repository(self):
+        self.assertEqual(feed.API_ROOT, 'https://api.github.com/repos/RandomDevelopment/asic-testbench')
+        self.assertEqual(feed.RELEASE_URL, feed.API_ROOT + '/releases/tags/development')
+        self.assertNotIn('asic-testbench-public', feed.API_ROOT + feed.RELEASE_URL)
 
     def test_only_github_https_destinations_are_admitted(self):
         for url in ['http://api.github.com/a', 'https://example.invalid/a', 'https://api.github.com:444/a',

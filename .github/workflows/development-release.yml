@@ -12,44 +12,72 @@ on:
       - 'scripts/appliance/build-development-release.sh'
       - 'scripts/appliance/build-mvp.py'
       - 'scripts/appliance/build-rootfs.py'
+      - 'scripts/appliance/feed.py'
       - 'scripts/appliance/publish_development.py'
       - 'tests/test_development_release.py'
 
 permissions: {}
 
 env:
-  TARGET: RandomDevelopment/asic-testbench-public
+  TARGET: RandomDevelopment/asic-testbench
   REVISION: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
 
 jobs:
-  build:
-    name: Build and verify development downloads
+  dry-run:
+    name: Dry-run development downloads
     if: >-
       github.repository == 'RandomDevelopment/asic-testbench' &&
-      ((github.event_name == 'workflow_run' &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.conclusion == 'success') ||
-       (github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository))
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
-      actions: read
+    steps:
+      - name: Check out the PR head for a read-only dry run
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          path: source
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install disk packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fdisk grub-pc-bin grub2-common qemu-utils
+      - name: Build and verify the OVA and update bundle
+        working-directory: source
+        run: |
+          set -Eeuo pipefail
+          sequence=$(git rev-list --first-parent --count "$REVISION")
+          bash scripts/appliance/build-development-release.sh "$REVISION" "$RUNNER_TEMP/development-assets"
+          python3 -B scripts/appliance/publish_development.py dry-run --target "$TARGET" --revision "$REVISION" \
+            --sequence "$sequence" --directory "$RUNNER_TEMP/development-assets" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build and verify development downloads
+    if: >-
+      github.repository == 'RandomDevelopment/asic-testbench' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: write
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
       sequence: ${{ steps.build.outputs.sequence }}
     steps:
       - name: Check out the workflow's source
-        if: github.event_name == 'workflow_run'
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           path: automation
           persist-credentials: false
-      - name: Verify Full CI and mirror ancestry
-        if: github.event_name == 'workflow_run'
+      - name: Verify Full CI and public main
         env:
           GH_TOKEN: ${{ github.token }}
           CI_RUN: ${{ github.event.workflow_run.id }}
@@ -58,25 +86,16 @@ jobs:
           set -Eeuo pipefail
           python3 -B automation/scripts/appliance/publish_development.py source --revision "$REVISION" \
             --run "$CI_RUN" --attempt "$CI_ATTEMPT"
-          python3 -B automation/scripts/appliance/publish_development.py mirror --revision "$REVISION" --target "$TARGET"
+          python3 -B automation/scripts/appliance/publish_development.py public --revision "$REVISION" --target "$TARGET"
       - name: Fetch the tested source anonymously from public main
-        if: github.event_name == 'workflow_run'
         env:
           GIT_TERMINAL_PROMPT: '0'
         run: |
           set -Eeuo pipefail
           git init --quiet source
-          git -C source fetch --no-tags https://github.com/RandomDevelopment/asic-testbench-public.git refs/heads/main
+          git -C source fetch --no-tags https://github.com/RandomDevelopment/asic-testbench.git refs/heads/main
           git -C source merge-base --is-ancestor "$REVISION" FETCH_HEAD
           git -C source checkout --detach "$REVISION"
-      - name: Check out the PR head for a read-only dry run
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-        with:
-          path: source
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
       - name: Install disk packaging tools
         run: |
           sudo apt-get update
@@ -92,7 +111,6 @@ jobs:
           python3 -B scripts/appliance/publish_development.py dry-run --target "$TARGET" --revision "$REVISION" \
             --sequence "$sequence" --directory "$RUNNER_TEMP/development-assets" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Transfer verified assets to the publish job
-        if: github.event_name == 'workflow_run'
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -103,8 +121,16 @@ jobs:
           compression-level: 0
 
   publish:
-    if: github.event_name == 'workflow_run'
+    name: Publish the development release
     needs: build
+    if: >-
+      github.repository == 'RandomDevelopment/asic-testbench' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -112,7 +138,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
-      contents: read
+      contents: write
       actions: read
     steps:
       - name: Check out the workflow's source
@@ -133,9 +159,10 @@ jobs:
         run: |
           python3 -B scripts/appliance/publish_development.py source --revision "$REVISION" \
             --run "$CI_RUN" --attempt "$CI_ATTEMPT"
-      - name: Publish to the public mirror
+          python3 -B scripts/appliance/publish_development.py public --revision "$REVISION" --target "$TARGET"
+      - name: Publish the development release
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_MIRROR_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           SEQUENCE: ${{ needs.build.outputs.sequence }}
         run: |
           python3 -B scripts/appliance/publish_development.py publish --target "$TARGET" --revision "$REVISION" \

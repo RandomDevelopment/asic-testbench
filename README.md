@@ -8,7 +8,9 @@ The primary deployment is MegaMiner's physical test bench, but the same applicat
 
 ## Download the OVA
 
-Open [the public GitHub releases page](https://github.com/RandomDevelopment/asic-testbench-public/releases) and select **Development downloads**. Choose the highest sequence number that has both an AMD64 `.ova` and a matching `.ova.sha256` file. Download both into the same directory. The filename includes the application version, sequence number and source commit.
+Open [Development downloads](https://github.com/RandomDevelopment/asic-testbench/releases/tag/development) on this repository. Choose the highest sequence number that has both an AMD64 `.ova` and a matching `.ova.sha256` file. Download both into the same directory. The filename includes the application version, sequence number and source commit.
+
+An appliance that already polls the archived [asic-testbench-public](https://github.com/RandomDevelopment/asic-testbench-public) mirror keeps that feed until you install a new updater kit from this repository or import a new OVA. See [appliance feed migration](docs/development/automatic-updates.md#appliance-feed-migration).
 
 Replace the example filename with the one you downloaded. Import the appliance after the checksum passes.
 
