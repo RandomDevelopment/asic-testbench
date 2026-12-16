@@ -417,9 +417,11 @@ class BenchTestTest extends TestCase
         $configuration = config('profiles.defaults');
         $configuration['pools'] = array_map(fn ($port) => ['url' => 'stratum+tcp://delivery.example.invalid:'.$port, 'worker_template' => 'delivery.{{miner}}'], [3333, 3334, 3335]);
         $version = app(Profiles::class)->publish($actor, $profile, $configuration);
+        $operator = User::query()->create(['name' => 'Operator', 'email' => 'operator@example.invalid', 'password' => 'offline-test-password', 'administrator' => false]);
 
-        Livewire::actingAs($actor)->test(Observation::class)
+        Livewire::actingAs($operator)->test(Observation::class)
             ->assertSee('Pool profiles')->assertSee('Delivery v2')->assertDontSee('Delivery v1')
+            ->assertDontSee('Manage profiles')
             ->set('address', '192.168.20.10')->set('slot', $slot)->set('poolOutcome', $version)
             ->call('start')->assertHasNoErrors();
 

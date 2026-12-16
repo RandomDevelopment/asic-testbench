@@ -155,10 +155,11 @@
                 @endif
             </select>
             @if($poolProfiles->isEmpty())
-                <p>No pool profiles are available. Publish a profile with three pools to select it here. Each worker template must end in <code>@{{miner}}</code>.</p>
+                <p>No pool profiles are available. Ask an administrator to publish a profile with three pools.</p>
             @else
-                <p>Select a pool profile above to apply it after the test. Each worker template must end in <code>@{{miner}}</code>.</p>
+                <p>Select a pool profile above to apply it after the test.</p>
             @endif
+            <p>Each worker template must end in <code>@{{miner}}</code>, for example <code>delivery.@{{miner}}</code>. Bench supports only the <code>@{{miner}}</code> placeholder here.</p>
             @can('administrative-configuration')<p><a href="{{ route('profiles') }}">Manage profiles</a></p>@endcan
             <label for="bench-keep-mining">Mining</label>
             <select id="bench-keep-mining" wire:model="keepMining">
