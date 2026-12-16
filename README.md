@@ -1,6 +1,6 @@
 # ASIC Testbench
 
-ASIC Testbench is a Linux virtual appliance for testing ASIC miners and saving a report for each run. The current release is a development build.
+ASIC Testbench is a Linux virtual appliance for testing ASIC miners and tracking test results. The current release is a development build.
 
 ## Who
 
@@ -26,7 +26,8 @@ sha256sum -c "$ova.sha256" && VBoxManage import "$ova"
 1. Before first boot, [check the VirtualBox network settings](docs/development/mvp.md#import-the-appliance). Use a trusted LAN. With open access, anyone who can reach the appliance can change settings and view results.
 2. Start the VM. When the console says **Service: ready to browse**, open the URL it shows.
 3. Follow the [setup guide](docs/development/operator-setup.md) to choose access protection, name the slots and review the miner network. Timed tests require a MegaMiner profile with three pools.
-4. Get separate authorization before working with live hardware. Follow the [MegaMiner bench guide](docs/operations/megaminer-bench.md) to select a miner, confirm its physical slot and start the test.
+4. Get separate authorization before working with live hardware. Follow the [MegaMiner bench guide](docs/operations/megaminer-bench.md) to select a miner and confirm its physical slot.
+5. Starting a test replaces the miner's pools with the three bench pools. The bench verifies them before warm-up and keeps them by default after a completed test. To switch back afterward, choose **Restore pre-test pools** before clicking **Start**.
 
 For help, see [first-boot troubleshooting](docs/development/mvp.md#first-boot-troubleshooting) or [support](SUPPORT.md).
 
@@ -50,9 +51,9 @@ To undo an integration merge, run `git revert -m 1 <integration-merge-commit>` a
 ## What
 
 - **Identify the miner.** Select a scan result or enter an IPv4 address. The bench checks the miner's identity and looks up previous results.
-- **Measure performance.** After warm-up, the bench records hashrate, checks all three hashboards and compares output with the rating on the chassis sticker. Each reading must reach at least 90% of that rating to pass. Without a rating, a fault-free run ends as unrated.
+- **Measure performance.** After warm-up, the bench measures hashrate for 30 minutes by default. To pass, the miner must complete the full interval without interruption or critical faults, with all three boards active and every reading at least 90% of the chassis sticker rating. If only the rating is missing, the result is `UNRATED`.
 - **Check the final state.** By default, the bench asks the miner to stop and checks its response. You can configure mining to continue after a completed test.
-- **Keep the evidence.** Review the readings and [report history](docs/architecture/reporting.md), export text or PDF, or [print a saved report](docs/development/printing.md). Live printing is off by default.
+- **Keep the evidence.** Open a report in [Bench](docs/operations/megaminer-bench.md), download the text report or JSON evidence, or [print an eligible test sheet](docs/development/printing.md). Live printing is off by default.
 
 ### Safety model
 
