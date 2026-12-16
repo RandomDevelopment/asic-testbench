@@ -27,7 +27,8 @@ sha256sum -c "$ova.sha256" && VBoxManage import "$ova"
 2. Start the VM. When the console says **Service: ready to browse**, open the URL it shows.
 3. Follow the [setup guide](docs/development/operator-setup.md) to choose access protection, name the slots and review the miner network. Timed tests require a MegaMiner profile with three pools.
 4. Get separate authorization before working with live hardware. Follow the [MegaMiner bench guide](docs/operations/megaminer-bench.md) to select a miner and confirm its physical slot.
-5. Starting a test replaces the miner's pools with the three bench pools. The bench verifies them before warm-up and keeps them by default after a completed test. To switch back afterward, choose **Restore pre-test pools** before clicking **Start**.
+5. Starting a test replaces the miner's pools with the three bench pools. The bench verifies them before warm-up and keeps them by default after a completed test. To request restoration, choose **Restore pre-test pools** before clicking **Start**.
+6. Check the closeout result before returning the miner to service. The bench attempts restoration only after a full test without a critical fault. A cancellation can leave the bench pools in place.
 
 For help, see [first-boot troubleshooting](docs/development/mvp.md#first-boot-troubleshooting) or [support](SUPPORT.md).
 
