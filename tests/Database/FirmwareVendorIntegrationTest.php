@@ -41,7 +41,7 @@ class FirmwareVendorIntegrationTest extends TestCase
         $event = json_decode(DB::table('target_evidence')->where('manifest_id', $manifest)->where('phase', 'firmware_vendor')->value('document'), true);
         $this->assertFalse($event['no_effect']);
         $this->assertCount(2, $event['artifacts']);
-        $this->assertSame(0, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
+        $this->assertSame(1, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
         $this->assertSame($result, app(ExactTargets::class)->execute($manifest));
     }
 
@@ -84,6 +84,6 @@ class FirmwareVendorIntegrationTest extends TestCase
         $bundle = app(FirmwareTransitions::class)->diagnosticBundle($target['actor'], $run);
         $this->assertNotEmpty($bundle['artifacts']);
         $this->assertSame(0, DB::table('replay_mutation_effects')->count());
-        $this->assertSame(0, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
+        $this->assertSame(1, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
     }
 }

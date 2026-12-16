@@ -50,8 +50,8 @@ class FirmwareTransitionTest extends TestCase
         $this->assertSame($result, app(ExactTargets::class)->execute($target['manifest']));
         $this->assertSame($before->document, DB::table('target_manifests')->where('id', $target['manifest'])->value('document'));
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
-        $this->assertSame(4, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
-        $this->assertSame(11, DB::table('target_evidence')->where('phase', 'firmware_stage')->count());
+        $this->assertSame(5, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
+        $this->assertSame(12, DB::table('target_evidence')->where('phase', 'firmware_stage')->count());
         foreach (DB::table('target_evidence')->get() as $evidence) {
             $this->assertSame(hash('sha256', $evidence->document), $evidence->content_hash);
         }
@@ -203,7 +203,7 @@ class FirmwareTransitionTest extends TestCase
         $scheduler->run($action);
         $this->assertSame('completed', DB::table('workflow_actions')->where('id', $action)->value('state'));
         $this->assertSame('draft', DB::table('workflow_runs')->where('id', $target['run'])->value('state'));
-        $this->assertSame(3, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
+        $this->assertSame(4, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
         $this->assertSame(1, DB::table('replay_mutation_effects')->count());
     }
 
@@ -307,22 +307,34 @@ class FirmwareTransitionTest extends TestCase
         $this->assertSame(0, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
     }
 
+    public function test_cancellation_after_pool_effect_retains_source_firmware(): void
+    {
+        $target = $this->transition('braiins');
+        $cancelled = fn () => DB::table('target_evidence')->where('manifest_id', $target['manifest'])->where('phase', 'firmware_effect')->where('document->stage', 'pool_replace_before_flash')->exists();
+        $result = app(ExactTargets::class)->execute($target['manifest'], $cancelled);
+        $this->assertSame('unknown', $result['state']);
+        $this->assertSame('cancelled', $result['code']);
+        $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
+        $this->assertSame('braiins', $state['firmware']['family']);
+        $this->assertSame(1, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
+    }
+
     public function test_cancellation_after_stock_effect_retains_partial_state_and_requires_manual_recovery(): void
     {
         $target = $this->transition('braiins');
-        $cancelled = fn () => DB::table('target_evidence')->where('manifest_id', $target['manifest'])->where('phase', 'firmware_effect')->exists();
+        $cancelled = fn () => DB::table('target_evidence')->where('manifest_id', $target['manifest'])->where('phase', 'firmware_effect')->where('document->stage', 'restore_stock')->exists();
         $result = app(ExactTargets::class)->execute($target['manifest'], $cancelled);
         $this->assertSame('unknown', $result['state']);
         $this->assertSame('cancelled', $result['code']);
         $this->assertSame($result, app(ExactTargets::class)->execute($target['manifest']));
-        $this->assertSame(1, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
+        $this->assertSame(2, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
         $this->assertSame(0, DB::table('replay_mutation_effects')->count());
         $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $target['run'])->value('state'), true);
         $this->assertSame('stock', $state['firmware']['family']);
         $reconciled = app(FirmwareTransitions::class)->reconcile($target['actor'], $target['manifest']);
         $this->assertSame('unknown', $reconciled['state']);
         $this->assertSame('manual_recovery', $reconciled['recovery']['action']);
-        $this->assertSame(1, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
+        $this->assertSame(2, DB::table('target_evidence')->where('phase', 'firmware_effect')->count());
     }
 
     public function test_read_only_reconciliation_after_expiry_and_duplicate_callback_do_not_rewrite_attempt_or_allow_new_write(): void

@@ -23,7 +23,7 @@ class FirmwareReadbackTest extends TestCase
 
             public function observe(int $deadlineMs, \Closure $cancelled): array
             {
-                if ($this->writes === 1 && $this->pending-- > 0) {
+                if ($this->writes === 2 && $this->pending-- > 0) {
                     throw new WorkflowFailure('unreachable');
                 }
 
@@ -32,7 +32,7 @@ class FirmwareReadbackTest extends TestCase
         };
         $result = $driver->execute($manifest, $plan, $session, fn () => false, 1000);
         $this->assertSame('verified', $result['state']);
-        $this->assertSame(3, $session->writes);
+        $this->assertSame(4, $session->writes);
         $this->assertSame($plan['stages'], array_column($result['stages'], 'stage'));
     }
 
