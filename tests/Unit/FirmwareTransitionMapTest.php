@@ -2,10 +2,25 @@
 
 namespace Tests\Unit;
 
+use App\Application\FirmwareTransitionPlanner;
 use PHPUnit\Framework\TestCase;
 
 class FirmwareTransitionMapTest extends TestCase
 {
+    public function test_catalog_model_and_board_names_remain_distinct(): void
+    {
+        foreach (['S19' => 'Antminer S19', 'S19Pro' => 'Antminer S19 Pro', 'S19j' => 'Antminer S19j',
+            'S19kPro' => 'Antminer S19k Pro', 'S19XP' => 'Antminer S19 XP', 'S19jPro' => 'Antminer S19j Pro',
+            'S21' => 'Antminer S21', 'S21Pro' => 'Antminer S21 Pro'] as $reported => $expected) {
+            self::assertSame($expected, FirmwareTransitionPlanner::model($reported));
+            self::assertSame($expected, FirmwareTransitionPlanner::model($expected));
+        }
+        self::assertNull(FirmwareTransitionPlanner::model('S19j Pro+'));
+        foreach (['xilinx' => 'xil', 'amlogic' => 'aml', 'beaglebone' => 'bb', 'cvitek' => 'cv'] as $reported => $expected) {
+            self::assertSame($expected, FirmwareTransitionPlanner::board($reported));
+        }
+    }
+
     public function test_document_and_runtime_map_cover_the_same_paths(): void
     {
         $root = dirname(__DIR__, 2);

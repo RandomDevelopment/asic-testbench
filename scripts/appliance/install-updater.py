@@ -25,10 +25,11 @@ def require_supported_bridge(root, instance):
 
 FILES = {
     **{'appliance/' + name + '.sh': 'usr/local/sbin/testbench-' + name for name in ('start', 'console')},
+    'appliance/install-hashcore.py': 'usr/local/sbin/testbench-install-hashcore',
     **{'appliance/' + name: 'usr/lib/testbench-release/' + name for name in ('update.py', 'feed.py', 'debug-logs.py', 'cups-sync.py', 'printer_admission.py', 'console_banner.py')},
     **{'release/' + name: 'usr/lib/testbench-release/' + name for name in ('contract.py', 'build.py', 'notices.py')},
     **{'appliance/' + name: 'etc/systemd/system/' + name for name in (
-        'testbench-update.service', 'testbench-update.timer',
+        'testbench-update.service', 'testbench-update.timer', 'testbench-hashcore.service', 'testbench-hashcore.timer',
         'testbench-cups-sync.service', 'testbench-cups-sync.path',
     )},
 }
@@ -103,6 +104,7 @@ def main():
         recovery = install_files(args.source, Path('/'), instance)
     subprocess.run(['systemctl', 'daemon-reload'], check=True)
     subprocess.run(['systemctl', 'enable', '--now', 'testbench-update.timer'], check=True)
+    subprocess.run(['systemctl', 'enable', '--now', 'testbench-hashcore.timer'], check=True)
     print('Updater installed. Prior helper files retained at ' + str(recovery))
     print('Checks run every 15 minutes. Existing application data is unchanged.')
 

@@ -115,4 +115,7 @@ class UpdaterInstallationTest(unittest.TestCase):
                 calls.append(command)
             with patch.object(installer, 'Path', side_effect=guest_path), patch.object(installer.os, 'geteuid', return_value=0), patch.object(installer.subprocess, 'run', side_effect=systemctl), patch('sys.argv', ['install.py', '--source', str(source)]):
                 installer.main()
-            self.assertEqual(calls[-1], ['systemctl', 'enable', '--now', 'testbench-update.timer'])
+            self.assertEqual(calls[-2:], [
+                ['systemctl', 'enable', '--now', 'testbench-update.timer'],
+                ['systemctl', 'enable', '--now', 'testbench-hashcore.timer'],
+            ])

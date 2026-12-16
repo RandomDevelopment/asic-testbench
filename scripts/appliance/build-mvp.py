@@ -442,6 +442,8 @@ def build(args):
             path = root / 'usr/local/sbin' / target
             shutil.copyfile(ROOT / 'scripts/appliance' / source, path)
             path.chmod(0o755)
+        shutil.copyfile(ROOT / 'scripts/appliance/install-hashcore.py', root / 'usr/local/sbin/testbench-install-hashcore')
+        (root / 'usr/local/sbin/testbench-install-hashcore').chmod(0o755)
         units = root / 'etc/systemd/system'
         (units / 'testbench.service').write_text('[Unit]\nDescription=ASIC Testbench development application\nAfter=docker.service network-online.target cups.service\nWants=cups.service\nRequires=docker.service\nRequiresMountsFor=/var/lib/testbench\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/sbin/testbench-start\nTimeoutStartSec=1800\nRestart=on-failure\nRestartSec=30\nStandardOutput=journal+console\n[Install]\nWantedBy=multi-user.target\n')
         (units / 'multi-user.target.wants/testbench.service').symlink_to('../testbench.service')
@@ -455,9 +457,10 @@ def build(args):
         (units / 'timers.target.wants').mkdir(exist_ok=True)
         (units / 'timers.target.wants/testbench-console.timer').symlink_to('../testbench-console.timer')
         (units / 'multi-user.target.wants/testbench-console.path').symlink_to('../testbench-console.path')
-        for name in ['testbench-update.service', 'testbench-update.timer']:
+        for name in ['testbench-update.service', 'testbench-update.timer', 'testbench-hashcore.service', 'testbench-hashcore.timer']:
             shutil.copyfile(ROOT / 'scripts/appliance' / name, units / name)
         (units / 'timers.target.wants/testbench-update.timer').symlink_to('../testbench-update.timer')
+        (units / 'timers.target.wants/testbench-hashcore.timer').symlink_to('../testbench-hashcore.timer')
         # First direct-kernel packaging boot installs GRUB. This also works on a blank new disk.
         (units / 'testbench-bootloader.service').write_text('[Unit]\nDescription=Install appliance BIOS bootloader\nBefore=testbench.service\nConditionPathExists=!/boot/grub/grub.cfg\n[Service]\nType=oneshot\nExecStart=/usr/sbin/grub-install --target=i386-pc --recheck /dev/sda\nExecStart=/usr/sbin/update-grub\n[Install]\nWantedBy=multi-user.target\n')
         (units / 'multi-user.target.wants/testbench-bootloader.service').symlink_to('../testbench-bootloader.service')

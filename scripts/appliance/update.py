@@ -597,6 +597,11 @@ class Updater:
             self.finish('current', version=manifest['version'], sequence=manifest['sequence'],
                         source_sha=manifest['source_sha'], error=None, post_update_pending=manifest['source_sha'],
                         migrations_applied=False, pre_update_dump=None)
+            if Path('/usr/local/sbin/testbench-install-hashcore').is_file():
+                try:
+                    subprocess.run(['systemctl', 'start', '--no-block', 'testbench-hashcore.service'], check=False)
+                except OSError:
+                    LOG.warning('Could not start HashCore installation; the timer will retry')
             LOG.info('Persisted post-update wizard flag for %s', manifest['source_sha'])
         except Exception as error:
             LOG.warning('Update step failed (%s)', type(error).__name__)
