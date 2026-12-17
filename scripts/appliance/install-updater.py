@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -26,6 +27,7 @@ def require_supported_bridge(root, instance):
 FILES = {
     **{'appliance/' + name + '.sh': 'usr/local/sbin/testbench-' + name for name in ('start', 'console')},
     'appliance/install-hashcore.py': 'usr/local/sbin/testbench-install-hashcore',
+    'appliance/hashcore-toolkit.json': 'usr/lib/testbench-release/hashcore-toolkit.json',
     **{'appliance/' + name: 'usr/lib/testbench-release/' + name for name in ('update.py', 'feed.py', 'debug-logs.py', 'cups-sync.py', 'printer_admission.py', 'console_banner.py')},
     **{'release/' + name: 'usr/lib/testbench-release/' + name for name in ('contract.py', 'build.py', 'notices.py')},
     **{'appliance/' + name: 'etc/systemd/system/' + name for name in (
@@ -61,6 +63,8 @@ def install_files(source, root, instance):
     backup = instance / 'updater-recovery' / str(time.time_ns())
     backup.mkdir(mode=0o700, parents=True)
     changed = []
+    release_dir = root / 'usr/lib/testbench-release'
+    previous_release_mode = stat.S_IMODE(release_dir.stat().st_mode) if release_dir.is_dir() else None
     try:
         for destination, (raw, mode) in contents.items():
             target = root / destination
@@ -80,6 +84,7 @@ def install_files(source, root, instance):
                     os.replace(temporary, target)
                 finally:
                     temporary.unlink(missing_ok=True)
+        release_dir.chmod(0o755)
     except Exception:
         for destination in changed:
             target = root / destination
@@ -88,6 +93,8 @@ def install_files(source, root, instance):
                 shutil.copy2(saved, target)
             else:
                 target.unlink(missing_ok=True)
+        if previous_release_mode is not None:
+            release_dir.chmod(previous_release_mode)
         raise
     return backup
 

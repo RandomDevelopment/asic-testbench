@@ -431,6 +431,7 @@ def build(args):
         shutil.copyfile(ROOT / 'scripts/release/notices.py', root / 'usr/lib/testbench-release/notices.py')
         shutil.copyfile(ROOT / 'scripts/appliance/update.py', root / 'usr/lib/testbench-release/update.py')
         shutil.copyfile(ROOT / 'scripts/appliance/feed.py', root / 'usr/lib/testbench-release/feed.py')
+        shutil.copyfile(ROOT / 'scripts/appliance/hashcore-toolkit.json', root / 'usr/lib/testbench-release/hashcore-toolkit.json')
         shutil.copyfile(ROOT / 'scripts/appliance/printer_admission.py', root / 'usr/lib/testbench-release/printer_admission.py')
         shutil.copyfile(ROOT / 'scripts/appliance/console_banner.py', root / 'usr/lib/testbench-release/console_banner.py')
         (root / 'usr/lib/testbench-release/policy').mkdir(exist_ok=True)

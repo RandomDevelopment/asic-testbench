@@ -61,6 +61,18 @@ class UpdaterInstallationTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('--recover-only', result.stdout)
 
+    def test_install_makes_release_policy_readable_for_unprivileged_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, instance = self.fixture(root)
+            release = root / 'usr/lib/testbench-release'
+            release.mkdir(parents=True, mode=0o700)
+            installer.install_files(source, root, instance)
+            self.assertEqual(release.stat().st_mode & 0o777, 0o755)
+            self.assertEqual((release / 'policy').stat().st_mode & 0o777, 0o755)
+            self.assertEqual((release / 'destination-admission.php').stat().st_mode & 0o777, 0o644)
+            self.assertEqual((release / 'policy/DestinationPolicy.php').stat().st_mode & 0o777, 0o644)
+
     def test_tampered_kit_does_not_change_the_existing_helper(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); source, instance = self.fixture(root)
