@@ -6,6 +6,8 @@ use RuntimeException;
 
 final class VnishReadback
 {
+    public const string VERSION_PATTERN = '/^\d+\.\d+\.\d+(?:[-.][A-Za-z0-9.-]+)?$/D';
+
     private const array MODELS = ['s21' => 'S21', 's19pro' => 'S19 Pro', 's19jpro' => 'S19j Pro'];
 
     /** @param array<string, mixed> $info
@@ -33,7 +35,7 @@ final class VnishReadback
         if ($mac === null || ($network['ip'] ?? null) !== $address || self::model($model['model'] ?? null) !== $code ||
             ($platform !== ($model['platform'] ?? null)) || ! in_array($platform, ['aml', 'bb', 'cv', 'stm', 'xil'], true) ||
             ($serial !== null && $modelSerial !== null && $serial !== $modelSerial) ||
-            ! is_string($version) || ! preg_match('/^\d+\.\d+\.\d+(?:[-.][A-Za-z0-9.-]+)?$/D', $version) ||
+            ! is_string($version) || ! preg_match(self::VERSION_PATTERN, $version) ||
             ($model['chain']['num_chains'] ?? null) !== 3 || ! in_array($unit, ['GH/s', 'MH/s'], true)) {
             throw new RuntimeException('identity_unverified');
         }

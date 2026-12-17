@@ -134,13 +134,16 @@
         @endif
         <fieldset>
             <legend>Before the test</legend>
+            <label for="bench-firmware-version">Target MegaMiner VNish version</label>
+            <input id="bench-firmware-version" wire:model="firmwareVersion" maxlength="120" aria-describedby="bench-firmware-help">
+            <p id="bench-firmware-help">Leave blank to use the installed MegaMiner VNish version. Bench stops before changing settings when the requested version needs installation.</p>
             <label for="bench-sensor-setting">Ignore broken sensors</label>
             <select id="bench-sensor-setting" wire:model="sensorSetting">
                 <option value="default">Bench default</option>
                 <option value="on">Enable</option>
                 <option value="off">Disable</option>
             </select>
-            <p>Available on MegaMiner VNish 1.3.3 and 1.3.6. Install MegaMiner VNish before using Bench.</p>
+            <p>Available on MegaMiner VNish 1.3.3 and 1.3.6.</p>
         </fieldset>
         <fieldset>
             <legend>After a completed test</legend>

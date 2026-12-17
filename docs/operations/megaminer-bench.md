@@ -1,6 +1,6 @@
 # MegaMiner bench testing
 
-Bench uses the asic-rs sidecar to identify stock Bitmain firmware through HTTP Digest and VNish through its unlock API. It displays the model, installed firmware, and serial when the miner supplies them. The timed VNish workflow also requires the existing identity readbacks from the miner API. Timed testing supports Antminer S21, S19 Pro, and S19j Pro miners already running MegaMiner VNish. Each of these models on stock firmware stops at firmware preflight because the appliance lacks an approved live installer. See the [firmware transition guide](../firmware-transitions.md).
+Bench uses the asic-rs sidecar to identify stock Bitmain firmware through HTTP Digest and VNish through its unlock API. It displays the model, installed firmware, and serial when the miner supplies them. The timed VNish workflow also requires the existing identity readbacks from the miner API. Timed testing supports Antminer S21, S19 Pro, and S19j Pro miners already running MegaMiner VNish. Enter an exact target MegaMiner VNish version to require that version for the run, or leave it blank to use the installed MegaMiner VNish version. Stock firmware on these models and a mismatch with the requested MegaMiner VNish version both stop at firmware preflight, before Bench changes settings. The appliance requires an approved live installer to make a firmware change. See the [firmware transition guide](../firmware-transitions.md).
 
 ## Set up the bench
 

@@ -255,7 +255,8 @@ class BenchTestTest extends TestCase
             return Http::response(['data' => $data, 'error' => null, 'events' => []]);
         }]);
         $service = app(BenchTests::class);
-        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => $closeout !== 'stop', 'poolOutcome' => $restore ? 'restore' : $version, 'ignore_broken_sensors' => false];
+        $input = ['owner' => 'DS1', 'rating' => '188', 'minutes' => 30, 'keep_running' => $closeout !== 'stop',
+            'poolOutcome' => $restore ? 'restore' : $version, 'ignore_broken_sensors' => false, 'firmwareVersion' => '1.3.6'];
         $run = $service->start($actor, '192.168.20.10', $slot, $input, null);
         $service->advance($run);
         $this->travel(14)->seconds();
@@ -459,6 +460,41 @@ class BenchTestTest extends TestCase
         $this->actingAs($actor)->get('/bench')->assertOk()
             ->assertSeeInOrder(['Identify and authenticate. Failed.', 'BLOCKED.', 'auth_failed', 'Verify the address and the credentials'])
             ->assertSee('Bench made no changes to the miner.')->assertDontSee('UNSUPPORTED');
+    }
+
+    #[TestWith(['1.3.6', '1.3.3', 'an approved MegaMiner VNish 1.3.3 build'])]
+    #[TestWith(['1.3.7', '1.3.7', 'The installed firmware does not support the selected sensor setting.'])]
+    public function test_firmware_and_sensor_requirements_block_before_any_write(string $installed, string $target, string $reason): void
+    {
+        [$actor, $slot] = $this->setupBench();
+        $identity = array_replace($this->identity(), ['version' => $installed]);
+        Http::preventStrayRequests();
+        Http::fake(['http://observation-agent:8082/v1/bench' => Http::response(['data' => ['identity' => $identity]])]);
+
+        Livewire::actingAs($actor)->test(Observation::class)
+            ->set('address', $identity['address'])->set('slot', $slot)
+            ->set('firmwareVersion', 'latest')->call('start')->assertHasErrors('firmwareVersion')
+            ->set('firmwareVersion', $target)->set('sensorSetting', 'off')->call('start')->assertHasNoErrors();
+        $run = DB::table('observation_runs')->sole()->id;
+        $service = app(BenchTests::class);
+        $service->advance($run);
+        $this->travel(15)->seconds();
+        $service->advance($run);
+        if ($installed !== $target) {
+            self::assertSame('firmware_preflight', $this->runRow($run)->stage);
+            $service->advance($run);
+        }
+
+        $row = $this->runRow($run);
+        $progress = CanonicalJson::decode($row->bench_progress);
+        self::assertSame($target, CanonicalJson::decode($row->bench_context)['firmware_version']);
+        self::assertSame('BLOCKED', $progress['outcome']);
+        self::assertSame('no_effect', $progress['safety']);
+        self::assertStringContainsString($reason, $progress['reason']);
+        self::assertNull($row->bench_claim_id);
+        self::assertNull($row->bench_verification_sequence);
+        Http::assertSentCount(2);
+        Http::assertNotSent(fn (Request $request): bool => $request->data()['operation'] !== 'identify');
     }
 
     #[TestWith(['s21', 'Antminer S21', 'SERIAL123'])]
