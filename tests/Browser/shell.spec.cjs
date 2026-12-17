@@ -119,7 +119,14 @@ test('administrator can publish and clone an independent profile version', async
   await page.getByLabel('Password', { exact: true }).fill('synthetic-browser-password-42');
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await page.goto('/profiles');
+  const openSection = page.getByRole('region', { name: 'Open a profile version' });
+  await openSection.getByRole('status').last().evaluate(element => { window.profileStatus = element; });
+  await page.getByRole('button', { name: 'View version', exact: true }).click();
+  await expect(openSection.getByRole('alert').first()).toContainText('version');
   await page.getByRole('button', { name: 'Install defaults', exact: true }).click();
+  expect(await openSection.getByRole('status').last().evaluate(element => element === window.profileStatus)).toBe(true);
+  await expect(openSection.getByRole('status').last()).toContainText('Default profiles installed.');
+  await expect(openSection.getByRole('alert').first()).toBeEmpty();
   await expect(page.locator('#profile-version')).toContainText('MegaMiner version 1');
   await page.getByLabel('Profile version', { exact: true }).selectOption({ label: 'MegaMiner version 1' });
   await page.getByRole('button', { name: 'View version', exact: true }).click();

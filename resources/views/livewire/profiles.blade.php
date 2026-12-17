@@ -14,8 +14,9 @@
             </div>
             <button wire:click="loadVersion" wire:loading.attr="disabled">View version</button>
         </div>
+        @include('livewire.profile-feedback', ['action' => 'view'])
         @can('administrative-configuration')<p>Need a starting point? <button wire:click="installDefaults" wire:loading.attr="disabled">Install defaults</button></p>@endcan
-        @if($feedbackAction === 'open') @include('livewire.profile-feedback') @endif
+        @include('livewire.profile-feedback', ['action' => 'defaults'])
     </section>
 
     <section class="profile-section" aria-labelledby="profile-settings-heading">
@@ -27,7 +28,7 @@
             <p>Saving creates a new version; existing versions stay unchanged.</p>
             <button wire:click="save" wire:loading.attr="disabled">Save new version</button>
         @endcan
-        @if($feedbackAction === 'settings') @include('livewire.profile-feedback') @endif
+        @include('livewire.profile-feedback', ['action' => 'settings'])
     </section>
 
     @can('administrative-configuration')
@@ -38,7 +39,7 @@
             <div><label for="site">Site</label><select id="site" wire:model="site"><option value="">Select a site</option>@foreach($sites as $item)<option value="{{ $item->id }}">{{ $item->name }}</option>@endforeach</select></div>
             <button wire:click="selectProfile" wire:loading.attr="disabled">Select for site</button>
         </div>
-        @if($feedbackAction === 'site') @include('livewire.profile-feedback') @endif
+        @include('livewire.profile-feedback', ['action' => 'site'])
     </section>
 
     <section class="profile-section" aria-labelledby="profile-clone-heading">
@@ -48,7 +49,7 @@
             <div><x-field name="name" label="Clone name" wire:model="name" /></div>
             <button wire:click="cloneProfile" wire:loading.attr="disabled">Clone profile</button>
         </div>
-        @if($feedbackAction === 'clone') @include('livewire.profile-feedback') @endif
+        @include('livewire.profile-feedback', ['action' => 'clone'])
     </section>
     @endcan
 </div>

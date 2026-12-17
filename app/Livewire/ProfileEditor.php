@@ -32,7 +32,7 @@ class ProfileEditor extends Component
 
     public function loadVersion(Profiles $profiles): void
     {
-        $this->feedbackAction = 'open';
+        $this->feedbackAction = 'view';
         $this->resetErrorBag();
         session()->forget('status');
         $this->validate(['version' => 'required|exists:profile_versions,id']);
@@ -45,7 +45,7 @@ class ProfileEditor extends Component
 
     public function installDefaults(Profiles $profiles): void
     {
-        $this->feedbackAction = 'open';
+        $this->feedbackAction = 'defaults';
         $this->resetErrorBag();
         session()->forget('status');
         $profiles->installDefaults($this->actor());
