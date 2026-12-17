@@ -410,6 +410,24 @@ class BenchTestTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_operator_can_select_a_published_pool_profile_for_closeout(): void
+    {
+        [$actor, $slot] = $this->setupBench();
+        $profile = app(Profiles::class)->create($actor, 'Delivery', config('profiles.defaults'));
+        $configuration = config('profiles.defaults');
+        $configuration['pools'] = array_map(fn ($port) => ['url' => 'stratum+tcp://delivery.example.invalid:'.$port, 'worker_template' => 'delivery.{{miner}}'], [3333, 3334, 3335]);
+        $version = app(Profiles::class)->publish($actor, $profile, $configuration);
+        $operator = User::query()->create(['name' => 'Operator', 'email' => 'operator@example.invalid', 'password' => 'offline-test-password', 'administrator' => false]);
+
+        Livewire::actingAs($operator)->test(Observation::class)
+            ->assertSee('Pool profiles')->assertSee('Delivery v2')->assertDontSee('Delivery v1')
+            ->assertDontSee('Manage profiles')
+            ->set('address', '192.168.20.10')->set('slot', $slot)->set('poolOutcome', $version)
+            ->call('start')->assertHasNoErrors();
+
+        self::assertSame($version, CanonicalJson::decode(DB::table('observation_runs')->sole()->bench_context)['pool_outcome']);
+    }
+
     public function test_restore_refuses_to_replace_pools_when_snapshot_is_unavailable(): void
     {
         [$actor, $slot] = $this->setupBench();
@@ -435,7 +453,7 @@ class BenchTestTest extends TestCase
         Http::assertSentCount(3);
 
         $this->actingAs($actor)->get('/bench')->assertOk()->assertSeeHtml('<option value="Recent Owner"></option>')
-            ->assertSee('Restore pre-test pools')->assertSee('Saved pool configurations');
+            ->assertSee('Restore pre-test pools')->assertSee('Pool profiles');
     }
 
     public function test_auth_failure_blocks_the_run_and_explains_what_to_check_on_bench(): void

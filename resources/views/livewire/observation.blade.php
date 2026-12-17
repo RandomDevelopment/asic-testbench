@@ -149,11 +149,18 @@
                 <option value="keep">Keep bench pools</option>
                 <option value="restore">Restore pre-test pools</option>
                 @if($poolProfiles->isNotEmpty())
-                    <optgroup label="Saved pool configurations">
+                    <optgroup label="Pool profiles">
                         @foreach($poolProfiles as $profile)<option value="{{ $profile->id }}">{{ $profile->name }} v{{ $profile->version }}</option>@endforeach
                     </optgroup>
                 @endif
             </select>
+            @if($poolProfiles->isEmpty())
+                <p>No pool profiles are available. Ask an administrator to publish a profile with three pools.</p>
+            @else
+                <p>Select a pool profile above to apply it after the test.</p>
+            @endif
+            <p>Each worker template must end in <code>@{{miner}}</code>, for example <code>delivery.@{{miner}}</code>. Bench supports only the <code>@{{miner}}</code> placeholder here.</p>
+            @can('administrative-configuration')<p><a href="{{ route('profiles') }}">Manage profiles</a></p>@endcan
             <label for="bench-keep-mining">Mining</label>
             <select id="bench-keep-mining" wire:model="keepMining">
                 <option value="site">Site default ({{ ($site->keep_mining_default ?? false) ? 'keep mining' : 'stop mining' }})</option>
