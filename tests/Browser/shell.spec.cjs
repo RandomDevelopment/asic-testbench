@@ -129,15 +129,16 @@ test('administrator can publish and clone an independent profile version', async
   await page.getByLabel('Non-secret configuration JSON').fill(JSON.stringify(configuration));
   await page.getByRole('button', { name: 'Save new version', exact: true }).click();
   await expect(page.locator('#profile-version')).toContainText('MegaMiner version 2');
-  await expect(page.getByRole('status').filter({ hasText: 'A new immutable version was saved.' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Review settings' }).getByRole('status')).toContainText('A new immutable version was saved.');
   await expect(page.locator('#profile-version option:checked')).toHaveText('MegaMiner version 2');
   const invalid = { ...configuration, worker_template: 'unsafe\n' };
   await page.getByLabel('Non-secret configuration JSON').fill(JSON.stringify(invalid));
   await page.getByRole('button', { name: 'Save new version', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Use only letters');
+  await expect(page.getByRole('region', { name: 'Review settings' }).getByRole('alert')).toContainText('Use only letters');
   await page.getByLabel('Non-secret configuration JSON').fill(JSON.stringify(configuration));
   await page.getByLabel('Clone name', { exact: true }).fill('Synthetic browser clone');
   await page.getByRole('button', { name: 'Clone profile', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Copy a profile' }).getByRole('status')).toContainText('Profile cloned.');
   await expect(page.locator('#profile-version')).toContainText('Synthetic browser clone version 1');
   await expect(page.locator('#profile-version option:checked')).toHaveText('Synthetic browser clone version 1');
   configuration.worker_template = 'clone-only-{{miner}}';

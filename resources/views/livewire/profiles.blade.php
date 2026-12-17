@@ -2,10 +2,6 @@
     <h2>Profiles</h2>
     <p>Profiles hold test settings for a site. Each saved change creates a new version.</p>
 
-    <div class="profile-feedback">
-    @if($errors->any())<div role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    @if(session('status'))<p role="status">{{ session('status') }}</p>@endif
-    </div>
     <p wire:loading role="status">Loading profiles...</p>
 
     <section class="profile-section" aria-labelledby="profile-open-heading">
@@ -19,6 +15,7 @@
             <button wire:click="loadVersion" wire:loading.attr="disabled">View version</button>
         </div>
         @can('administrative-configuration')<p>Need a starting point? <button wire:click="installDefaults" wire:loading.attr="disabled">Install defaults</button></p>@endcan
+        @if($feedbackAction === 'open') @include('livewire.profile-feedback') @endif
     </section>
 
     <section class="profile-section" aria-labelledby="profile-settings-heading">
@@ -30,6 +27,7 @@
             <p>Saving creates a new version; existing versions stay unchanged.</p>
             <button wire:click="save" wire:loading.attr="disabled">Save new version</button>
         @endcan
+        @if($feedbackAction === 'settings') @include('livewire.profile-feedback') @endif
     </section>
 
     @can('administrative-configuration')
@@ -40,6 +38,7 @@
             <div><label for="site">Site</label><select id="site" wire:model="site"><option value="">Select a site</option>@foreach($sites as $item)<option value="{{ $item->id }}">{{ $item->name }}</option>@endforeach</select></div>
             <button wire:click="selectProfile" wire:loading.attr="disabled">Select for site</button>
         </div>
+        @if($feedbackAction === 'site') @include('livewire.profile-feedback') @endif
     </section>
 
     <section class="profile-section" aria-labelledby="profile-clone-heading">
@@ -49,6 +48,7 @@
             <div><x-field name="name" label="Clone name" wire:model="name" /></div>
             <button wire:click="cloneProfile" wire:loading.attr="disabled">Clone profile</button>
         </div>
+        @if($feedbackAction === 'clone') @include('livewire.profile-feedback') @endif
     </section>
     @endcan
 </div>
@@ -56,10 +56,7 @@
 @push('styles')
 <style>
     .profile-editor { max-width: 64rem; }
-    .profile-feedback:not(:empty) { position: sticky; top: 0; z-index: 0; max-height: 30vh; overflow-y: auto; background: white; }
     .profile-actions > div { max-width: 100%; }
-    .profile-editor :is(button, input, select, textarea):focus-visible { position: relative; z-index: 1; }
-    #expired-session { z-index: 2; }
     .profile-section { border-top: 1px solid #ccd2d8; padding: .5rem 0 1.25rem; }
     .profile-section h3 { margin-bottom: .25rem; }
     .profile-section p { margin: .5rem 0 1rem; }

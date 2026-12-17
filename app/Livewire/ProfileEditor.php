@@ -27,8 +27,12 @@ class ProfileEditor extends Component
 
     public string $site = '';
 
+    #[Locked]
+    public string $feedbackAction = '';
+
     public function loadVersion(Profiles $profiles): void
     {
+        $this->feedbackAction = 'open';
         $this->resetErrorBag();
         session()->forget('status');
         $this->validate(['version' => 'required|exists:profile_versions,id']);
@@ -41,6 +45,7 @@ class ProfileEditor extends Component
 
     public function installDefaults(Profiles $profiles): void
     {
+        $this->feedbackAction = 'open';
         $this->resetErrorBag();
         session()->forget('status');
         $profiles->installDefaults($this->actor());
@@ -49,6 +54,7 @@ class ProfileEditor extends Component
 
     public function save(Profiles $profiles): void
     {
+        $this->feedbackAction = 'settings';
         $this->resetErrorBag();
         session()->forget('status');
         if ($this->version !== $this->loadedVersion || $this->loadedVersion === '') {
@@ -65,6 +71,7 @@ class ProfileEditor extends Component
 
     public function cloneProfile(Profiles $profiles): void
     {
+        $this->feedbackAction = 'clone';
         $this->resetErrorBag();
         session()->forget('status');
         if ($this->version !== $this->loadedVersion || $this->loadedVersion === '') {
@@ -74,11 +81,13 @@ class ProfileEditor extends Component
         $profile = $profiles->create($this->actor(), $this->name, $this->document());
         $this->version = (string) DB::table('profile_versions')->where('profile_id', $profile)->where('version', 1)->value('id');
         $this->loadVersion($profiles);
+        $this->feedbackAction = 'clone';
         session()->flash('status', 'Profile cloned.');
     }
 
     public function selectProfile(Profiles $profiles): void
     {
+        $this->feedbackAction = 'site';
         $this->resetErrorBag();
         session()->forget('status');
         $this->validate(['site' => 'required|exists:sites,id', 'version' => 'required|exists:profile_versions,id']);
