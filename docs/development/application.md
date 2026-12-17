@@ -8,10 +8,9 @@ The selected framework is Laravel 13.46.0. [Laravel 13 release requirements](htt
 
 Laravel 13.40.0 is the first fixed 13.x release for [CVE-2026-128083](https://github.com/advisories/GHSA-63hm-g96r-2m2q), a task-output injection issue in the process concurrency driver. Laravel 13.43.0 is the first fixed 13.x release for [CVE-2026-142611](https://github.com/advisories/GHSA-cq3g-fj94-c8p3), an empty array key validation bypass. Laravel 13.44.1 fixes [CVE-2026-142610](https://github.com/advisories/GHSA-c25c-x5r7-2v5m), a resource exhaustion issue in numeric validation. The dependency audit covers production and development packages.
 
-The December security update pinned Laravel 13.46.0, Guzzle 8.6.4, and CommonMark 2.10.9 to resolve the advisories reported by the locked audit. Guzzle 8.6.4 requires Promises 3.2.0 or later in the 3.x series and PSR-7 3.6.1 or later in the 3.x series. [Laravel advisories](https://github.com/laravel/framework/security/advisories), [Guzzle advisories](https://github.com/guzzle/guzzle/security/advisories), [CommonMark advisories](https://github.com/thephpleague/commonmark/security/advisories).
+The lockfile pins Guzzle 8.8.1 to address [GHSA-jxpx-53gf-mvvw](https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw). This version requires PSR-7 3.6.2 or later in the 3.x series.
 
-The lockfile pins Symfony HTTP Foundation, HTTP Kernel, Mailer and Routing
-to 8.2.1. The previous 8.1.12 pins addressed five advisories published on November 25.
+Symfony ErrorHandler, HttpFoundation, HttpKernel, Mailer, Mime and Routing use 8.2.2 to address the December 16 security advisories.
 The [security correction record](ci-budget-investigation.md#november-5-security-correction)
 preserves the earlier 8.1.11 correction and its evidence. PR #161 later
 integrated Laravel 13.40.0 and passed complete CI before merging. That accepted
