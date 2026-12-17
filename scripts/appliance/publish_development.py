@@ -1,4 +1,4 @@
-"""Validate and publish development assets to the public source mirror."""
+"""Validate and publish development assets to this repository."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 SOURCE = 'RandomDevelopment/asic-testbench'
-TARGET = 'RandomDevelopment/asic-testbench-public'
+TARGET = SOURCE
 TAG = 'development'
 VERSION = r'[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.]+)?'
 SEQUENCE = r'[1-9][0-9]{0,14}'
@@ -36,6 +36,7 @@ def gh_json(*args):
 
 
 def public_api(path):
+    """Read the release target anonymously so a credential cannot hide a private repository."""
     try:
         with urlopen('https://api.github.com/repos/' + TARGET + path, timeout=30) as response:
             return json.load(response)
@@ -55,13 +56,15 @@ def require_source(revision, run, attempt):
     require(relation in ('ahead', 'identical'), 'The tested revision is outside source main history')
 
 
-def require_mirror(target, revision):
+def require_public_target(target, revision):
     require(target == TARGET, 'Unexpected release target')
     require(re.fullmatch(REVISION, revision), 'Invalid source revision')
     repo = public_api('')
-    require(repo and repo['full_name'] == TARGET and repo['private'] is False, 'Release target must be the public mirror')
+    require(repo and repo.get('full_name') == TARGET and repo.get('private') is False,
+            'Release target must be this public repository')
     relation = public_api(f'/compare/{revision}...main?per_page=1')
-    require(relation and relation['status'] in ('ahead', 'identical'), 'The source revision is outside mirror main history')
+    require(relation and relation.get('status') in ('ahead', 'identical'),
+            'The source revision is outside public main history')
 
 
 def require_release_tag(revision):
@@ -120,7 +123,7 @@ def uploaded(assets):
 
 
 def publish(target, directory, revision, sequence):
-    require_mirror(target, revision)
+    require_public_target(target, revision)
     files, hashes = release_files(directory, revision, sequence)
     ova, sidecar, bundle = files
     assets = release_assets()
@@ -175,7 +178,7 @@ def publish(target, directory, revision, sequence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('source', 'mirror', 'dry-run', 'publish'))
+    parser.add_argument('mode', choices=('source', 'public', 'dry-run', 'publish'))
     parser.add_argument('--revision', required=True)
     parser.add_argument('--target', default=TARGET)
     parser.add_argument('--sequence', type=int)
@@ -186,8 +189,8 @@ def main():
     try:
         if args.mode == 'source':
             require_source(args.revision, args.run, args.attempt)
-        elif args.mode == 'mirror':
-            require_mirror(args.target, args.revision)
+        elif args.mode == 'public':
+            require_public_target(args.target, args.revision)
         elif args.mode == 'dry-run':
             require(args.target == TARGET, 'Unexpected release target')
             files, hashes = release_files(args.directory, args.revision, args.sequence)
@@ -195,7 +198,7 @@ def main():
             for path in files:
                 print(f'{path.name} ({path.stat().st_size:,} bytes), SHA-256 {hashes[path.name]}')
         else:
-            require(bool(os.environ.get('GH_TOKEN')), 'Provision the PUBLIC_MIRROR_RELEASE_TOKEN secret in the source repository')
+            require(bool(os.environ.get('GH_TOKEN')), 'The publish job must provide GITHUB_TOKEN')
             publish(args.target, args.directory, args.revision, args.sequence)
     except (ValueError, HTTPError) as error:
         parser.exit(1, f'{error}\n')

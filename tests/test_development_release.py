@@ -10,7 +10,7 @@ import publish_development as publisher
 
 
 REVISION = 'a' * 40
-TARGET = 'RandomDevelopment/asic-testbench-public'
+TARGET = 'RandomDevelopment/asic-testbench'
 
 
 class DevelopmentReleaseTest(unittest.TestCase):
@@ -24,19 +24,49 @@ class DevelopmentReleaseTest(unittest.TestCase):
         self.checksum.write_text(f'{hashlib.sha256(self.ova.read_bytes()).hexdigest()}  {self.ova.name}\n')
         (self.directory / f'testbench-update-12-{REVISION}.tar.gz').write_bytes(b'bundle test bytes')
 
+    def test_publication_target_is_this_repository(self):
+        self.assertEqual(publisher.SOURCE, TARGET)
+        self.assertEqual(publisher.TARGET, TARGET)
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / '.github/workflows/development-release.yml').read_text()
+        self.assertFalse((root / '.github/workflows/sync-public-mirror.yml').exists())
+        self.assertNotIn('asic-testbench-public', workflow)
+        self.assertNotIn('PUBLIC_MIRROR', workflow)
+        self.assertNotIn('pull_request_target', workflow)
+        self.assertNotIn('docker-ci', workflow)
+        self.assertNotIn('secrets.', workflow)
+        self.assertIn('TARGET: RandomDevelopment/asic-testbench', workflow)
+        self.assertIn('https://github.com/RandomDevelopment/asic-testbench.git', workflow)
+        self.assertEqual(workflow.count('contents: write'), 1)
+        self.assertIn('github.token', workflow)
+        self.assertIn("event == 'push'", workflow)
+        self.assertIn("head_branch == 'main'", workflow)
+        self.assertIn("conclusion == 'success'", workflow)
+        self.assertIn('head.repo.full_name == github.repository', workflow)
+
     def test_wrong_target_is_rejected_before_contacting_github(self):
         with patch.object(publisher, 'public_api') as api:
             with self.assertRaisesRegex(ValueError, 'target'):
-                publisher.require_mirror('RandomDevelopment/asic-testbench', REVISION)
+                publisher.require_public_target('RandomDevelopment/asic-testbench-public', REVISION)
             api.assert_not_called()
 
-    def test_public_mirror_must_contain_the_exact_revision_in_main(self):
+    def test_public_repository_must_contain_the_exact_revision_in_main(self):
+        for repo in (None, {'full_name': TARGET, 'private': True}, {'full_name': 'other/name', 'private': False},
+                     {'full_name': TARGET}):
+            with self.subTest(repo=repo), patch.object(publisher, 'public_api', return_value=repo):
+                with self.assertRaisesRegex(ValueError, 'public repository'):
+                    publisher.require_public_target(TARGET, REVISION)
+        for status in ('ahead', 'identical'):
+            with self.subTest(status=status), patch.object(publisher, 'public_api', side_effect=[
+                {'full_name': TARGET, 'private': False}, {'status': status},
+            ]):
+                publisher.require_public_target(TARGET, REVISION)
         for status in ('behind', 'diverged', None):
             with self.subTest(status=status), patch.object(publisher, 'public_api', side_effect=[
                 {'full_name': TARGET, 'private': False}, {'status': status},
             ]):
-                with self.assertRaisesRegex(ValueError, 'mirror main'):
-                    publisher.require_mirror(TARGET, REVISION)
+                with self.assertRaisesRegex(ValueError, 'public main'):
+                    publisher.require_public_target(TARGET, REVISION)
 
     def test_mismatched_ci_revision_is_rejected(self):
         with patch.object(publisher, 'gh_json', return_value=[{'jobs': [
@@ -59,7 +89,7 @@ class DevelopmentReleaseTest(unittest.TestCase):
             publisher.release_files(self.directory, 'b' * 40, 12)
 
     def test_stale_sequence_is_rejected_before_mutation(self):
-        with patch.object(publisher, 'require_mirror'), patch.object(publisher, 'release_assets', return_value=[
+        with patch.object(publisher, 'require_public_target'), patch.object(publisher, 'release_assets', return_value=[
             {'name': f'asic-testbench-0.1.0-dev.6-13-{"b" * 40}-amd64.ova', 'state': 'uploaded'},
         ]), patch.object(publisher, 'gh') as gh:
             with self.assertRaisesRegex(ValueError, 'newer'):
@@ -75,7 +105,7 @@ class DevelopmentReleaseTest(unittest.TestCase):
                 (ova, ova + '.sha256', f'testbench-update-{sequence}-{REVISION}.tar.gz'), start=1)])
         new = [asset(path.name, hashes[path.name], index) for index, path in enumerate(files, start=100)]
         for verified in (False, True):
-            with (self.subTest(verified=verified), patch.object(publisher, 'require_mirror'),
+            with (self.subTest(verified=verified), patch.object(publisher, 'require_public_target'),
                   patch.object(publisher, 'release_assets', side_effect=[old, old + new[1:2], old + (new if verified else new[:-1])]),
                   patch.object(publisher, 'gh', return_value='') as gh, patch('builtins.print')):
                 if verified:
@@ -90,7 +120,7 @@ class DevelopmentReleaseTest(unittest.TestCase):
     def test_first_publication_can_retry_after_only_the_checksum_uploads(self):
         files, hashes = publisher.release_files(self.directory, REVISION, 12)
         published = [asset(path.name, hashes[path.name], index) for index, path in enumerate(files, start=1)]
-        with (patch.object(publisher, 'require_mirror'), patch.object(publisher, 'release_assets',
+        with (patch.object(publisher, 'require_public_target'), patch.object(publisher, 'release_assets',
               side_effect=[None, [], published[1:2], published]), patch.object(publisher, 'public_api', return_value=None),
               patch.object(publisher, 'gh', return_value='') as gh, patch('builtins.print')):
             with self.assertRaisesRegex(ValueError, 'did not confirm the OVA checksum'):
@@ -104,7 +134,7 @@ class DevelopmentReleaseTest(unittest.TestCase):
             self.assertEqual([call.args[3] for call in gh.call_args_list], [str(files[0]), str(files[2])])
 
     def test_release_creation_rejects_an_existing_tag_at_another_revision(self):
-        with (patch.object(publisher, 'require_mirror'), patch.object(publisher, 'release_assets', return_value=None),
+        with (patch.object(publisher, 'require_public_target'), patch.object(publisher, 'release_assets', return_value=None),
               patch.object(publisher, 'public_api', side_effect=[
                   {'object': {'type': 'tag', 'sha': 'b' * 40}},
                   {'object': {'type': 'commit', 'sha': 'c' * 40}},
