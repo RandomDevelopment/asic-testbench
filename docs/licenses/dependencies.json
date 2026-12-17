@@ -4298,18 +4298,18 @@
       }
     },
     "composer:guzzlehttp/guzzle": {
-      "archive_sha256": "a5feaf5f7b7067428cbdfd7305487b85c404609bc5bb607ce2f2e6f63019281b",
+      "archive_sha256": "94cb715e1da0239d391f0518cf77abdcb1e5433b1b793b369e2753a0ddd10739",
       "files": {
         "LICENSE": "1090e16630dfd10d5f79be2fb68c4f2f0b168cc34fae57eca7150f735078332d"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/guzzle/guzzle/zipball/a3ffebc7223679af42c81b7047ae660e854540cc",
+        "version": "8.8.1",
         "license": "MIT",
-        "pin": "a3ffebc7223679af42c81b7047ae660e854540cc",
         "source": "https://github.com/guzzle/guzzle.git",
-        "source_revision": "a3ffebc7223679af42c81b7047ae660e854540cc",
-        "version": "8.7.0"
+        "source_revision": "fbc5dc33a2e3acbac915b72caa9a61340c4103e4",
+        "download": "https://api.github.com/repos/guzzle/guzzle/zipball/fbc5dc33a2e3acbac915b72caa9a61340c4103e4",
+        "pin": "fbc5dc33a2e3acbac915b72caa9a61340c4103e4",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:guzzlehttp/promises": {
@@ -4328,18 +4328,18 @@
       }
     },
     "composer:guzzlehttp/psr7": {
-      "archive_sha256": "eb13385794384f0bdbcc5e606ec4b9bebf868f7ce0653730fc27ac06590c9925",
+      "archive_sha256": "471c5d144cedb60197af2b969474f024f8f23462b680d9e1dd82f99da5c0c171",
       "files": {
         "LICENSE": "709437fdecfeb9f22f71d0c144eb4d11938b99a7665f650e6f49fb9dcbfcce84"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/guzzle/psr7/zipball/6f23394b2526b93712bd77d2036243304c90beaa",
+        "version": "3.7.0",
         "license": "MIT",
-        "pin": "6f23394b2526b93712bd77d2036243304c90beaa",
         "source": "https://github.com/guzzle/psr7.git",
-        "source_revision": "6f23394b2526b93712bd77d2036243304c90beaa",
-        "version": "3.6.1"
+        "source_revision": "97cc897a292daba6e5d89d864d9012edb8d2d2f4",
+        "download": "https://api.github.com/repos/guzzle/psr7/zipball/97cc897a292daba6e5d89d864d9012edb8d2d2f4",
+        "pin": "97cc897a292daba6e5d89d864d9012edb8d2d2f4",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:guzzlehttp/uri-template": {
@@ -5311,18 +5311,18 @@
       }
     },
     "composer:symfony/error-handler": {
-      "archive_sha256": "ae06edb19401b34f5356f461429959cef5e227e4473718c5b5a0e87628105022",
+      "archive_sha256": "44e999d3aac966d1b52bacbc94c062afc56e83ebc43b1f0d52b6288cb6843b0d",
       "files": {
         "LICENSE": "0bedd88a1c55457e9731dd9b99ceb976675bee5412d9565eb31ac84533df7bb5"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/symfony/error-handler/zipball/d8f6b0ebb2dd07ae21b8c809e2194dffc4236fc9",
+        "version": "v8.2.2",
         "license": "MIT",
-        "pin": "d8f6b0ebb2dd07ae21b8c809e2194dffc4236fc9",
         "source": "https://github.com/symfony/error-handler.git",
-        "source_revision": "d8f6b0ebb2dd07ae21b8c809e2194dffc4236fc9",
-        "version": "v8.2.1"
+        "source_revision": "dd65a93638ad2f6f6fc722e01027eda23d1b94b8",
+        "download": "https://api.github.com/repos/symfony/error-handler/zipball/dd65a93638ad2f6f6fc722e01027eda23d1b94b8",
+        "pin": "dd65a93638ad2f6f6fc722e01027eda23d1b94b8",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:symfony/event-dispatcher": {
@@ -5371,63 +5371,63 @@
       }
     },
     "composer:symfony/http-foundation": {
-      "archive_sha256": "eb3952d363015f203d2354c198be80b9f52be602b9f4d478455d28be79bf1d83",
+      "archive_sha256": "232a00cad44fe62caa05a6e706925635473815092be03979254d376f6b8fe8fa",
       "files": {
         "LICENSE": "18da7e490d2aa77197a0619b25bcc771a0110132a9d76071665718d3295e73cb"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/symfony/http-foundation/zipball/2a68ac327560e61c5a9b609ec76a9a43277cd7ca",
+        "version": "v8.2.2",
         "license": "MIT",
-        "pin": "2a68ac327560e61c5a9b609ec76a9a43277cd7ca",
         "source": "https://github.com/symfony/http-foundation.git",
-        "source_revision": "2a68ac327560e61c5a9b609ec76a9a43277cd7ca",
-        "version": "v8.2.1"
+        "source_revision": "1508356a5d5a6c23f99137da09ade1b4221eacc4",
+        "download": "https://api.github.com/repos/symfony/http-foundation/zipball/1508356a5d5a6c23f99137da09ade1b4221eacc4",
+        "pin": "1508356a5d5a6c23f99137da09ade1b4221eacc4",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:symfony/http-kernel": {
-      "archive_sha256": "46ae78192cb9e42aaeb2c7e728b73d87967e80a4059436b22f9f00ef0f9f173f",
+      "archive_sha256": "9a3f91c9a9aeb2a9243cd815291aa280243f4649615cbb2e7e0a65d397755d29",
       "files": {
         "LICENSE": "18da7e490d2aa77197a0619b25bcc771a0110132a9d76071665718d3295e73cb"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/symfony/http-kernel/zipball/e59adc974f9a04f2a64fd9c6c34127efaab1f9b9",
+        "version": "v8.2.2",
         "license": "MIT",
-        "pin": "e59adc974f9a04f2a64fd9c6c34127efaab1f9b9",
         "source": "https://github.com/symfony/http-kernel.git",
-        "source_revision": "e59adc974f9a04f2a64fd9c6c34127efaab1f9b9",
-        "version": "v8.2.1"
+        "source_revision": "11ea17d5423d2f6f16d92d2e7d9c6c9003b7f164",
+        "download": "https://api.github.com/repos/symfony/http-kernel/zipball/11ea17d5423d2f6f16d92d2e7d9c6c9003b7f164",
+        "pin": "11ea17d5423d2f6f16d92d2e7d9c6c9003b7f164",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:symfony/mailer": {
-      "archive_sha256": "aa91966f680dccef490782a91f2a31545b0ab486eefd7258b2c1597ca6d5572b",
+      "archive_sha256": "aace7e4915ea68eea7006a4b7a0982fce909f2c9d5a952a8f809ca801ccc7550",
       "files": {
         "LICENSE": "0bedd88a1c55457e9731dd9b99ceb976675bee5412d9565eb31ac84533df7bb5"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/symfony/mailer/zipball/e83b89acfc4caf113920f7df11fbef7c80b921ae",
+        "version": "v8.2.2",
         "license": "MIT",
-        "pin": "e83b89acfc4caf113920f7df11fbef7c80b921ae",
         "source": "https://github.com/symfony/mailer.git",
-        "source_revision": "e83b89acfc4caf113920f7df11fbef7c80b921ae",
-        "version": "v8.2.1"
+        "source_revision": "68bb6caafe6257b120ac6d725fb05e1d564f6fd5",
+        "download": "https://api.github.com/repos/symfony/mailer/zipball/68bb6caafe6257b120ac6d725fb05e1d564f6fd5",
+        "pin": "68bb6caafe6257b120ac6d725fb05e1d564f6fd5",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:symfony/mime": {
-      "archive_sha256": "4c22ed77d480a1cd22be0de1761ef25bdf65669078ed4f3a57db06faaa4f1aea",
+      "archive_sha256": "7250ed794f565fbf88bb2bdfc16ea19b95ce2ec745bdfb18cb857a627f505eae",
       "files": {
         "LICENSE": "b3c56a3a0faa6defe7ad709b765168c2422642624a0480fa087d8b464c9f1913"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/symfony/mime/zipball/aac301a6dec12979b3165fa7586059c6e664d2a0",
+        "version": "v8.2.2",
         "license": "MIT",
-        "pin": "aac301a6dec12979b3165fa7586059c6e664d2a0",
         "source": "https://github.com/symfony/mime.git",
-        "source_revision": "aac301a6dec12979b3165fa7586059c6e664d2a0",
-        "version": "v8.2.1"
+        "source_revision": "22111da90250ee557ebd67161ae7e66cb7b95f90",
+        "download": "https://api.github.com/repos/symfony/mime/zipball/22111da90250ee557ebd67161ae7e66cb7b95f90",
+        "pin": "22111da90250ee557ebd67161ae7e66cb7b95f90",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:symfony/polyfill-ctype": {
@@ -5626,18 +5626,18 @@
       }
     },
     "composer:symfony/routing": {
-      "archive_sha256": "8622875e7e9a7ccdb9ae8d875ef90c8240fc6ee22ac2aac625f4240a0e242fee",
+      "archive_sha256": "c9b8cd3ee1394be65549916634349f447d5789ece6b32fce97560f72ed77c116",
       "files": {
         "LICENSE": "18da7e490d2aa77197a0619b25bcc771a0110132a9d76071665718d3295e73cb"
       },
       "lock": {
-        "distribution": "bundled in the application image",
-        "download": "https://api.github.com/repos/symfony/routing/zipball/971c1dbdb0d218d05da8e6b5e17efdc5e49a9111",
+        "version": "v8.2.2",
         "license": "MIT",
-        "pin": "971c1dbdb0d218d05da8e6b5e17efdc5e49a9111",
         "source": "https://github.com/symfony/routing.git",
-        "source_revision": "971c1dbdb0d218d05da8e6b5e17efdc5e49a9111",
-        "version": "v8.2.1"
+        "source_revision": "a5496397cbc2be35e9fa19dd5bfccbf35ef73006",
+        "download": "https://api.github.com/repos/symfony/routing/zipball/a5496397cbc2be35e9fa19dd5bfccbf35ef73006",
+        "pin": "a5496397cbc2be35e9fa19dd5bfccbf35ef73006",
+        "distribution": "bundled in the application image"
       }
     },
     "composer:symfony/service-contracts": {
