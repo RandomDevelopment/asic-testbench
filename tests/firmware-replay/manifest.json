@@ -17,6 +17,7 @@
         "stages": [
           "detect_source",
           "validate_compatibility",
+          "pool_replace_before_flash",
           "install_destination",
           "rediscover_destination",
           "verify_destination",
@@ -25,7 +26,7 @@
           "verify_configuration"
         ],
         "state": "verified",
-        "writes": 3
+        "writes": 4
       },
       "kind": "transition",
       "name": "address-change-with-proven-identity",
@@ -71,11 +72,11 @@
         }
       },
       "source_class": "synthetic",
-      "source_sha256": "200befbf006db7896b5665692c03a160ccaefad477631b02d96fd7c4eeb81e51",
       "tool_versions": {
         "braiins": "synthetic-tool-1.0",
         "hashcore": "synthetic-tool-1.0"
-      }
+      },
+      "source_sha256": "f37fdc9fe3dd1a748611da0d37bb6ce5a02dd908f0a9ef888a1ddd907d0d256e"
     },
     {
       "behavior": "unknown",
@@ -225,6 +226,7 @@
         "stages": [
           "detect_source",
           "validate_compatibility",
+          "pool_replace_before_flash",
           "restore_stock",
           "rediscover_stock",
           "verify_stock",
@@ -236,7 +238,7 @@
           "verify_configuration"
         ],
         "state": "verified",
-        "writes": 4
+        "writes": 5
       },
       "kind": "transition",
       "name": "braiins-restore-and-install-success",
@@ -299,11 +301,11 @@
         }
       },
       "source_class": "synthetic",
-      "source_sha256": "bc21360333853bd7076800a22d4d5f3abbe7ccabd53659a942b9876847fe9bb3",
       "tool_versions": {
         "braiins": "synthetic-tool-1.0",
         "hashcore": "synthetic-tool-1.0"
-      }
+      },
+      "source_sha256": "62312753ccad51b482cb6003a4a1a76edeb9879e45128304f2e839c0ba0e055e"
     },
     {
       "behavior": "cancel-after-effect",
@@ -759,6 +761,7 @@
         "stages": [
           "detect_source",
           "validate_compatibility",
+          "pool_replace_before_flash",
           "install_destination",
           "rediscover_destination",
           "verify_destination",
@@ -767,7 +770,7 @@
           "verify_configuration"
         ],
         "state": "verified",
-        "writes": 3
+        "writes": 4
       },
       "kind": "transition",
       "name": "stock-install-success",
@@ -813,11 +816,11 @@
         }
       },
       "source_class": "synthetic",
-      "source_sha256": "f8eade40ce7c145a113d0eb3d32e60b8f596e855497bc2bc25408e221600b4ef",
       "tool_versions": {
         "braiins": "synthetic-tool-1.0",
         "hashcore": "synthetic-tool-1.0"
-      }
+      },
+      "source_sha256": "ee67ef7bad55282ce672a25fda7cca1a559768925a79bafc0945dd4e61c18c82"
     },
     {
       "behavior": "identity",
@@ -1046,6 +1049,7 @@
         "stages": [
           "detect_source",
           "validate_compatibility",
+          "pool_replace_before_flash",
           "install_destination",
           "rediscover_destination",
           "verify_destination",
@@ -1054,7 +1058,7 @@
           "verify_configuration"
         ],
         "state": "verified",
-        "writes": 3
+        "writes": 4
       },
       "kind": "transition",
       "name": "vnish-reinstall-success",
@@ -1100,11 +1104,11 @@
         }
       },
       "source_class": "synthetic",
-      "source_sha256": "e69cd267f91a8d3f0fb581292bafbe475534811f4ada85f891602b98ee079d74",
       "tool_versions": {
         "braiins": "synthetic-tool-1.0",
         "hashcore": "synthetic-tool-1.0"
-      }
+      },
+      "source_sha256": "4e6b59abd79bb568cd431c634880d57dc60ee2ef343a548cf6e36845a39661bd"
     },
     {
       "behavior": "destination",
@@ -1115,10 +1119,11 @@
         "stages": [
           "detect_source",
           "validate_compatibility",
+          "pool_replace_before_flash",
           "install_destination"
         ],
         "state": "unknown",
-        "writes": 1
+        "writes": 2
       },
       "kind": "transition",
       "name": "wrong-destination-readback",
@@ -1164,11 +1169,11 @@
         }
       },
       "source_class": "synthetic",
-      "source_sha256": "6fbdace32fe001d8fdf533d05f0ccef8f31559834ddd2bc333dba45e5fa5e5d3",
       "tool_versions": {
         "braiins": "synthetic-tool-1.0",
         "hashcore": "synthetic-tool-1.0"
-      }
+      },
+      "source_sha256": "c1e3576e40401e1164013b6e9da6b025d8a7e31360d6365615a6dbc15bf482b7"
     },
     {
       "behavior": "stock",
@@ -1179,10 +1184,11 @@
         "stages": [
           "detect_source",
           "validate_compatibility",
+          "pool_replace_before_flash",
           "restore_stock"
         ],
         "state": "unknown",
-        "writes": 1
+        "writes": 2
       },
       "kind": "transition",
       "name": "wrong-stock-intermediate",
@@ -1245,11 +1251,11 @@
         }
       },
       "source_class": "synthetic",
-      "source_sha256": "5d687925b648f3121b9b774c0a611c8a8cb42e823b4fc9f93eff26ac89977c71",
       "tool_versions": {
         "braiins": "synthetic-tool-1.0",
         "hashcore": "synthetic-tool-1.0"
-      }
+      },
+      "source_sha256": "f8ed566107490d5a8535ba0041833cd8662b23a2bb9d1f2084fa5032e5d806ad"
     }
   ],
   "hardware_validated": false,

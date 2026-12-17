@@ -8,7 +8,7 @@ final class FirmwarePlan
 
     public const DRIVER = 'fake-firmware-1.0';
 
-    public const MUTATIONS = ['restore_stock', 'install_destination', 'pool_replace', 'settings_apply'];
+    public const MUTATIONS = ['pool_replace_before_flash', 'restore_stock', 'install_destination', 'pool_replace', 'settings_apply'];
 
     /** @return array<string, mixed> */
     public static function capabilities(): array
@@ -52,7 +52,7 @@ final class FirmwarePlan
         }
         TargetManifest::payload('pool_replace', $request['configuration']['pools']);
         TargetManifest::payload('settings_apply', $request['configuration']['settings']);
-        $stages = ['detect_source', 'validate_compatibility'];
+        $stages = ['detect_source', 'validate_compatibility', 'pool_replace_before_flash'];
         if ($request['intermediate'] !== null) {
             $stages = array_merge($stages, ['restore_stock', 'rediscover_stock', 'verify_stock']);
         }
@@ -65,7 +65,13 @@ final class FirmwarePlan
     public static function validate(array $plan): void
     {
         self::keys($plan, ['schema_version', 'driver_version', 'request', 'stages']);
-        if (! is_array($plan['request']) || CanonicalJson::encode($plan) !== CanonicalJson::encode(self::build($plan['request']))) {
+        if (! is_array($plan['request'])) {
+            throw new WorkflowFailure('changed_plan');
+        }
+        $current = self::build($plan['request']);
+        $legacy = $current;
+        $legacy['stages'] = array_values(array_diff($legacy['stages'], ['pool_replace_before_flash']));
+        if (CanonicalJson::encode($plan) !== CanonicalJson::encode($current) && CanonicalJson::encode($plan) !== CanonicalJson::encode($legacy)) {
             throw new WorkflowFailure('changed_plan');
         }
     }
@@ -112,12 +118,16 @@ final class FirmwarePlan
         if ($result['schema_version'] !== self::VERSION || $result['driver_version'] !== self::DRIVER || ! in_array($result['mode'], ['synthetic', 'dry-run'], true) || ! in_array($result['state'], ['planned', 'verified', 'blocked', 'unknown'], true) || ! is_bool($result['no_effect']) || ! in_array($result['recovery']['action'], ['none', 'replan', 'reconcile', 'manual_recovery'], true) || $result['recovery']['retryable'] !== false || ! is_array($result['stages']) || ! array_is_list($result['stages']) || ! is_array($result['evidence']) || ! array_is_list($result['evidence']) || ($result['code'] !== null && ! in_array($result['code'], array_merge(WorkflowFailure::ACTION_CODES, ['interrupted']), true))) {
             throw new WorkflowFailure('malformed_result');
         }
-        if (($result['state'] === 'planned') !== ($result['mode'] === 'dry-run') || (in_array($result['state'], ['planned', 'blocked'], true) && ! $result['no_effect']) || (in_array($result['state'], ['planned', 'verified'], true) !== ($result['code'] === null)) || count($result['stages']) > 11 || count($result['evidence']) > 11) {
+        if (($result['state'] === 'planned') !== ($result['mode'] === 'dry-run') || (in_array($result['state'], ['planned', 'blocked'], true) && ! $result['no_effect']) || (in_array($result['state'], ['planned', 'verified'], true) !== ($result['code'] === null)) || count($result['stages']) > 12 || count($result['evidence']) > 12) {
             throw new WorkflowFailure('malformed_result');
         }
         $direct = ['detect_source', 'validate_compatibility', 'install_destination', 'rediscover_destination', 'verify_destination', 'pool_replace', 'settings_apply', 'verify_configuration'];
         $intermediate = array_merge(array_slice($direct, 0, 2), ['restore_stock', 'rediscover_stock', 'verify_stock'], array_slice($direct, 2));
         $names = array_column($result['stages'], 'stage');
+        if (in_array('pool_replace_before_flash', $names, true)) {
+            array_splice($direct, 2, 0, ['pool_replace_before_flash']);
+            array_splice($intermediate, 2, 0, ['pool_replace_before_flash']);
+        }
         $complete = in_array($result['state'], ['planned', 'verified'], true);
         if ($names !== []) {
             $expected = in_array('restore_stock', $names, true) ? $intermediate : $direct;
@@ -133,7 +143,7 @@ final class FirmwarePlan
         $finished = 0;
         foreach ($result['stages'] as $index => $stage) {
             self::keys($stage, ['schema_version', 'stage', 'state', 'started_at_ms', 'finished_at_ms', 'evidence']);
-            if ($stage['schema_version'] !== self::VERSION || ! in_array($stage['stage'], ['detect_source', 'validate_compatibility', 'restore_stock', 'rediscover_stock', 'verify_stock', 'install_destination', 'rediscover_destination', 'verify_destination', 'pool_replace', 'settings_apply', 'verify_configuration'], true) || ($stage['state'] !== ($result['mode'] === 'dry-run' ? 'planned' : (in_array($stage['stage'], self::MUTATIONS, true) ? 'applied' : 'verified'))) || ! is_int($stage['started_at_ms']) || ! is_int($stage['finished_at_ms']) || $stage['started_at_ms'] < $finished || $stage['finished_at_ms'] < $stage['started_at_ms']) {
+            if ($stage['schema_version'] !== self::VERSION || ! in_array($stage['stage'], ['detect_source', 'validate_compatibility', 'pool_replace_before_flash', 'restore_stock', 'rediscover_stock', 'verify_stock', 'install_destination', 'rediscover_destination', 'verify_destination', 'pool_replace', 'settings_apply', 'verify_configuration'], true) || ($stage['state'] !== ($result['mode'] === 'dry-run' ? 'planned' : (in_array($stage['stage'], self::MUTATIONS, true) ? 'applied' : 'verified'))) || ! is_int($stage['started_at_ms']) || ! is_int($stage['finished_at_ms']) || $stage['started_at_ms'] < $finished || $stage['finished_at_ms'] < $stage['started_at_ms']) {
                 throw new WorkflowFailure('malformed_result');
             }
             $finished = $stage['finished_at_ms'];

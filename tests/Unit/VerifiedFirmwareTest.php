@@ -12,6 +12,15 @@ use Tests\Support\FirmwareProof;
 
 class VerifiedFirmwareTest extends TestCase
 {
+    public function test_legacy_verified_transition_remains_valid(): void
+    {
+        $proof = FirmwareProof::bundle(legacy: true);
+        [$run, $canonical] = FirmwareProof::target($proof);
+        $expected = VerifiedTransition::expected($run, $canonical, $proof, FirmwareProof::KEY);
+        $this->assertSame('vnish', $expected['firmware_family']);
+        $this->assertSame('synthetic-2.0', $expected['firmware_version']);
+    }
+
     public function test_verified_retained_proof_changes_only_current_firmware_and_preserves_source_history(): void
     {
         $proof = FirmwareProof::bundle();

@@ -3,6 +3,7 @@
 namespace Tests\Database;
 
 use App\Domain\CanonicalJson;
+use App\Domain\TargetManifest;
 use App\Domain\WorkflowFailure;
 use App\Infrastructure\Firmware\ReplaySession;
 use App\Infrastructure\Firmware\VendorReplay;
@@ -72,6 +73,66 @@ class FirmwareLockedReadinessTest extends TestCase
         $this->assertSame($calls, $vendor->calls);
         $this->assertSame($effects, DB::table('target_evidence')->where('manifest_id', $id)->where('phase', 'firmware_effect')->count());
         $this->assertSame($changed, DB::table('replay_target_states')->where('workflow_id', $run)->value('state'));
+    }
+
+    public function test_pre_flash_pool_write_checks_the_signed_address_under_lock(): void
+    {
+        [$run, $id, $plan, $session] = $this->transition('stock');
+        $deadline = now()->getTimestampMs() + 10000;
+        $state = json_decode(DB::table('replay_target_states')->where('workflow_id', $run)->value('state'), true);
+        $state['identity']['ip_address'] = '192.0.2.99';
+        DB::table('replay_target_states')->where('workflow_id', $run)->update(['state' => CanonicalJson::encode($state)]);
+        $before = $session->observe($deadline, fn () => false);
+        try {
+            $session->apply('pool_replace_before_flash', $plan, $before, $deadline, fn () => false);
+            $this->fail('An unreviewed address must not authorize a pool write.');
+        } catch (WorkflowFailure $failure) {
+            $this->assertSame('target_mismatch', $failure->getMessage());
+            $this->assertTrue($failure->noEffect);
+        }
+        $this->assertSame(0, DB::table('target_evidence')->where('manifest_id', $id)->where('phase', 'firmware_effect')->count());
+    }
+
+    public function test_legacy_plan_cannot_dispatch_a_mutation_through_the_session(): void
+    {
+        $target = $this->firmwareTransition('stock');
+        $plan = $target['plan'];
+        array_splice($plan['stages'], 2, 1);
+        $manifest = DB::table('target_manifests')->where('id', $target['manifest'])->first();
+        $document = json_decode($manifest->document, true);
+        $key = (string) config('app.key');
+        $document['payload_hash'] = TargetManifest::payloadHash($plan, $key);
+        $manifest->document = CanonicalJson::encode($document);
+        $manifest->signature = TargetManifest::sign($document, $key);
+        $session = new ReplaySession($manifest, $plan);
+        foreach (['pool_replace_before_flash', 'install_destination'] as $stage) {
+            try {
+                $session->apply($stage, $plan, [], now()->getTimestampMs() + 1000, fn () => false);
+                $this->fail('A legacy plan must not dispatch a mutation.');
+            } catch (WorkflowFailure $failure) {
+                $this->assertSame('changed_plan', $failure->getMessage());
+                $this->assertTrue($failure->noEffect);
+            }
+        }
+        $this->assertSame(0, DB::table('target_evidence')->where('manifest_id', $manifest->id)->where('phase', 'firmware_effect')->count());
+    }
+
+    public function test_stage_absent_from_current_plan_cannot_dispatch(): void
+    {
+        [$run, $id, $plan, $session] = $this->transition('stock');
+        $state = DB::table('replay_target_states')->where('workflow_id', $run)->value('state');
+        $vendor = new VendorReplay;
+        $this->app->instance(VendorReplay::class, $vendor);
+        try {
+            $session->apply('restore_stock', $plan, [], now()->getTimestampMs() + 1000, fn () => false);
+            $this->fail('A stage absent from the signed plan must not dispatch.');
+        } catch (WorkflowFailure $failure) {
+            $this->assertSame('changed_plan', $failure->getMessage());
+            $this->assertTrue($failure->noEffect);
+        }
+        $this->assertSame($state, DB::table('replay_target_states')->where('workflow_id', $run)->value('state'));
+        $this->assertSame(0, $vendor->calls);
+        $this->assertSame(0, DB::table('target_evidence')->where('manifest_id', $id)->where('phase', 'firmware_effect')->count());
     }
 
     public function test_shared_normalization_preserves_explicit_unknown_and_false_without_retaining_text(): void

@@ -50,12 +50,61 @@ class FirmwareDriverTest extends TestCase
             $result = $driver->execute($manifest, $plan, $session, fn () => false, 1000);
             $this->assertSame('verified', $result['state']);
             $this->assertSame($plan['stages'], array_column($session->events, 'stage'));
-            $this->assertSame($source === 'braiins' ? 4 : 3, $session->writes);
+            $this->assertSame($source === 'braiins' ? 5 : 4, $session->writes);
             $this->assertFalse($session->settings['ignore_broken_sensors']);
             $this->assertSame('verified', $driver->reconcile($manifest, $plan, $session, fn () => false, 1000)['state']);
             $this->assertSame('verified', $driver->reconcile($manifest, $plan, $session, fn () => false, 1000)['state']);
-            $this->assertSame($source === 'braiins' ? 4 : 3, $session->writes);
+            $this->assertSame($source === 'braiins' ? 5 : 4, $session->writes);
         }
+    }
+
+    public function test_pools_are_applied_before_flash_and_restored_after_a_reset(): void
+    {
+        foreach (['stock', 'braiins'] as $source) {
+            $driver = new FakeDriver(fn () => 100);
+            $plan = $driver->plan(self::request($source));
+            $manifest = self::manifest($plan);
+            $session = new MemoryFirmwareSession($manifest);
+            $session->afterRecord = function (array $event) use ($session, $plan): void {
+                if (in_array($event['stage'], ['restore_stock', 'install_destination'], true)) {
+                    $this->assertSame(FirmwarePlan::configHash($plan['request']['configuration']['pools']), $session->observation['pools_hash']);
+                    if ($event['stage'] === 'install_destination') {
+                        $session->observation['pools_hash'] = null;
+                    }
+                }
+            };
+            $result = $driver->execute($manifest, $plan, $session, fn () => false, 1000);
+            $this->assertSame('verified', $result['state']);
+            $this->assertSame(FirmwarePlan::configHash($plan['request']['configuration']['pools']), $session->observation['pools_hash']);
+        }
+    }
+
+    public function test_unreviewed_source_address_blocks_pool_write(): void
+    {
+        foreach (['stock', 'braiins'] as $source) {
+            $driver = new FakeDriver(fn () => 100);
+            $plan = $driver->plan(self::request($source));
+            $manifest = self::manifest($plan);
+            $session = new MemoryFirmwareSession($manifest);
+            $session->observation['identity']['ip_address'] = '192.0.2.99';
+            $result = $driver->execute($manifest, $plan, $session, fn () => false, 1000);
+            $this->assertSame('blocked', $result['state']);
+            $this->assertSame('target_mismatch', $result['code']);
+            $this->assertSame(0, $session->writes);
+        }
+    }
+
+    public function test_legacy_plan_cannot_start_a_new_execution(): void
+    {
+        $driver = new FakeDriver(fn () => 100);
+        $plan = $driver->plan(self::request());
+        array_splice($plan['stages'], 2, 1);
+        $manifest = self::manifest($plan);
+        $session = new MemoryFirmwareSession($manifest);
+        $result = $driver->execute($manifest, $plan, $session, fn () => false, 1000);
+        $this->assertSame('blocked', $result['state']);
+        $this->assertSame('changed_plan', $result['code']);
+        $this->assertSame(0, $session->writes);
     }
 
     public static function invalidRequests(): array
@@ -84,9 +133,9 @@ class FirmwareDriverTest extends TestCase
     {
         return ['identity mismatch' => ['identity', 'blocked', 'target_mismatch', 0], 'stale authorization' => ['authorization', 'blocked', 'unauthorized', 0], 'stale fence' => ['fence', 'blocked', 'stale_lease', 0],
             'failure before write' => ['failure', 'blocked', 'unreachable', 0], 'interruption' => ['interruption', 'unknown', 'interrupted', 1],
-            'unknown outcome' => ['unknown', 'unknown', 'unknown', 1], 'destination mismatch' => ['destination', 'unknown', 'readback_mismatch', 1],
+            'unknown outcome' => ['unknown', 'unknown', 'unknown', 1], 'destination mismatch' => ['destination', 'unknown', 'readback_mismatch', 2],
             'cancelled after write' => ['cancel', 'unknown', 'cancelled', 1], 'timeout after write' => ['timeout', 'unknown', 'timeout', 1],
-            'stock mismatch' => ['stock', 'unknown', 'readback_mismatch', 1]];
+            'stock mismatch' => ['stock', 'unknown', 'readback_mismatch', 2]];
     }
 
     #[DataProvider('outcomes')]
@@ -142,7 +191,7 @@ class FirmwareDriverTest extends TestCase
         $result = $driver->execute($manifest, $plan, $session, function () use (&$cancelled) {
             return $cancelled;
         }, 1000);
-        $this->assertSame(3, $session->writes);
+        $this->assertSame(4, $session->writes);
         $this->assertFalse($result['no_effect']);
         $this->assertSame($plan['stages'], array_column($result['stages'], 'stage'));
         $this->assertSame($session->events, $result['stages']);
@@ -178,7 +227,7 @@ class FirmwareDriverTest extends TestCase
         $this->assertSame('unknown', $result['state']);
         $this->assertSame('readback_mismatch', $result['code']);
         $this->assertSame('manual_recovery', $result['recovery']['action']);
-        $this->assertSame(4, $session->writes);
+        $this->assertSame(5, $session->writes);
     }
 
     public function test_capabilities_pin_versions_and_plan_cannot_skip_required_stages(): void
@@ -281,7 +330,7 @@ class MemoryFirmwareSession implements Session
             if (in_array($this->mode, ['destination', 'stock'], true)) {
                 $this->observation['firmware']['version'] = 'wrong';
             }
-        } elseif ($stage === 'pool_replace') {
+        } elseif (in_array($stage, ['pool_replace_before_flash', 'pool_replace'], true)) {
             $this->observation['pools_hash'] = FirmwarePlan::configHash($plan['request']['configuration']['pools']);
         } else {
             $this->settings = $plan['request']['configuration']['settings'];

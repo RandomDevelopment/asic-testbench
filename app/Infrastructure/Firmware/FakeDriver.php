@@ -58,6 +58,9 @@ class FakeDriver implements Driver
         $stages = $evidence = [];
         try {
             $this->validate($manifest, $plan);
+            if (! in_array('pool_replace_before_flash', $plan['stages'], true)) {
+                throw new WorkflowFailure('changed_plan');
+            }
             $deadlineMs = min($deadlineMs, $manifest['expires_at_ms'], ($this->clock)() + 10000);
             $expected = $manifest['expected'];
             $firmware = null;
@@ -75,6 +78,9 @@ class FakeDriver implements Driver
                     $this->firmware($firmware, $before);
                 } elseif ($before['firmware']['control_board'] !== $plan['request']['control_board'] || $before['firmware']['distributor'] !== 'synthetic' || $before['firmware']['family'] !== $expected['firmware_family'] || $before['firmware']['version'] !== $expected['firmware_version']) {
                     throw new WorkflowFailure('target_mismatch');
+                }
+                if ($stage === 'pool_replace_before_flash') {
+                    TargetManifest::assertMatches($manifest['expected'], $before['identity']);
                 }
                 if (in_array($stage, FirmwarePlan::MUTATIONS, true)) {
                     TransitionReadback::assertReady($before);

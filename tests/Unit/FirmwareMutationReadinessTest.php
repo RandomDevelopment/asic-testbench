@@ -11,7 +11,7 @@ class FirmwareMutationReadinessTest extends TestCase
     public static function readinessChanges(): array
     {
         $cases = [];
-        foreach ([['braiins', 'verify_stock', 1], ['stock', 'verify_destination', 1], ['stock', 'pool_replace', 2]] as [$source, $stage, $writes]) {
+        foreach ([['braiins', 'verify_stock', 2], ['stock', 'verify_destination', 2], ['stock', 'pool_replace', 3]] as [$source, $stage, $writes]) {
             foreach (['unknown boot' => ['boot_complete' => null], 'false boot' => ['boot_complete' => false], 'untyped boot' => ['boot_complete' => 1], 'unknown capabilities' => ['capabilities' => null], 'missing capability' => ['capabilities' => ['pools' => true]], 'false capability' => ['capabilities' => ['pools' => true, 'settings' => false]], 'untyped capability' => ['capabilities' => ['pools' => true, 'settings' => 1]], 'unknown extra flag' => ['capabilities' => ['pools' => true, 'settings' => true, 'other' => null]]] as $name => $flags) {
                 $cases[$stage.' '.$name] = [$source, $stage, $writes, $flags];
             }

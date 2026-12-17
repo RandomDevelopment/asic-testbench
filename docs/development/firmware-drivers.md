@@ -33,6 +33,7 @@ The direct path has these stages:
 ```text
 detect_source
 validate_compatibility
+pool_replace_before_flash
 install_destination
 rediscover_destination
 verify_destination
@@ -47,7 +48,7 @@ The Braiins path inserts `restore_stock`, `rediscover_stock`, and `verify_stock`
 
 `ExactTargets::execute($manifestId)` or an existing scheduled `firmware` action dispatches `ReplayFirmware`. The executor keeps the original signature, actor capability, immediate issue #16 identity preflight, fencing, cancellation, original job deadline, exclusive attempt, and duplicate behavior. `ReplaySession` authenticates the same signed target and plan, rechecks authorization and leases before every synthetic mutation, compares fresh identity and prior state under the paired lease guard, and atomically saves the synthetic effect with an immutable effect marker. No discovery scope becomes a mutation target. Firmware stages build fixed one-target synthetic HashCore or Braiins inputs inside that fenced transaction and retain tool metadata, normalized results and redacted stdout/stderr references. Failed dispatch diagnostics commit before the session propagates uncertainty. An adapter reporting an effect or uncertain dispatch makes the attempt unknown even if no local replay state update completed.
 
-After a firmware stage, the driver compares fresh MAC, model, serial and controller evidence, destination family/version, distributor, board, and synthetic artifact identity. A new single IPv4 location may match after rediscovery only when the retained identity matches. The immutable source expectations remain in the original signed target. Pool and settings stages run only after destination verification and require final keyed-digest readback. The outer executor independently re-reads the destination and validates the `replay-firmware-1.0` receipt, `fake-firmware-1.0` result, and complete ordered stage list. A receipt alone is insufficient.
+After a firmware stage, the driver compares fresh MAC, model, serial and controller evidence, destination family/version, distributor, board, and synthetic artifact identity. A new single IPv4 location may match after rediscovery only when the retained identity matches. The immutable source expectations remain in the original signed target. Pools are applied before the first flash, then reapplied after destination verification. Settings are applied after destination verification, and final keyed-digest readback checks both pools and settings. The outer executor independently re-reads the destination and validates the `replay-firmware-1.0` receipt, `fake-firmware-1.0` result, and complete ordered stage list. A receipt alone is insufficient.
 
 The existing scheduler records a verified fake effect without advancing the workflow, declaring a test PASS, resuming mining, or completing final pause. Those decisions remain with their owning issues.
 

@@ -28,7 +28,7 @@ class FirmwareEvidenceReviewRegressionTest extends TestCase
 
     public static function mutationPreflights(): array
     {
-        return [['braiins', 'verify_stock', ['restore_stock']], ['stock', 'verify_destination', ['install_destination']], ['stock', 'pool_replace', ['install_destination', 'pool_replace']]];
+        return [['braiins', 'verify_stock', ['pool_replace_before_flash', 'restore_stock']], ['stock', 'verify_destination', ['pool_replace_before_flash', 'install_destination']], ['stock', 'pool_replace', ['pool_replace_before_flash', 'install_destination', 'pool_replace']]];
     }
 
     #[DataProvider('mutationPreflights')]

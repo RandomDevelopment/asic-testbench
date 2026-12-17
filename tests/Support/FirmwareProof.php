@@ -14,13 +14,19 @@ class FirmwareProof
 {
     public const KEY = '0123456789abcdef0123456789abcdef';
 
-    public static function bundle(): array
+    public static function bundle(bool $legacy = false): array
     {
         $plan = FirmwarePlan::build(FirmwareDriverTest::request());
         $document = FirmwareDriverTest::manifest($plan);
         $document['payload_hash'] = TargetManifest::payloadHash($plan, self::KEY);
         $session = new MemoryFirmwareSession($document);
         $result = (new FakeDriver(fn () => 100))->execute($document, $plan, $session, fn () => false, 1000);
+        if ($legacy) {
+            array_splice($plan['stages'], 2, 1);
+            array_splice($result['stages'], 2, 1);
+            array_splice($result['evidence'], 2, 1);
+            $document['payload_hash'] = TargetManifest::payloadHash($plan, self::KEY);
+        }
         $receipt = ['acknowledged' => true, 'manifest_id' => $document['id'], 'action' => 'firmware', 'adapter_version' => ReplayFirmware::VERSION, 'firmware_result' => $result];
         $identity = $session->observation['identity'];
         $poolsHash = TargetManifest::payloadHash($plan['request']['configuration']['pools'], self::KEY);

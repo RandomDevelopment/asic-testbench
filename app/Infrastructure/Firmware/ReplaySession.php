@@ -96,7 +96,7 @@ class ReplaySession implements AuditSession
         $effect = false;
         $vendorFailure = null;
         try {
-            if (! in_array($stage, FirmwarePlan::MUTATIONS, true) || CanonicalJson::encode($plan) !== CanonicalJson::encode($this->plan)) {
+            if (! in_array($stage, FirmwarePlan::MUTATIONS, true) || ! in_array($stage, $plan['stages'], true) || ! in_array('pool_replace_before_flash', $plan['stages'], true) || CanonicalJson::encode($plan) !== CanonicalJson::encode($this->plan)) {
                 throw new WorkflowFailure('changed_plan');
             }
             $lease = $this->document['lease'];
@@ -110,6 +110,9 @@ class ReplaySession implements AuditSession
                 }
                 $state = json_decode($row->state, true, flags: JSON_THROW_ON_ERROR);
                 TargetManifest::assertMatches($before['identity'], $state['identity']);
+                if ($stage === 'pool_replace_before_flash') {
+                    TargetManifest::assertMatches($this->document['expected'], $state['identity']);
+                }
                 if (CanonicalJson::encode($state['firmware'] ?? null) !== CanonicalJson::encode($before['firmware']) || $state['pools_hash'] !== $before['pools_hash'] || $state['settings_hash'] !== $before['settings_hash']) {
                     throw new WorkflowFailure('readback_mismatch');
                 }
@@ -135,7 +138,7 @@ class ReplaySession implements AuditSession
                     }
                     $state['firmware'] = $vendor['readback']['firmware'];
                     $state['identity'] = $vendor['readback']['identity'];
-                } elseif ($stage === 'pool_replace') {
+                } elseif (in_array($stage, ['pool_replace_before_flash', 'pool_replace'], true)) {
                     TargetManifest::payload('pool_replace', $request['configuration']['pools']);
                     $state['encrypted_pools'] = Crypt::encryptString(CanonicalJson::encode($request['configuration']['pools']));
                     $state['pools_hash'] = TargetManifest::payloadHash($request['configuration']['pools'], (string) config('app.key'));
