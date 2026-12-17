@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path('/usr/lib/testbench-release') if Path('/usr/lib/test
 from build import normalized_oci
 from contract import canonical, decode, digest, exact, integer, read_development_update_status, require, version_order
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from feed import FeedError, GithubFeed, MAX_DOCUMENT
+from feed import FeedError, GithubFeed, MAX_DOCUMENT, policy_command
 from printer_admission import patched_cups
 
 LOG = logging.getLogger(__name__)
@@ -238,16 +238,7 @@ class Updater:
             return preferences.get('automatic') is True
 
     def feed_policy_command(self):
-        directory = Path(__file__).resolve().parent
-        php = shutil.which('php')
-        if php is not None:
-            return [php, str(directory / 'destination-admission.php')]
-        image = json.loads((self.instance / 'compose.json').read_bytes())['services']['web']['image']
-        require(isinstance(image, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,254}', image))
-        return ['docker', 'run', '--rm', '-i', '--pull', 'never', '--network', 'none', '--read-only',
-                '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--user', '65534:65534',
-                '--mount', f'type=bind,source={directory},target=/policy,readonly', '--entrypoint', 'php', image,
-                '/policy/destination-admission.php']
+        return policy_command(Path(__file__).resolve().parent, self.instance)
 
     def host_supports_candidate(self, manifest, root=Path('/')):
         if manifest['schema_version'] < 3:
@@ -597,6 +588,11 @@ class Updater:
             self.finish('current', version=manifest['version'], sequence=manifest['sequence'],
                         source_sha=manifest['source_sha'], error=None, post_update_pending=manifest['source_sha'],
                         migrations_applied=False, pre_update_dump=None)
+            if Path('/usr/local/sbin/testbench-install-hashcore').is_file():
+                try:
+                    subprocess.run(['systemctl', 'start', '--no-block', 'testbench-hashcore.service'], check=False)
+                except OSError:
+                    LOG.warning('Could not start HashCore installation; the timer will retry')
             LOG.info('Persisted post-update wizard flag for %s', manifest['source_sha'])
         except Exception as error:
             LOG.warning('Update step failed (%s)', type(error).__name__)

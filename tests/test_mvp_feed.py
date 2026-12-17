@@ -41,6 +41,22 @@ def fixture_client(enabled=lambda: True):
 
 
 class GithubUpdateFeedTest(unittest.TestCase):
+    def test_policy_command_uses_host_php_or_isolated_web_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'compose.json').write_text(json.dumps({'services': {'web': {'image': 'testbench-web:current'}}}))
+            with patch.object(feed.shutil, 'which', return_value='/usr/bin/php'):
+                self.assertEqual(feed.policy_command(root, root), ['/usr/bin/php', str(root / 'destination-admission.php')])
+            with patch.object(feed.shutil, 'which', return_value=None):
+                command = feed.policy_command(root, root)
+                self.assertEqual(command[:2], ['docker', 'run'])
+                self.assertIn('--network', command)
+                self.assertIn('none', command)
+                self.assertEqual(command[-2:], ['testbench-web:current', '/policy/destination-admission.php'])
+                (root / 'compose.json').write_text(json.dumps({'services': {'web': {'image': '--bad'}}}))
+                with self.assertRaises(ValueError):
+                    feed.policy_command(root, root)
+
     def test_only_public_github_asset_redirects_are_admitted_without_authorization(self):
         for location, is_asset in [('https://10.0.3.185/', True),
                                    ('https://release-assets.githubusercontent.com/some/file', False),

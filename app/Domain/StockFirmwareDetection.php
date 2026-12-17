@@ -8,7 +8,7 @@ final class StockFirmwareDetection
 {
     public const VERSION = 'stock-detection-1.0';
 
-    public const PARSER = 'stock-signatures-1.3';
+    public const PARSER = 'stock-signatures-1.4';
 
     /** @param array<string, mixed> $artifact
      * @return array<string, mixed>
@@ -120,6 +120,8 @@ final class StockFirmwareDetection
         return match ($model) {
             's19 pro' => 's19pro',
             's19j pro' => 's19jpro',
+            's19k pro' => 's19kpro',
+            's19 xp' => 's19xp',
             's21 pro' => 's21pro',
             default => $model,
         };

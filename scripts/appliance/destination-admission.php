@@ -41,7 +41,7 @@ try {
     $deadline = $input['deadline_ms'];
     if ($purpose === DestinationPurpose::UpdateMetadata || $purpose === DestinationPurpose::ArtifactAcquisition) {
         $hosts = $purpose === DestinationPurpose::UpdateMetadata
-            ? ['api.github.com'] : ['api.github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'];
+            ? ['api.github.com'] : ['api.github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'hashcore.s3.eu-central-1.amazonaws.com'];
         $rules = array_map(static fn (string $host): array => [
             'purpose' => $purpose, 'host' => $host, 'networks' => ['0.0.0.0/1', '128.0.0.0/1', '2000::/3'],
             'scheme' => 'https', 'port' => 443, 'timeout_ms' => $purpose === DestinationPurpose::UpdateMetadata ? 30000 : 300000,

@@ -2,6 +2,8 @@
 
 Bench uses the asic-rs sidecar to identify stock Bitmain firmware through HTTP Digest and VNish through its unlock API. It displays the model, installed firmware, and serial when the miner supplies them. The timed VNish workflow also requires the existing identity readbacks from the miner API. Timed testing supports Antminer S21, S19 Pro, and S19j Pro miners already running MegaMiner VNish. Each of these models on stock firmware stops at firmware preflight because the appliance lacks an approved live installer. See the [firmware transition guide](../firmware-transitions.md).
 
+The development appliance downloads [HashCore Toolkit Linux x64 1.7.5](https://hashcore.com/toolkit) after boot and checks it after application updates. The installer verifies SHA-256 `6bd5b07965ab08ef692b4b2cdcbd7e7b726ebe4084b5e378000413caad3ca32d` and installs the CLI at `/usr/local/bin/hashcore-toolkit-cli`. If the download fails, the appliance retries every 15 minutes. Run `sudo systemctl start testbench-hashcore.service` to retry immediately, or `sudo testbench-install-hashcore /path/to/HashcoreToolkit-1.7.5-Linux_x64.zip` to install a local archive. Existing appliances need the updated host updater kit to receive the installer and timer. The vendor binary is not distributed in the OVA. Installing it does not connect it to Bench or enable firmware flashing.
+
 ## Set up the bench
 
 1. In Settings, select the site and timezone, configure the reviewed miner network, and name the physical bench slots.

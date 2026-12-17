@@ -40,6 +40,18 @@ class FeedError(ValueError):
     pass
 
 
+def policy_command(directory, instance):
+    php = shutil.which('php')
+    if php is not None:
+        return [php, str(directory / 'destination-admission.php')]
+    image = json.loads((instance / 'compose.json').read_bytes())['services']['web']['image']
+    require(isinstance(image, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,254}', image))
+    return ['docker', 'run', '--rm', '-i', '--pull', 'never', '--network', 'none', '--read-only',
+            '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--user', '65534:65534',
+            '--mount', f'type=bind,source={directory},target=/policy,readonly', '--entrypoint', 'php', image,
+            '/policy/destination-admission.php']
+
+
 def destination(url):
     require(isinstance(url, str) and 0 < len(url) <= 8192 and re.fullmatch(r'[!-~]+', url) is not None and '\\' not in url)
     parsed = urlsplit(url)

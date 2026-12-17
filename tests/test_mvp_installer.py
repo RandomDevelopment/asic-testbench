@@ -61,6 +61,18 @@ class UpdaterInstallationTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('--recover-only', result.stdout)
 
+    def test_install_makes_release_policy_readable_for_unprivileged_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, instance = self.fixture(root)
+            release = root / 'usr/lib/testbench-release'
+            release.mkdir(parents=True, mode=0o700)
+            installer.install_files(source, root, instance)
+            self.assertEqual(release.stat().st_mode & 0o777, 0o755)
+            self.assertEqual((release / 'policy').stat().st_mode & 0o777, 0o755)
+            self.assertEqual((release / 'destination-admission.php').stat().st_mode & 0o777, 0o644)
+            self.assertEqual((release / 'policy/DestinationPolicy.php').stat().st_mode & 0o777, 0o644)
+
     def test_tampered_kit_does_not_change_the_existing_helper(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); source, instance = self.fixture(root)
@@ -115,4 +127,7 @@ class UpdaterInstallationTest(unittest.TestCase):
                 calls.append(command)
             with patch.object(installer, 'Path', side_effect=guest_path), patch.object(installer.os, 'geteuid', return_value=0), patch.object(installer.subprocess, 'run', side_effect=systemctl), patch('sys.argv', ['install.py', '--source', str(source)]):
                 installer.main()
-            self.assertEqual(calls[-1], ['systemctl', 'enable', '--now', 'testbench-update.timer'])
+            self.assertEqual(calls[-2:], [
+                ['systemctl', 'enable', '--now', 'testbench-update.timer'],
+                ['systemctl', 'enable', '--now', 'testbench-hashcore.timer'],
+            ])

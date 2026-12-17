@@ -80,7 +80,9 @@ final class FirmwareTransitionPlanner
             return ['status' => 'keep', 'message' => 'Keep the installed firmware. Apply and verify the approved settings and pools before testing.'] + $result;
         }
         $map = CanonicalJson::decode(file_get_contents(config_path('firmware-transitions.json')));
-        $path = $map[$model][$source.':'.$target->value] ?? null;
+        $mapModel = in_array($model, ['Antminer S19', 'Antminer S19 Pro', 'Antminer S19j', 'Antminer S19k Pro', 'Antminer S19 XP'], true)
+            ? 'Antminer S19 family' : $model;
+        $path = $map[$mapModel][$source.':'.$target->value] ?? null;
         if ($path === null) {
             return $result + ['message' => 'There is no documented transition for this source and target.'];
         }
@@ -181,9 +183,11 @@ final class FirmwareTransitionPlanner
             'antminers21', 's21' => 'Antminer S21',
             'antminers19jpro', 's19jpro' => 'Antminer S19j Pro',
             'antminers21pro', 's21pro' => 'Antminer S21 Pro',
-            'antminers19', 's19', 'antminers19pro', 's19pro',
-            'antminers19j', 's19j', 'antminers19kpro', 's19kpro',
-            'antminers19xp', 's19xp' => 'Antminer S19 family',
+            'antminers19', 's19' => 'Antminer S19',
+            'antminers19pro', 's19pro' => 'Antminer S19 Pro',
+            'antminers19j', 's19j' => 'Antminer S19j',
+            'antminers19kpro', 's19kpro' => 'Antminer S19k Pro',
+            'antminers19xp', 's19xp' => 'Antminer S19 XP',
             default => null,
         };
     }

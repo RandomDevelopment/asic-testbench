@@ -29,6 +29,9 @@ final class StockFirmwareDetectionTest extends TestCase
         yield 'system info explicit stock' => ['{"fw_name":"Bitmain","minertype":"Antminer S21","system_filesystem_version":"FR-1.12(251009-S21)"}', 'bitmain-system-info', 'confirmed', 'stock'];
         yield 'system info stock S19 Pro display name' => ['{"fw_name":"Bitmain","minertype":"Antminer S19 Pro","system_filesystem_version":"FR-1.12(251009-S19Pro)"}', 'bitmain-system-info', 'confirmed', 'stock'];
         yield 'system info stock S19j Pro display name' => ['{"fw_name":"Bitmain","minertype":"Antminer S19j Pro","system_filesystem_version":"FR-1.12(251009-S19jPro)"}', 'bitmain-system-info', 'confirmed', 'stock'];
+        yield 'system info stock S19k Pro display name' => ['{"fw_name":"Bitmain","minertype":"Antminer S19k Pro","system_filesystem_version":"FR-1.12(251009-S19kPro)"}', 'bitmain-system-info', 'confirmed', 'stock'];
+        yield 'system info stock S19 XP display name' => ['{"fw_name":"Bitmain","minertype":"Antminer S19 XP","system_filesystem_version":"FR-1.12(251009-S19XP)"}', 'bitmain-system-info', 'confirmed', 'stock'];
+        yield 'different S19 model conflicts' => ['{"fw_name":"Bitmain","minertype":"Antminer S19 XP","system_filesystem_version":"FR-1.12(251009-S19kPro)"}', 'bitmain-system-info', 'conflicting', null];
         yield 'stock label without version' => ['{"firmware":"Stock"}', 'asicrs', 'probable', 'stock'];
         yield 'stock product version without family' => ['{"manufacturer":"Bitmain","minertype":"Antminer S21","system_filesystem_version":"FR-1.12(251009-S21)"}', 'bitmain-system-info', 'probable', 'stock'];
         yield 'hardware identity alone' => ['{"make":"Bitmain","model":"Antminer S21"}', 'asicrs', 'unknown', null];

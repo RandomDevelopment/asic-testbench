@@ -1,0 +1,16 @@
+{
+  "id": "hashcore-toolkit-linux-x64-1.7.5",
+  "vendor": "HashCore",
+  "product": "HashCore Toolkit CLI",
+  "version": "1.7.5+263",
+  "platform": "linux-x64",
+  "source_class": "vendor-download",
+  "url": "https://hashcore.s3.eu-central-1.amazonaws.com/toolkit/release/HashcoreToolkit-1.7.5-Linux_x64.zip",
+  "filename": "HashcoreToolkit-1.7.5-Linux_x64.zip",
+  "archive_sha256": "6bd5b07965ab08ef692b4b2cdcbd7e7b726ebe4084b5e378000413caad3ca32d",
+  "cli_sha256": "c294da73f28c78bb3af2270828097d372a3967da46d9ef3d57694ec50891111e",
+  "verification": "Pinned vendor download over TLS, reviewed archive and CLI SHA-256; no vendor signature verified",
+  "license": "HashCore vendor terms; redistribution not established",
+  "reviewed_by": "project release process",
+  "acquired_at": "2026-12-16"
+}
