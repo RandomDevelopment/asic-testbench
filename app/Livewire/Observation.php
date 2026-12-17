@@ -52,6 +52,8 @@ class Observation extends Component
 
     public string $sensorSetting = 'default';
 
+    public string $firmwareVersion = '';
+
     #[Locked]
     public string $keepMiningSite = '';
 
@@ -147,6 +149,7 @@ class Observation extends Component
                 'owner' => trim($this->owner), 'rating' => trim($this->rating), 'minutes' => $this->minutes,
                 'keep_running' => $this->keepMining === 'site' ? null : $this->keepMining === 'keep',
                 'poolOutcome' => $this->poolOutcome,
+                'firmwareVersion' => $this->firmwareVersion,
                 'ignore_broken_sensors' => $this->sensorSetting === 'default' ? null : $this->sensorSetting === 'on',
             ], $this->identityPreview, $this->discoverySelection, $this->keepMiningSite);
             session()->put($this->keepMiningKey(), $this->keepMining);

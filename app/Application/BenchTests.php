@@ -28,7 +28,7 @@ class BenchTests
 
     public function __construct(private VnishBenchAgent $agent, private WorkflowLeases $leases) {}
 
-    /** @param array{owner:string,rating:string,minutes:int,keep_running:?bool,poolOutcome?:string,ignore_broken_sensors?:?bool} $input
+    /** @param array{owner:string,rating:string,minutes:int,keep_running:?bool,poolOutcome?:string,ignore_broken_sensors?:?bool,firmwareVersion?:mixed} $input
      * @param  array<string,mixed>|null  $preview
      * @param  array{address:string,mac:?string,serial:?string}|null  $selection
      */
@@ -38,12 +38,17 @@ class BenchTests
         $id = (string) Str::ulid();
         $this->agent->event('Start clicked', $id, ['operator_id' => $actor->getKey()]);
         try {
+            if (isset($input['firmwareVersion']) && is_string($input['firmwareVersion'])) {
+                $version = trim($input['firmwareVersion']);
+                $input['firmwareVersion'] = $version === '' ? null : $version;
+            }
             Validator::make($input + ['address' => $address, 'slot' => $slot], [
                 'address' => 'required|ipv4', 'slot' => 'required|ulid', 'minutes' => 'required|integer|min:30|max:1440',
                 'rating' => 'nullable|numeric|min:0.01|max:10000', 'keep_running' => 'nullable|boolean',
                 'poolOutcome' => 'sometimes|required|string|max:26', 'ignore_broken_sensors' => 'nullable|boolean',
+                'firmwareVersion' => ['nullable', 'string', 'max:120', 'regex:'.VnishReadback::VERSION_PATTERN],
                 'owner' => ['nullable', 'string', 'max:80', 'regex:/^[\pL\pN ._()-]+$/uD'],
-            ])->validate();
+            ], ['firmwareVersion.regex' => 'Enter an exact MegaMiner VNish version, such as 1.3.6.'])->validate();
 
             DB::transaction(function () use ($actor, $id, $address, $slot, $input, $preview, $selection, $expectedSite): void {
                 $this->lockRegistry();
@@ -82,6 +87,7 @@ class BenchTests
                     'bench_context' => CanonicalJson::encode(['owner' => $input['owner'] === '' ? null : trim($input['owner']),
                         'rating' => $input['rating'] === '' ? null : (float) $input['rating'], 'keep_running' => $input['keep_running'] ?? (bool) $site->keep_mining_default,
                         'pool_outcome' => $poolOutcome, 'ignore_broken_sensors' => $input['ignore_broken_sensors'] ?? null,
+                        'firmware_version' => $input['firmwareVersion'] ?? null,
                         'timezone' => $site->timezone, 'protocol' => BenchTiming::VERSION, 'preview' => $preview,
                         'discovered_identity' => $discovered === null ? null : ['mac' => $discovered['mac'] ?? null, 'serial' => $discovered['serial'] ?? null]]),
                     'bench_progress' => CanonicalJson::encode(BenchTimeline::advance(['identity_reads' => 0], 'identify', now()->getTimestampMs()))]);
@@ -438,11 +444,14 @@ class BenchTests
         }
         if ($identity !== null && isset($p['first_identity'])) {
             $p['identity_confirmations'] = 2;
+            $targetVersion = $context['firmware_version'] ?? null;
             if ($stockCandidate) {
                 $this->recordVerifiedPlacement($run, [
                     'mac' => VnishReadback::mac($identity['mac'] ?? null),
                     'serial' => VnishReadback::serial($identity['serial'] ?? null),
                 ]);
+            }
+            if ($stockCandidate || ($targetVersion !== null && $identity['version'] !== $targetVersion)) {
                 $p['installed'] = $identity;
                 unset($p['first_identity']);
                 if ($p['abort'] ?? false) {
@@ -768,7 +777,9 @@ class BenchTests
 
         $p['error_code'] = $code;
         $this->terminal($run, $p, $context, 'BLOCKED', match ($code) {
-            'firmware_install_unavailable' => 'Detected '.BenchTimeline::detected($p['installed']).'. This appliance has no approved live installer. Have a technician install the approved MegaMiner VNish build before starting another test.',
+            'firmware_install_unavailable' => 'Detected '.BenchTimeline::detected($p['installed']).'. This appliance has no approved live installer. Have a technician install '
+                .(isset($context['firmware_version']) ? 'an approved MegaMiner VNish '.$context['firmware_version'].' build' : 'an approved MegaMiner VNish build')
+                .' before starting another test.',
             'interrupted_step' => 'The worker stopped during a bench step. The test was interrupted.',
             'lease_or_identity_lost' => 'The target or its bench ownership could no longer be verified. Check the slot and physical miner.',
             default => BenchTimeline::failureReason($code) ?? 'Could not verify the '.str_replace('_', ' ', $run->stage).' step. Review the run debug log.',
